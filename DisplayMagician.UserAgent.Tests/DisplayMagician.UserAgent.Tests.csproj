@@ -8,7 +8,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <!-- Pin the WCF transitive dependency to the patched release during test restore. -->
-    <PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.0">
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.1">
       <NoWarn>NU1510</NoWarn>
     </PackageReference>
     <PackageReference Include="xunit" Version="2.9.3" />
