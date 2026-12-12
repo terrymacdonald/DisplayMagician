@@ -203,7 +203,7 @@ Have fun!
 
 Official Windows releases of DisplayMagician are digitally signed.
 
-Free code signing is provided by SignPath.io, with the certificate provided by SignPath Foundation.
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
 See the [DisplayMagician Code signing policy](Docs/CODE_SIGNING_POLICY.md) for information about the build, signing, approval and privacy processes.
 

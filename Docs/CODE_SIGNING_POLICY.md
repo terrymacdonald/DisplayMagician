@@ -1,6 +1,6 @@
 # Code signing policy
 
-Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
 ## Signed releases
 
@@ -32,9 +32,7 @@ Approvers are authorised to approve production code-signing requests in SignPath
 
 ## Privacy
 
-DisplayMagician does not transfer information to other networked systems unless specifically requested by the user or required for functionality explicitly enabled by the user.
-
-Any functionality that communicates with external systems is documented as part of the application and its documentation.
+DisplayMagician shares anonymous usage metrics by default. The metrics payload contains personally identifiable information. We do not store your IP address and instead use a randomly generated installation ID to count activity from the same installation over time. The data we track includes the DisplayMagician version, Windows build, update channel, launch count, active minutes, graphics library, and number of connected displays, all of which help us identify new features we need to create. You are able to stop sharing metrics at any time by opening **Settings** and clearing the **Share anonymous usage metrics** checkbox.
 
 ## Build and signing process
 
