@@ -17,9 +17,16 @@ jobs:
       SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
       SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
       SIGNPATH_POLICY_SLUG: test-signing
-      SIGNPATH_TEST_PUBLISHER: ${{ vars.SIGNPATH_TEST_PUBLISHER }}
+      IdentityPackagePublisherOverride: ${{ vars.SIGNPATH_TEST_PUBLISHER }}
 
     steps:
+      - name: Verify v3 test build branch
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -cne 'refs/heads/release-3.0.0') {
+            throw 'Dispatch this v3 SignPath test workflow from the release-3.0.0 branch.'
+          }
+
       - name: Check out source
         uses: actions/checkout@v6
         with:
@@ -38,9 +45,12 @@ jobs:
           if (-not $msbuild) { throw 'Visual Studio MSBuild was not found on the GitHub-hosted runner.' }
           [System.IO.Path]::GetDirectoryName($msbuild) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Verify the local PFX configuration is absent
+      - name: Verify test signing configuration
         shell: pwsh
         run: |
+          if ([string]::IsNullOrWhiteSpace($env:IdentityPackagePublisherOverride)) {
+            throw 'Configure the SIGNPATH_TEST_PUBLISHER repository variable before test signing.'
+          }
           if (Test-Path SigningConfig.props) {
             throw 'SigningConfig.props must not exist in a SignPath CI build.'
           }
@@ -51,13 +61,15 @@ jobs:
           # The app project defines its Release settings under the Visual Studio solution platform "AnyCPU".
           # That setting itself targets x64 and writes to DisplayMagician\bin\Release, which the MSIX project consumes.
           msbuild DisplayMagician\DisplayMagician.csproj /t:Restore /p:Configuration=$env:CONFIGURATION /p:Platform=AnyCPU /m /nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           msbuild DisplayMagician\DisplayMagician.csproj /t:Build /p:Configuration=$env:CONFIGURATION /p:Platform=AnyCPU /m /nologo
 
       - name: Build the test identity MSIX
         shell: pwsh
         run: |
           msbuild DisplayMagicianIdentityPkg\DisplayMagicianIdentityPkg.csproj /t:Restore /p:Configuration=$env:CONFIGURATION /m /nologo
-          msbuild DisplayMagicianIdentityPkg\DisplayMagicianIdentityPkg.csproj /t:Build /p:Configuration=$env:CONFIGURATION /p:IdentityPackagePublisherOverride="$env:SIGNPATH_TEST_PUBLISHER" /m /nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          msbuild DisplayMagicianIdentityPkg\DisplayMagicianIdentityPkg.csproj /t:Build /p:Configuration=$env:CONFIGURATION /m /nologo
 
       - name: Upload unsigned identity MSIX
         id: unsigned-msix
@@ -90,6 +102,7 @@ jobs:
         shell: pwsh
         run: |
           msbuild DisplayMagicianPackage\DisplayMagicianPackage.wixproj /t:Restore /p:Configuration=$env:CONFIGURATION /p:Platform=$env:PLATFORM /m /nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           msbuild DisplayMagicianPackage\DisplayMagicianPackage.wixproj /t:Build /p:Configuration=$env:CONFIGURATION /p:Platform=$env:PLATFORM /p:UseExistingIdentityPackage=true /m /nologo
 
       - name: Upload unsigned MSI
@@ -120,6 +133,7 @@ jobs:
           Copy-Item -LiteralPath $signedMsi.FullName -Destination DisplayMagicianPackage\bin\x64\Release\en-US\DisplayMagicianPackage.msi -Force
 
       - name: Download and verify the bundled .NET Desktop Runtime
+        id: verified-runtime
         shell: pwsh
         env:
           DOTNET_DESKTOP_RUNTIME_VERSION: 10.0.12
@@ -145,13 +159,19 @@ jobs:
             throw "The downloaded .NET Desktop Runtime does not have a valid Microsoft signature."
           }
 
+          "version=$env:DOTNET_DESKTOP_RUNTIME_VERSION" >> $env:GITHUB_OUTPUT
+          "filename=$runtimeName" >> $env:GITHUB_OUTPUT
           Write-Host "Verified $runtimeName ($actualHash)."
 
       - name: Build the WiX bundle around the signed MSI
         shell: pwsh
+        env:
+          VERIFIED_RUNTIME_VERSION: ${{ steps.verified-runtime.outputs.version }}
+          VERIFIED_RUNTIME_FILENAME: ${{ steps.verified-runtime.outputs.filename }}
         run: |
           msbuild DisplayMagicianBundle\DisplayMagicianBundle.wixproj /t:Restore /p:Configuration=$env:CONFIGURATION /p:Platform=$env:PLATFORM /m /nologo
-          msbuild DisplayMagicianBundle\DisplayMagicianBundle.wixproj /t:Build /p:Configuration=$env:CONFIGURATION /p:Platform=$env:PLATFORM /p:UseExistingMsiPackage=true /m /nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          msbuild DisplayMagicianBundle\DisplayMagicianBundle.wixproj /t:Build /p:Configuration=$env:CONFIGURATION /p:Platform=$env:PLATFORM /p:UseExistingMsiPackage=true /p:DotNetDesktopRuntimeVersion=$env:VERIFIED_RUNTIME_VERSION /p:DotNetDesktopRuntimeFilename=$env:VERIFIED_RUNTIME_FILENAME /m /nologo
 
       - name: Upload unsigned setup bundle
         id: unsigned-bundle

@@ -61,8 +61,20 @@ async function sha256Download(url, expectedSize) {
   return hash.digest("hex").toUpperCase();
 }
 
-const releases = await githubJson(`/repos/${repository}/releases?per_page=${maxReleases}`);
-if (!Array.isArray(releases) || releases.length > maxReleases) throw new Error("GitHub returned an invalid release list.");
+const releases = [];
+const releasesPerPage = 100;
+const maxReleasePages = 10;
+for (let page = 1; page <= maxReleasePages && releases.length < maxReleases; page++) {
+  const batch = await githubJson(`/repos/${repository}/releases?per_page=${releasesPerPage}&page=${page}`);
+  if (!Array.isArray(batch) || batch.length > releasesPerPage) throw new Error("GitHub returned an invalid release list.");
+
+  const published = batch.filter(release => release?.draft === false);
+  releases.push(...published.slice(0, maxReleases - releases.length));
+  if (batch.length < releasesPerPage) break;
+  if (page === maxReleasePages && releases.length < maxReleases) {
+    throw new Error("Reached the release pagination limit before collecting the published releases.");
+  }
+}
 
 const catalogueReleases = [];
 for (const release of releases) {

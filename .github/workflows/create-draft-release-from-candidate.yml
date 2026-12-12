@@ -1,0 +1,144 @@
+name: Create draft release from candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Production candidate run ID (leave blank for the latest successful run)
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: displaymagician-create-draft-release
+  cancel-in-progress: false
+
+jobs:
+  create-draft:
+    runs-on: windows-latest
+    steps:
+      - name: Select and verify the production candidate
+        id: candidate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+          EXPECTED_PUBLISHER: ${{ vars.SIGNPATH_RELEASE_PUBLISHER }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ([string]::IsNullOrWhiteSpace($env:EXPECTED_PUBLISHER)) {
+            throw 'Configure the SIGNPATH_RELEASE_PUBLISHER repository variable.'
+          }
+
+          $repository = $env:GITHUB_REPOSITORY
+          $branch = 'release-3.0.0'
+          $workflowPath = 'signpath-production-release.yml'
+          $workflowApi = "repos/$repository/actions/workflows/$workflowPath"
+          $workflowId = gh api $workflowApi --jq '.id'
+          if ([string]::IsNullOrWhiteSpace($env:BUILD_RUN_ID)) {
+            $runs = gh api "$workflowApi/runs?branch=$branch&event=workflow_dispatch&status=success&per_page=1" | ConvertFrom-Json
+            if (-not $runs.workflow_runs) { throw "No successful production candidate runs were found on $branch." }
+            $runId = [string]$runs.workflow_runs[0].id
+          } else {
+            $runId = $env:BUILD_RUN_ID.Trim()
+          }
+          if ($runId -notmatch '^[1-9]\d*$') { throw 'Build run ID must be a positive integer.' }
+
+          $run = gh api "repos/$repository/actions/runs/$runId" | ConvertFrom-Json
+          if ([string]$run.workflow_id -cne $workflowId -or $run.conclusion -cne 'success' -or
+              $run.status -cne 'completed' -or $run.event -cne 'workflow_dispatch' -or
+              $run.head_repository.full_name -cne $repository -or $run.head_branch -cne $branch -or
+              $run.head_sha -cnotmatch '^[a-f0-9]{40}$') {
+            throw "Run $runId is not a successful production candidate from $repository on $branch."
+          }
+
+          $artifactList = gh api "repos/$repository/actions/runs/$runId/artifacts?per_page=100" | ConvertFrom-Json
+          $artifactPattern = "^DisplayMagicianSetup-Production-Candidate-v(3\.\d+\.\d+\.\d+)-$runId-$($run.run_attempt)$"
+          $artifacts = @($artifactList.artifacts | Where-Object { $_.name -cmatch $artifactPattern })
+          if ($artifacts.Count -ne 1 -or $artifacts[0].expired) {
+            throw "Run $runId does not have exactly one unexpired installer artifact for attempt $($run.run_attempt)."
+          }
+          $artifactName = $artifacts[0].name
+          $version = [regex]::Match($artifactName, $artifactPattern).Groups[1].Value
+          $installerName = "DisplayMagicianSetup_v$version.exe"
+          $directory = Join-Path $env:RUNNER_TEMP 'promotion-candidate'
+          Write-Host "Selected v$version from run $runId (attempt $($run.run_attempt)), commit $($run.head_sha)."
+          gh run download $runId --repo $repository --name $artifactName --dir $directory
+
+          $files = @(Get-ChildItem -LiteralPath $directory -Recurse -File)
+          $installerPath = Join-Path $directory $installerName
+          $metadataPath = Join-Path $directory 'build-info.json'
+          $checksumsPath = Join-Path $directory 'SHA256SUMS.txt'
+          if ($files.Count -ne 3 -or -not (Test-Path -LiteralPath $installerPath -PathType Leaf) -or
+              -not (Test-Path -LiteralPath $metadataPath -PathType Leaf) -or
+              -not (Test-Path -LiteralPath $checksumsPath -PathType Leaf)) {
+            throw "Unexpected files in the production candidate artifact for run $runId."
+          }
+          $metadata = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json
+          if ($metadata.repository -cne $repository -or $metadata.branch -cne $branch -or
+              $metadata.commit -cne $run.head_sha -or $metadata.run_id -cne $runId -or
+              $metadata.run_attempt -cne [string]$run.run_attempt -or
+              $metadata.version -cne $version -or $metadata.installer -cne $installerName) {
+            throw "The candidate metadata does not match GitHub's records for run $runId."
+          }
+          $sha256 = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash
+          $checksumLine = (Get-Content -LiteralPath $checksumsPath -Raw).TrimEnd()
+          if ($sha256 -cne $metadata.sha256 -or $checksumLine -cne "$sha256  $installerName") {
+            throw "Installer checksum verification failed for run $runId."
+          }
+          $installerVersion = (Get-Item -LiteralPath $installerPath).VersionInfo.FileVersion
+          $signature = Get-AuthenticodeSignature -LiteralPath $installerPath
+          if ($installerVersion -cne $version -or $signature.Status -ne 'Valid' -or
+              $signature.SignerCertificate.Subject -cne $env:EXPECTED_PUBLISHER) {
+            throw "Installer version or production signature verification failed (signature status: $($signature.Status))."
+          }
+
+          "run_id=$runId" >> $env:GITHUB_OUTPUT
+          "commit=$($run.head_sha)" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "path=$installerPath" >> $env:GITHUB_OUTPUT
+          "sha256=$sha256" >> $env:GITHUB_OUTPUT
+
+      - name: Create the draft with the verified installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ steps.candidate.outputs.run_id }}
+          CANDIDATE_COMMIT: ${{ steps.candidate.outputs.commit }}
+          CANDIDATE_VERSION: ${{ steps.candidate.outputs.version }}
+          INSTALLER_PATH: ${{ steps.candidate.outputs.path }}
+          INSTALLER_SHA256: ${{ steps.candidate.outputs.sha256 }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $repository = $env:GITHUB_REPOSITORY
+          $tag = "v$env:CANDIDATE_VERSION"
+          $tagRef = "refs/tags/$tag"
+
+          $releaseQuery = '.[] | select(.tag_name == "{0}") | .html_url' -f $tag
+          $existingReleases = @(gh api --paginate "repos/$repository/releases?per_page=100" --jq $releaseQuery)
+          if ($existingReleases.Count -gt 0) {
+            throw "A release already exists for $tag. Review it at $($existingReleases -join ', ')."
+          }
+
+          $refs = @(gh api "repos/$repository/git/matching-refs/tags/$tag" | ConvertFrom-Json | Where-Object { $_.ref -ceq $tagRef })
+          if ($refs.Count -eq 0) {
+            gh api --method POST "repos/$repository/git/refs" -f "ref=$tagRef" -f "sha=$env:CANDIDATE_COMMIT" --silent
+          } else {
+            $tagCommit = gh api "repos/$repository/commits/$tag" --jq '.sha'
+            if ($tagCommit -cne $env:CANDIDATE_COMMIT) {
+              throw "Tag $tag points to a different commit. Choose a different candidate or review the existing tag."
+            }
+          }
+
+          $runUrl = "$env:GITHUB_SERVER_URL/$repository/actions/runs/$env:BUILD_RUN_ID"
+          $notes = "Installer SHA-256: $env:INSTALLER_SHA256"
+          $releaseUrl = gh release create $tag $env:INSTALLER_PATH --repo $repository --draft --verify-tag --title "DisplayMagician $tag" --notes $notes
+          @(
+            "### [Draft release $tag]($releaseUrl)"
+            "- [Source workflow run]($runUrl)"
+            "- Commit: $env:CANDIDATE_COMMIT"
+            "- Installer SHA-256: $env:INSTALLER_SHA256"
+          ) >> $env:GITHUB_STEP_SUMMARY
