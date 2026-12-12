@@ -255,3 +255,6 @@ ModelManifest.xml
 
 .tools/
 DisplayMagicianIdentityPkg/AppxManifest.xml
+
+# Local Windows Sandbox configurations and staged installers
+/Sandbox/Generated/
