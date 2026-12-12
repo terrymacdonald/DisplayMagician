@@ -28,6 +28,70 @@ param (
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function Initialize-DotNetSdk {
+    # Handle expected native exit codes ourselves in PowerShell 5.1 and 7.
+    $PSNativeCommandUseErrorActionPreference = $false
+    $manualInstall = 'Install a compatible Windows SDK from https://dotnet.microsoft.com/download/dotnet/10.0, then open a new PowerShell window and rerun this script.'
+
+    Push-Location -LiteralPath $PSScriptRoot
+    try {
+        for ($attempt = 0; $attempt -lt 2; $attempt++) {
+            $dotnet = Get-Command dotnet.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($dotnet) {
+                $selectedSdk = & {
+                    $ErrorActionPreference = 'Continue'
+                    & $dotnet.Path --version 2>$null
+                }
+                if ($LASTEXITCODE -eq 0 -and $selectedSdk) {
+                    Write-Host "Using .NET SDK $selectedSdk" -ForegroundColor DarkGray
+                    return
+                }
+            }
+
+            $sdkConfig = (Get-Content -LiteralPath 'global.json' -Raw | ConvertFrom-Json).sdk
+            $sdkRequirement = ".NET SDK $($sdkConfig.version) (rollForward: $($sdkConfig.rollForward))"
+            if ($attempt -gt 0) {
+                throw "PowerShell still cannot resolve $sdkRequirement after WinGet completed. Open a new PowerShell window and retry. If resolution still fails, $manualInstall"
+            }
+
+            Write-Warning "Could not resolve $sdkRequirement from global.json."
+            if ($sdkConfig.version -notmatch '^10\.0\.\d+$' -or $sdkConfig.rollForward -ne 'latestFeature') {
+                throw "The automatic install supports the .NET 10 latestFeature policy. Install $sdkRequirement using https://dotnet.microsoft.com/download/dotnet and rerun this script."
+            }
+
+            $winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $winget) {
+                throw "WinGet is unavailable. $manualInstall"
+            }
+
+            try {
+                $consent = Read-Host 'Install or upgrade the .NET 10 x64 SDK using WinGet? [y/N]'
+            }
+            catch {
+                throw "This session cannot prompt for SDK installation. $manualInstall"
+            }
+            if ([string]::IsNullOrWhiteSpace($consent) -or $consent.Trim() -notmatch '^(y|yes)$') {
+                throw "SDK installation skipped. $manualInstall"
+            }
+
+            try {
+                & $winget.Path install --id Microsoft.DotNet.SDK.10 --exact --source winget --architecture x64
+            }
+            catch {
+                throw "Could not run WinGet: $($_.Exception.Message) $manualInstall"
+            }
+            if ($LASTEXITCODE -ne 0) {
+                throw "WinGet exited with code $LASTEXITCODE. $manualInstall"
+            }
+        }
+    }
+    finally {
+        Pop-Location
+    }
+}
+
+Initialize-DotNetSdk
+
 $root = $PSScriptRoot
 
 # ---------------------------------------------------------------------------
