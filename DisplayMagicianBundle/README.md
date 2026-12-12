@@ -15,7 +15,9 @@ dotnet --version
 
 Both scripts check the .NET SDK against `global.json`. If a compatible SDK is missing, either script can offer to install the x64 .NET 10 SDK through WinGet. If installation changes your PATH, open a new PowerShell window and rerun the script.
 
-The build also requires `DisplayMagicianIdentityPkg/AppxManifest.xml`. On this branch the file is ignored by Git, so if it is missing after a fresh checkout, ask a project maintainer for the current manifest before building. Keep generated signing configuration and private signing material on your development machine.
+The checkout includes the sparse MSIX manifest at `DisplayMagicianIdentityPkg/AppxManifest.xml`. The build copies it to `DisplayMagicianIdentityPkg/obj/MsixStaging/` and sets the staged manifest version from `DisplayMagician.exe`. Local builds use the publisher from the source manifest by default. When a build supplies a publisher override, it applies to the staged copy.
+
+Keep generated signing configuration and private signing material on your development machine.
 
 ## Build for everyday development
 

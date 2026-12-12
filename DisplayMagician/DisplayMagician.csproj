@@ -281,4 +281,24 @@
 		<ApplicationManifest>app.manifest</ApplicationManifest>
 	</PropertyGroup>
 
+	<Target Name="StageApplicationManifestPublisher"
+	        BeforeTargets="PrepareForBuild"
+	        Condition="'$(IdentityPackagePublisherOverride)' != ''">
+		<PropertyGroup>
+			<_StagedApplicationManifest>$(IntermediateOutputPath)app.publisher.manifest</_StagedApplicationManifest>
+		</PropertyGroup>
+		<MakeDir Directories="$(IntermediateOutputPath)" />
+		<Copy SourceFiles="$(ApplicationManifest)" DestinationFiles="$(_StagedApplicationManifest)" />
+		<XmlPoke XmlInputPath="$(_StagedApplicationManifest)"
+		         Namespaces="&lt;Namespace Prefix='asm' Uri='urn:schemas-microsoft-com:asm.v1' /&gt;&lt;Namespace Prefix='identity' Uri='urn:schemas-microsoft-com:msix.v1' /&gt;"
+		         Query="/asm:assembly/identity:msix/@publisher"
+		         Value="$(IdentityPackagePublisherOverride)" />
+		<PropertyGroup>
+			<ApplicationManifest>$(_StagedApplicationManifest)</ApplicationManifest>
+		</PropertyGroup>
+		<ItemGroup>
+			<FileWrites Include="$(_StagedApplicationManifest)" />
+		</ItemGroup>
+	</Target>
+
 </Project>
