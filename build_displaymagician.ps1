@@ -147,7 +147,9 @@ Invoke-Step "Restore DisplayMagician.sln" {
 
 Invoke-Step "Build DisplayMagician.sln ($Configuration|$Platform)" {
     $sln = Join-Path $root 'DisplayMagician.sln'
-    & $msbuild $sln -t:Build -p:Configuration=$Configuration -p:Platform=$Platform -nologo -v:minimal
+    # C# Dev Kit enables project data in the VS Code terminal. Its .NET tasks
+    # cannot run in the Visual Studio MSBuild task host for WiX projects.
+    & $msbuild $sln -t:Build -p:Configuration=$Configuration -p:Platform=$Platform -p:EnableProjectDataOnBuild=false -nologo -v:minimal
 }
 
 Write-Host ""
