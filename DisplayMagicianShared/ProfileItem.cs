@@ -690,6 +690,17 @@ namespace DisplayMagicianShared
             return copy;
         }
 
+        internal ProfileItem WithDisplayConfiguration(WINDOWS_DISPLAY_CONFIG windowsConfig, Dictionary<ulong, ulong> adapterMap)
+        {
+            ProfileItem copy = (ProfileItem)MemberwiseClone();
+            NVIDIA_DISPLAY_CONFIG nvidiaConfig = NVIDIADisplayConfig;
+            if (nvidiaConfig.IsInUse && adapterMap.Any(adapter => adapter.Key != adapter.Value))
+                NVIDIALibrary.GetLibrary().PatchNVIDADisplayConfig(ref nvidiaConfig, adapterMap);
+            copy.NVIDIADisplayConfig = nvidiaConfig;
+            copy.WindowsDisplayConfig = windowsConfig;
+            return copy;
+        }
+
         public virtual bool PreSave()
         {
             // Return if it is valid and we should continue

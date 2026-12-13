@@ -144,6 +144,12 @@ namespace DisplayMagician.UIForms
                         return;
                     }
 
+                    if (result == ApplyProfileResult.AdapterUnavailable)
+                    {
+                        MessageBox.Show(this, ProfileRepository.DisplayAdapterUnavailableMessage, "Display Layout Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+
                     logger.Error($"DisplayProfileForm/Apply_Click: Error applying the Profile {_selectedProfile.Name}. Unable to change the display layout.");
                     using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(_selectedProfile.Name, false, 120, DisplayApplyFailureContext.DisplayProfile))
                     {

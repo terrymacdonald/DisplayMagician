@@ -531,7 +531,10 @@ namespace DisplayMagicianShared.NVIDIA
                     return false;
                 }
 
-                if (!DisplayIdInfo.Equals(other.DisplayIdInfo))
+                // The adapter LUID can change between Windows sessions.
+                var displayIdInfo = DisplayIdInfo;
+                displayIdInfo.AdapterLuid = other.DisplayIdInfo.AdapterLuid;
+                if (!displayIdInfo.Equals(other.DisplayIdInfo))
                 {
                     SharedLogger.logger.Debug($"NVIDIA_PER_DISPLAY_CONFIG/Equals: The DisplayIdInfo structs don't match!");
                     return false;
@@ -577,6 +580,8 @@ namespace DisplayMagicianShared.NVIDIA
             // To fix this bit, we need to test the SetActiveConfigOverride Adaptive Sync part of the codebase to apply this properly.
             // But for now, we'll exclude it from the equality matching and also stop trying to use the adaptive sync config.
             //return (HasNvHdrEnabled, HdrCapabilities, HdrColorData, HasAdaptiveSync, AdaptiveSyncConfig, HasColorData, ColorData, HasCustomDisplay, CustomDisplays).GetHashCode();
+            var displayIdInfo = DisplayIdInfo;
+            displayIdInfo.AdapterLuid = 0;
             return (HasNvHdrEnabled, HdrCapabilities, HdrColorData, HasColorData, ColorData, HasCustomDisplay, CustomDisplays, 
                 HasDisplayPortInfo, DisplayPortInfo, HasVirtualRefreshRate, VirtualRefreshRateData, HasPreferredStereoDisplay, PreferredStereoDisplay,
                 HasSourceColorSpace, SourceColorSpace, HasSourceHdrMetadata, SourceHdrMetadata, HasOutputMode, OutputMode, 
@@ -584,7 +589,7 @@ namespace DisplayMagicianShared.NVIDIA
                 IsActive, IsConnected, IsPhysicallyConnected, IsCluster, IsDynamic, IsMultiStreamRootNode, IsOSVisible, IsWfd,
                 HasMonitorCapabilities, MonitorCapabilities, HasMonitorColorCapabilities, MonitorColorCapabilities,
                 HasHdmiSupportInfo, HdmiSupportInfo, HasVrrInfo, VrrInfo,
-                HasDisplayColorimetry, DisplayColorimetry, HasDisplayIdInfo, DisplayIdInfo,
+                HasDisplayColorimetry, DisplayColorimetry, HasDisplayIdInfo, displayIdInfo,
                 HasTiming, Timing, HasScanoutConfiguration, ScanoutConfiguration).GetHashCode();
         }
         public static bool operator ==(NVIDIA_PER_DISPLAY_CONFIG lhs, NVIDIA_PER_DISPLAY_CONFIG rhs) => lhs.Equals(rhs);
@@ -3980,48 +3985,27 @@ namespace DisplayMagicianShared.NVIDIA
 
         public void PatchNVIDADisplayConfig(ref NVIDIA_DISPLAY_CONFIG savedDisplayConfig, Dictionary<ulong, ulong> adapterOldToNewMap)
         {
-
-            try
+            var updatedAdapters = new Dictionary<string, NVIDIA_PER_ADAPTER_CONFIG>(savedDisplayConfig.PhysicalAdapters, savedDisplayConfig.PhysicalAdapters.Comparer);
+            foreach (var entry in savedDisplayConfig.PhysicalAdapters)
             {
-                // Update the AdapterLuid in the DisplayIdInfo with the current adapter id
-                SharedLogger.logger.Trace($"NVIDIALibrary/PatchNVIDADisplayConfig: Going through the display adapters to update the adapter id");
-                string[] currentPAKeys = savedDisplayConfig.PhysicalAdapters.Keys.ToArray();
-                var currentPALength = savedDisplayConfig.PhysicalAdapters.Count;
-                for (int i = 0; i < currentPALength; i++)
+                var adapter = entry.Value;
+                if (adapter.Displays == null || adapter.Displays.Count == 0)
+                    continue;
+                var displays = new Dictionary<string, NVIDIA_PER_DISPLAY_CONFIG>(adapter.Displays, adapter.Displays.Comparer);
+                foreach (var displayEntry in adapter.Displays)
                 {
-                    var displaysDict = savedDisplayConfig.PhysicalAdapters[currentPAKeys[i]].Displays;
-                    if (displaysDict != null && displaysDict.Count > 0)
+                    var display = displayEntry.Value;
+                    var savedId = unchecked((ulong)display.DisplayIdInfo.AdapterLuid);
+                    if (display.HasDisplayIdInfo && adapterOldToNewMap.TryGetValue(savedId, out ulong currentId))
                     {
-                        var displayKeys = displaysDict.Keys.ToList();
-                        for (int j = 0; j < displayKeys.Count; j++)
-                        {
-                            var displayIdInfo = displaysDict[displayKeys[j]];
-                            var displayIdInfoAdapterLuid = displayIdInfo.DisplayIdInfo.AdapterLuid;
-
-                            if (adapterOldToNewMap.TryGetValue((ulong)displayIdInfoAdapterLuid, out ulong newAdapterValue))
-                            {
-                                // We get here if there is a matching adapter
-                                displayIdInfo.DisplayIdInfo.AdapterLuid = (long)newAdapterValue;
-                                SharedLogger.logger.Trace($"NVIDIALibrary/PatchNVIDADisplayConfig: Updated DisplayIdInfo for display {displayIdInfo.DisplayId} from adapter {displayIdInfoAdapterLuid} to adapter {newAdapterValue} instead.");
-                            }
-                            else if (adapterOldToNewMap.Count == 0)
-                            {
-                                SharedLogger.logger.Warn($"NVIDIALibrary/PatchNVIDADisplayConfig: No current adapter mapping is available for saved adapter {displayIdInfoAdapterLuid}; leaving the NVIDIA adapter LUID unchanged.");
-                            }
-                            else
-                            {
-                                SharedLogger.logger.Warn($"NVIDIALibrary/PatchNVIDADisplayConfig: Saved adapter {displayIdInfoAdapterLuid} does not have a current match; leaving the NVIDIA adapter LUID unchanged.");
-                            }
-                            // Write the modified struct back into the dictionary
-                            displaysDict[displayKeys[j]] = displayIdInfo;
-                        }
+                        display.DisplayIdInfo.AdapterLuid = unchecked((long)currentId);
+                        displays[displayEntry.Key] = display;
                     }
                 }
+                adapter.Displays = displays;
+                updatedAdapters[entry.Key] = adapter;
             }
-            catch (Exception ex)
-            {
-                SharedLogger.logger.Error(ex, "NVIDIALibrary/PatchNVIDADisplayConfig: Exception while going through the display adapters update the adapter ids");
-            }
+            savedDisplayConfig.PhysicalAdapters = updatedAdapters;
         }
 
 

@@ -31,7 +31,8 @@ namespace DisplayMagicianShared
         Cancelled,
         Error,
         Busy,
-        RestoreFailed
+        RestoreFailed,
+        AdapterUnavailable
     }
 
 
@@ -769,7 +770,7 @@ namespace DisplayMagicianShared
                 if (profiles != null)
                 {
                     foreach (ProfileItem profile in profiles)
-                        PatchLoadedProfile(profile);
+                        DisplayConfigurationNormalizer.Normalize(profile);
                 }
                 _allProfiles = profiles ?? new List<ProfileItem>();
                 _allProfiles.Sort();
@@ -808,22 +809,6 @@ namespace DisplayMagicianShared
             if (profiles == null || profiles.Any(profile => profile == null))
                 throw new InvalidDataException("The Display Profiles file did not contain a valid profile collection.");
             return profiles;
-        }
-
-        private static void PatchLoadedProfile(ProfileItem profile)
-        {
-            DisplayConfigurationNormalizer.Normalize(profile);
-
-            WINDOWS_DISPLAY_CONFIG windowsDisplayConfig = profile.WindowsDisplayConfig;
-            NVIDIA_DISPLAY_CONFIG nvidiaDisplayConfig = profile.NVIDIADisplayConfig;
-            WinLibrary winLibrary = WinLibrary.GetLibrary();
-            Dictionary<ulong, ulong> adapterOldToNewMap = winLibrary.GetAdapterIdMap(windowsDisplayConfig);
-
-            NVIDIALibrary.GetLibrary().PatchNVIDADisplayConfig(ref nvidiaDisplayConfig, adapterOldToNewMap);
-            winLibrary.PatchWindowsDisplayConfig(ref windowsDisplayConfig, adapterOldToNewMap);
-
-            profile.NVIDIADisplayConfig = nvidiaDisplayConfig;
-            profile.WindowsDisplayConfig = windowsDisplayConfig;
         }
 
         public static bool CopyCurrentLayoutToProfile(ProfileItem profile)
@@ -1285,6 +1270,8 @@ namespace DisplayMagicianShared
             return null;
         }
 
+        public const string DisplayAdapterUnavailableMessage = "The saved layout could not be matched to the currently connected display adapters and monitors.";
+
         public static ApplyProfileResult ApplyProfile(ProfileItem profile) => ApplyProfile(profile, CancellationToken.None);
 
 
@@ -1314,7 +1301,7 @@ namespace DisplayMagicianShared
                 return ApplyProfileResult.Cancelled;
 
             ApplyProfileResult result = operation.Apply(profile, cancellationToken, changeLayout);
-            if (result == ApplyProfileResult.Successful)
+            if (result == ApplyProfileResult.Successful || result == ApplyProfileResult.AdapterUnavailable)
                 return result;
 
             SharedLogger.logger.Warn($"ProfileRepository/ApplyProfile: Restoring the starting configuration after applying {profile.Name} returned {result}.");
@@ -1327,6 +1314,26 @@ namespace DisplayMagicianShared
         {
             if (profile == null || !profile.HasUsableSavedConfiguration(out _))
                 return ApplyProfileResult.Error;
+
+            bool usedAdapterFallback = false;
+            if (applyLayout && !cancellationToken.IsCancellationRequested)
+            {
+                try
+                {
+                    if (!WinLibrary.GetLibrary().TryPrepareDisplayConfig(profile.WindowsDisplayConfig, out WINDOWS_DISPLAY_CONFIG prepared,
+                        out Dictionary<ulong, ulong> adapterMap, out usedAdapterFallback))
+                    {
+                        SharedLogger.logger.Warn($"ProfileRepository/ApplyProfileCore: Could not match or validate the adapters for {profile.Name}.");
+                        return ApplyProfileResult.AdapterUnavailable;
+                    }
+                    profile = profile.WithDisplayConfiguration(prepared, adapterMap);
+                }
+                catch (Exception ex)
+                {
+                    SharedLogger.logger.Warn(ex, $"ProfileRepository/ApplyProfileCore: Could not prepare the display adapters for {profile.Name}.");
+                    return ApplyProfileResult.AdapterUnavailable;
+                }
+            }
 
             Stopwatch timer = Stopwatch.StartNew();
             _userChangingProfiles = true;
@@ -1354,7 +1361,10 @@ namespace DisplayMagicianShared
                         if (check > 0 && cancellationToken.WaitHandle.WaitOne(250))
                             cancellationToken.ThrowIfCancellationRequested();
                         ProfileItem actual = new ProfileItem();
-                        verified = actual.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false) && profile.Equals(actual);
+                        verified = actual.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false)
+                            && (usedAdapterFallback
+                                ? profile.WindowsDisplayConfig.MatchesRemappedLayout(actual.WindowsDisplayConfig)
+                                : profile.Equals(actual));
                     }
                     if (!verified)
                     {

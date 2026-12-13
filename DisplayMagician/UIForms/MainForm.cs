@@ -598,6 +598,8 @@ namespace DisplayMagician.UIForms
                             if (result == ApplyProfileResult.RestoreFailed)
                                 MessageBox.Show(this, "The profile could not be applied and the original display settings could not be restored.", "Display Restore Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                             logger.Error($"MainForm/runProfileToolStripMenuItem_Click: Profile {profileToRun.Name} apply returned {result}.");
+                            if (result == ApplyProfileResult.AdapterUnavailable)
+                                MessageBox.Show(this, ProfileRepository.DisplayAdapterUnavailableMessage, "Display Layout Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             if (result == ApplyProfileResult.Busy)
                                 MessageBox.Show(this, "A display change is still running. Wait before starting another change.", "Display Change In Progress", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         }

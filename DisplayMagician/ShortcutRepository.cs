@@ -1100,6 +1100,7 @@ namespace DisplayMagician
                 int timeout = Math.Clamp(Program.AppProgramSettings.DisplayProfileWaitSecs, 5, 120);
                 while (!cancelToken.IsCancellationRequested)
                 {
+                    bool restorePreviousAttempt = restoreDisplay;
                     restoreDisplay = true;
                     SetTrayText(myMainForm, "DisplayMagician (Changing displays)");
                     Task<ApplyProfileResult> apply = Task.Run(() => displayOperation.Apply(shortcutToUse.ProfileToUse, cancelToken, changeLayout));
@@ -1114,6 +1115,8 @@ namespace DisplayMagician
 
                     // Keep the reservation until the native operation has returned, even after cancellation.
                     ApplyProfileResult result = apply.GetAwaiter().GetResult();
+                    if (result == ApplyProfileResult.AdapterUnavailable)
+                        restoreDisplay = restorePreviousAttempt;
                     if (cancelToken.IsCancellationRequested || (timedOut && action == DisplayApplyFailureAction.Cancel))
                         return RunShortcutResult.Cancelled;
 
@@ -1123,14 +1126,20 @@ namespace DisplayMagician
                         break;
                     }
 
-                    if (!timedOut)
+                    if (result == ApplyProfileResult.AdapterUnavailable && !timedOut)
+                    {
+                        if (!AskToContinue($"{ProfileRepository.DisplayAdapterUnavailableMessage} Run the shortcut without applying the display profile?", "Display Layout Unavailable"))
+                            return RunShortcutResult.Cancelled;
+                        action = DisplayApplyFailureAction.RunWithoutChangingDisplays;
+                    }
+                    else if (!timedOut)
                         action = AskDisplayApplyFailureAction(false, timeout);
                     if (action == DisplayApplyFailureAction.Cancel)
                         return RunShortcutResult.Cancelled;
                     if (action == DisplayApplyFailureAction.Retry)
                         continue;
 
-                    if (RestoreOriginalDisplayProfile())
+                    if (!restoreDisplay || RestoreOriginalDisplayProfile())
                         restoreDisplay = false;
                     else if (!AskToContinue("DisplayMagician could not restore the original display layout. Run the shortcut anyway?", "Display Restore Failed"))
                         return RunShortcutResult.Cancelled;

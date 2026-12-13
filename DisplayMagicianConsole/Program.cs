@@ -461,6 +461,10 @@ namespace DisplayMagicianConsole
 
                 Console.WriteLine($"Successfully applied the '{profile.Name}' Display Profile.");
             }
+            else if (result == ApplyProfileResult.AdapterUnavailable)
+            {
+                Console.WriteLine(ProfileRepository.DisplayAdapterUnavailableMessage);
+            }
             else if (result == ApplyProfileResult.Cancelled)
             {
                 Console.WriteLine($"Program/ApplyProfileTask: ERROR - The user cancelled changing to Profile {profile.Name}.");

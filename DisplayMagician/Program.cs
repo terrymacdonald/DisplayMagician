@@ -1199,6 +1199,11 @@ namespace DisplayMagician {
                         MessageBox.Show(AppMainForm, "The profile could not be applied and the original display settings could not be restored.", "Display Restore Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         errLevel = ERRORLEVEL.ERROR_APPLYING_PROFILE;
                     }
+                    else if (result == ApplyProfileResult.AdapterUnavailable)
+                    {
+                        MessageBox.Show(AppMainForm, ProfileRepository.DisplayAdapterUnavailableMessage, "Display Layout Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        errLevel = ERRORLEVEL.ERROR_APPLYING_PROFILE;
+                    }
                     else if (result == ApplyProfileResult.Error)
                         errLevel = ERRORLEVEL.ERROR_APPLYING_PROFILE;
                 }
