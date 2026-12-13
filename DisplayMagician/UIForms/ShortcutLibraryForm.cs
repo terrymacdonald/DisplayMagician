@@ -331,12 +331,9 @@ namespace DisplayMagician.UIForms
             _shortcutForm.ShowDialog(this);
             if (_shortcutForm.DialogResult == DialogResult.OK)
             {
-                ShortcutRepository.AddShortcut(_shortcutForm.Shortcut);
                 _selectedShortcut = _shortcutForm.Shortcut;
                 //ShortcutRepository.IsValidRefresh();
                 RefreshShortcutLibraryUI();
-                // As this is an edit, we need to manually force saving the shortcut library
-                ShortcutRepository.SaveShortcuts();
                 // We update the Game Shortcut context menu is always updated and correct.
                 if (Program.AppProgramSettings.InstallDesktopContextMenu)
                 {
@@ -423,15 +420,14 @@ namespace DisplayMagician.UIForms
                 }
                 _shortcutForm.Owner = this;
 
-                _shortcutForm.Shortcut = _selectedShortcut;
+                _shortcutForm.Shortcut = _selectedShortcut.CopyForEdit();
                 _shortcutForm.EditingExistingShortcut = true;
                 //ilv_saved_shortcuts.SuspendLayout();
                 _shortcutForm.ShowDialog(this);
                 if (_shortcutForm.DialogResult == DialogResult.OK)
                 {
+                    _selectedShortcut = _shortcutForm.Shortcut;
                     RefreshShortcutLibraryUI();
-                    // As this is an edit, we need to manually force saving the shortcut library
-                    ShortcutRepository.SaveShortcuts();
                     // We update the Game Shortcut context menu is always updated and correct.
                     if (Program.AppProgramSettings.InstallDesktopContextMenu)
                     {
@@ -476,10 +472,13 @@ namespace DisplayMagician.UIForms
 
             // remove the profile from the imagelistview
             int currentIlvIndex = ilv_saved_shortcuts.SelectedItems[0].Index;
+            if (!ShortcutRepository.RemoveShortcut(_selectedShortcut))
+            {
+                MessageBox.Show(this, "The shortcut could not be deleted because the shortcut file could not be saved.",
+                    "Game Shortcut Delete Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
             ilv_saved_shortcuts.Items.RemoveAt(currentIlvIndex);
-
-            // Remove the shortcut. This will also remove the shortcut hotkey if there is one
-            ShortcutRepository.RemoveShortcut(_selectedShortcut);
             _selectedShortcut = null;
 
             ShortcutRepository.IsValidRefresh();
@@ -791,7 +790,11 @@ namespace DisplayMagician.UIForms
             {
                 ShortcutItem copiedShortcut;
                 // Copy the shortcut
-                ShortcutRepository.CopyShortcut(_selectedShortcut, out copiedShortcut);
+                if (!ShortcutRepository.CopyShortcut(_selectedShortcut, out copiedShortcut))
+                {
+                    MessageBox.Show(this, "The shortcut copy could not be saved.", "Game Shortcut Copy Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
                 // Select the new copied shortcut
                 _selectedShortcut = copiedShortcut;
                 // Invalidate the list of shortcuts so it gets redrawn again with the copy included!

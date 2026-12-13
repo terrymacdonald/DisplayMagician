@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Threading.Tasks;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Reflection;
@@ -23,6 +24,7 @@ namespace DisplayMagician.UIForms
     {
 
         private bool _allowVisible = false;     // Default to not showing form
+        private bool _waitingForOperationToExit;
         private bool _allowClose;       // ContextMenu's Exit command used
         private List<string> hotkeyDisplayProfiles = new List<string>() { };
         private List<string> hotkeyShortcuts = new List<string>() { };
@@ -249,6 +251,21 @@ namespace DisplayMagician.UIForms
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            if (_allowClose && e.CloseReason != CloseReason.WindowsShutDown && e.CloseReason != CloseReason.TaskManagerClosing)
+            {
+                Task completion = Program.CancelAndWaitForActiveOperationAsync();
+                if (!completion.IsCompleted)
+                {
+                    e.Cancel = true;
+                    if (!_waitingForOperationToExit)
+                    {
+                        _waitingForOperationToExit = true;
+                        ExitAfterOperationAsync(completion);
+                    }
+                    return;
+                }
+            }
+
             if (!_allowClose)
             {
                 this.Hide();
@@ -286,6 +303,13 @@ namespace DisplayMagician.UIForms
                 }
             }
             base.OnFormClosing(e);
+        }
+
+        private async void ExitAfterOperationAsync(Task completion)
+        {
+            await completion;
+            _waitingForOperationToExit = false;
+            Application.Exit();
         }
 
         private void btn_exit_Click(object sender, EventArgs e)
@@ -527,7 +551,7 @@ namespace DisplayMagician.UIForms
 
         }
 
-        private void runProfileToolStripMenuItem_Click(object sender, EventArgs e)
+        private async void runProfileToolStripMenuItem_Click(object sender, EventArgs e)
         {
             var menuItem = sender as ToolStripMenuItem;
             ProfileItem profileToRun = null;
@@ -547,9 +571,9 @@ namespace DisplayMagician.UIForms
                 {
                     // Use the cached active profile first. Only query the display APIs when the cache
                     // says this profile is already active, because that is the only case where we skip applying it.
-                    if (!ProfileRepository.IsActiveProfile(profileToRun) || !ProfileRepository.RecheckIsActiveProfile(profileToRun))
+                    if (!ProfileRepository.IsActiveProfile(profileToRun) || !await Task.Run(() => ProfileRepository.RecheckIsActiveProfile(profileToRun)))
                     {
-                        ApplyProfileResult result = Program.ApplyProfileTask(profileToRun);
+                        ApplyProfileResult result = await Program.ApplyProfileTaskAsync(profileToRun);
                         if (result == ApplyProfileResult.Successful)
                         {
                             logger.Trace($"MainForm/runProfileToolStripMenuItem_Click: Profile {profileToRun.Name} was successfully applied.");
@@ -571,7 +595,9 @@ namespace DisplayMagician.UIForms
                         }
                         else
                         {
-                            logger.Error($"MainForm/runProfileToolStripMenuItem_Click: Error applying Profile {profileToRun.Name}.");
+                            logger.Error($"MainForm/runProfileToolStripMenuItem_Click: Profile {profileToRun.Name} apply returned {result}.");
+                            if (result == ApplyProfileResult.Busy)
+                                MessageBox.Show(this, "A display change is still running. Wait before starting another change.", "Display Change In Progress", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         }
                     }
                     else

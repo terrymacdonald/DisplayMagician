@@ -24,6 +24,7 @@ namespace DisplayMagician.UIForms
             txt_stop_program = new System.Windows.Forms.TextBox();
             btn_stop_program = new System.Windows.Forms.Button();
             chk_disabled = new System.Windows.Forms.CheckBox();
+            chk_force_close = new System.Windows.Forms.CheckBox();
             chk_restart_afterwards = new System.Windows.Forms.CheckBox();
             lbl_restart_priority = new System.Windows.Forms.Label();
             cbx_restart_priority = new System.Windows.Forms.ComboBox();
@@ -194,6 +195,19 @@ namespace DisplayMagician.UIForms
             btn_delete.UseVisualStyleBackColor = true;
             btn_delete.Click += btn_delete_Click;
             // 
+            // chk_force_close
+            //
+            chk_force_close.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
+            chk_force_close.AutoSize = true;
+            chk_force_close.Font = new System.Drawing.Font("Microsoft Sans Serif", 12F);
+            chk_force_close.ForeColor = System.Drawing.Color.White;
+            chk_force_close.Location = new System.Drawing.Point(536, 148);
+            chk_force_close.Name = "chk_force_close";
+            chk_force_close.TabIndex = 10;
+            chk_force_close.Text = "Force close if it does not exit";
+            chk_force_close.UseVisualStyleBackColor = true;
+            chk_force_close.CheckedChanged += chk_force_close_CheckedChanged;
+            //
             // lbl_wait_after_stop
             // 
             lbl_wait_after_stop.AutoSize = true;
@@ -227,6 +241,7 @@ namespace DisplayMagician.UIForms
             AutoScaleMode = System.Windows.Forms.AutoScaleMode.Inherit;
             AutoSize = true;
             BackColor = System.Drawing.Color.Black;
+            Controls.Add(chk_force_close);
             Controls.Add(lbl_wait_after_stop);
             Controls.Add(nud_wait_after_stop);
             Controls.Add(btn_delete);
@@ -263,6 +278,7 @@ namespace DisplayMagician.UIForms
         private System.Windows.Forms.TextBox txt_stop_program;
         private System.Windows.Forms.Button btn_stop_program;
         private System.Windows.Forms.CheckBox chk_disabled;
+        private System.Windows.Forms.CheckBox chk_force_close;
         private System.Windows.Forms.CheckBox chk_restart_afterwards;
         private System.Windows.Forms.Label lbl_restart_priority;
         private System.Windows.Forms.ComboBox cbx_restart_priority;

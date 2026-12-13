@@ -559,6 +559,14 @@ namespace DisplayMagician.UIForms
             // Refresh validity after these changes
             _shortcutToEdit.RefreshValidity();
 
+            bool saved = _editingExistingShortcut ? ShortcutRepository.ReplaceShortcut(_shortcutToEdit) : ShortcutRepository.AddShortcut(_shortcutToEdit);
+            if (!saved)
+            {
+                MessageBox.Show(this, "The shortcut could not be saved. Check that the shortcut file is available and try again.",
+                    "Game Shortcut Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
             // We've saved, so mark it as so
             _isUnsaved = false;
 
@@ -2751,9 +2759,17 @@ namespace DisplayMagician.UIForms
             if (selected == null)
                 return;
 
+            AudioProfileItem original = new AudioProfileItem();
+            selected.CopyTo(original);
             if (selected.CreateProfileFromCurrentAudioSettings())
             {
-                AudioProfileRepository.SaveAudioProfiles();
+                if (!AudioProfileRepository.SaveAudioProfiles())
+                {
+                    original.CopyTo(selected);
+                    MessageBox.Show(this, "The audio profile change could not be saved.",
+                        "Audio Profile Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
                 RefreshAudioProfilesList();
                 lb_audio_profiles.SelectedItem = selected;
                 _audioProfileToUse = selected;

@@ -369,7 +369,7 @@ namespace DisplayMagician.Processes
                 && string.Equals(Path.GetFullPath(processPath), _expectedExecutablePath, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static string GetProcessImagePath(int processId)
+        internal static string GetProcessImagePath(int processId)
         {
             IntPtr processHandle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
             if (processHandle == IntPtr.Zero)

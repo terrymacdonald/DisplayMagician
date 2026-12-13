@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text.RegularExpressions;
@@ -108,20 +109,35 @@ namespace DisplayMagician.Messaging
 
         private async Task<ClientSyncDocument> DownloadDocumentAsync(Uri syncUri, CancellationToken cancellationToken)
         {
+            using CancellationTokenSource downloadDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            downloadDeadline.CancelAfter(TimeSpan.FromSeconds(30));
+            CancellationToken downloadToken = downloadDeadline.Token;
+
             using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, syncUri);
-            using HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, downloadToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaximumDocumentBytes)
             {
                 return null;
             }
 
-            byte[] bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-            if (bytes.Length == 0 || bytes.Length > MaximumDocumentBytes)
+            using Stream stream = await response.Content.ReadAsStreamAsync(downloadToken).ConfigureAwait(false);
+            using MemoryStream document = new MemoryStream();
+            byte[] buffer = new byte[8192];
+            while (true)
             {
-                return null;
+                int bytesToRead = Math.Min(buffer.Length, MaximumDocumentBytes + 1 - (int)document.Length);
+                int bytesRead = await stream.ReadAsync(buffer.AsMemory(0, bytesToRead), downloadToken).ConfigureAwait(false);
+                if (bytesRead == 0)
+                    break;
+                if (document.Length + bytesRead > MaximumDocumentBytes)
+                    return null;
+
+                document.Write(buffer, 0, bytesRead);
             }
 
-            return JsonConvert.DeserializeObject<ClientSyncDocument>(System.Text.Encoding.UTF8.GetString(bytes));
+            return document.Length == 0
+                ? null
+                : JsonConvert.DeserializeObject<ClientSyncDocument>(System.Text.Encoding.UTF8.GetString(document.GetBuffer(), 0, (int)document.Length));
         }
 
         private bool TryValidateDocument(ClientSyncDocument document, out string error)

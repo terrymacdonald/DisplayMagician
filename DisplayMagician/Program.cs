@@ -70,6 +70,7 @@ namespace DisplayMagician {
         //public static string AppLastVersionRun = "0.0";
         private static readonly object _activeOperationCancellationLock = new object();
         private static CancellationTokenSource _activeOperationCancellationSource;
+        private static TaskCompletionSource _activeOperationFinished;
         //Instantiate a Singleton of the Semaphore with a value of 1. This means that only 1 thread can be granted access at a time.
         public static SemaphoreSlim AppBackgroundTaskSemaphoreSlim = new SemaphoreSlim(1, 1);
 
@@ -123,6 +124,15 @@ namespace DisplayMagician {
             }
         }
 
+        public static Task CancelAndWaitForActiveOperationAsync()
+        {
+            lock (_activeOperationCancellationLock)
+            {
+                _activeOperationCancellationSource?.Cancel();
+                return _activeOperationFinished?.Task ?? Task.CompletedTask;
+            }
+        }
+
         private static CancellationTokenSource BeginActiveOperationCancellation()
         {
             lock (_activeOperationCancellationLock)
@@ -130,6 +140,7 @@ namespace DisplayMagician {
                 if (_activeOperationCancellationSource != null)
                     throw new InvalidOperationException("A cancellable operation is already active.");
 
+                _activeOperationFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 _activeOperationCancellationSource = new CancellationTokenSource();
                 return _activeOperationCancellationSource;
             }
@@ -143,6 +154,8 @@ namespace DisplayMagician {
                     return;
 
                 _activeOperationCancellationSource = null;
+                _activeOperationFinished.TrySetResult();
+                _activeOperationFinished = null;
                 cancellationSource.Dispose();
             }
         }
@@ -297,30 +310,8 @@ namespace DisplayMagician {
             // Check if we're the single instance, and if we're the second instance then we need to pass the command to the single instance and shutdown.
             // Create the remote server if we're first instance, or If we're a subsequent instance, pass the command line parameters to the first instance and then 
             logger.Trace($"Program/Main: Running the SingleInstance.LaunchOrReturn function to act as either the first or subsequent instances.");
-            bool isFirstInstance = SingleInstance.LaunchOrReturn(args);
-            if (isFirstInstance)
-            {
-                logger.Trace($"Program/Main: We are the first DisplayMagician to start, so will be the one to actually perform the actions if we ever get sent any.");
-            }
-            else
-            {
-                // if we're the second instance of DisplayMagician, then                   
-                // lets close down as the first instance will continue with what we wanted to do.
-                logger.Trace($"Program/Main: There is already another DisplayMagician running, so we'll use that one to actually perform the actions. Closing this instance of DisplayMagician.");
-                if (Application.MessageLoop)
-                {
-                    // WinForms have loaded
-                    Application.Exit();
-                }
-                else
-                {
-                    // Console app
-                    Environment.Exit(1);
-                }
-
-            }
-            //}
-
+            if (!SingleInstance.LaunchOrReturn(args, out bool forwarded))
+                return (int)(forwarded ? ERRORLEVEL.OK : ERRORLEVEL.ERROR_EXCEPTION);
 
             // If we get here, then we're the first instance!
             // Explicitly register DisplayMagician with Windows so that it can be found by other programs
@@ -356,12 +347,25 @@ namespace DisplayMagician {
             // Upgrade the configuration files if needed
             logger.Trace($"Program/Main: Running migration logic.");
             ConfigMigrationRunner.MigrationResult migrationResult = ConfigMigrationRunner.RunMigrationsDetailed();
+            if (migrationResult.Status == ConfigMigrationRunner.MigrationStatus.NoSettingsFile
+                && File.Exists(ProgramSettings.ProgramSettingsStorageJsonFullFileName + ".bak"))
+            {
+                if (!RecoverProgramSettingsFile("The settings file is missing."))
+                    return (int)ERRORLEVEL.CANCELED_BY_USER;
+                migrationResult = ConfigMigrationRunner.RunMigrationsDetailed();
+            }
             if (!migrationResult.Success)
             {
                 logger.Error($"Program/Main: ERROR - DisplayMagician could not load or migrate the configuration file {ProgramSettings.ProgramSettingsStorageJsonFullFileName}: {migrationResult.Message}");
                 if (!RecoverProgramSettingsFile(migrationResult.Message))
                 {
                     return (int)ERRORLEVEL.CANCELED_BY_USER;
+                }
+                migrationResult = ConfigMigrationRunner.RunMigrationsDetailed();
+                if (!migrationResult.Success)
+                {
+                    MessageBox.Show(migrationResult.Message, "DisplayMagician Settings Recovery", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return (int)ERRORLEVEL.ERROR_EXCEPTION;
                 }
             }
 
@@ -376,8 +380,8 @@ namespace DisplayMagician {
                     return (int)ERRORLEVEL.CANCELED_BY_USER;
                 }
 
-                //AppNewInstall = true;
-                AppProgramSettings = ProgramSettings.LoadSettings();
+                migrationResult = ConfigMigrationRunner.RunMigrationsDetailed();
+                AppProgramSettings = migrationResult.Success ? ProgramSettings.LoadSettings() : null;
                 if (AppProgramSettings == null)
                 {
                     logger.Error($"Program/Main: ERROR - DisplayMagician could not load a brand new configuration file after the original one was faulty and couldn't be loaded.");
@@ -976,7 +980,11 @@ namespace DisplayMagician {
                 AppMainForm.AllowVisible = true;
 
                 // Run the program with directly showing CreateProfile form
-                Application.Run(new DisplayProfileForm());
+                using DisplayProfileForm form = new DisplayProfileForm();
+                if (Application.MessageLoop)
+                    form.ShowDialog(AppMainForm);
+                else
+                    Application.Run(form);
 
             }
             catch (Exception ex)
@@ -1082,7 +1090,9 @@ namespace DisplayMagician {
         }
 
         // ReSharper disable once CyclomaticComplexity
-        public static ERRORLEVEL RunShortcut(string shortcutUUID)
+        public static ERRORLEVEL RunShortcut(string shortcutUUID) => RunCommandWithMessageLoop(() => RunShortcutAsync(shortcutUUID));
+
+        public static async Task<ERRORLEVEL> RunShortcutAsync(string shortcutUUID)
         {
             logger.Debug($"Program/RunShortcut: Running shortcut {shortcutUUID}");
 
@@ -1110,12 +1120,7 @@ namespace DisplayMagician {
                 shortcutToRun = ShortcutRepository.GetShortcut(shortcutUUID);
                 if (shortcutToRun is ShortcutItem)
                 {
-                    // We need to update the active profile if we've been run from a shortcut.
-                    ProfileRepository.UpdateActiveProfile();
-                    // Now refresh the shortcut validity
-                    shortcutToRun.RefreshValidity();
-                    //ShortcutRepository.RunShortcut(shortcutToRun);
-                    RunShortcutResult shortcutResult = Program.RunShortcutTask(shortcutToRun);
+                    RunShortcutResult shortcutResult = await RunShortcutTaskAsync(shortcutToRun);
                     if (shortcutResult == RunShortcutResult.Cancelled)
                         errLevel = ERRORLEVEL.CANCELED_BY_USER;
                     else if (shortcutResult == RunShortcutResult.Error)
@@ -1132,7 +1137,9 @@ namespace DisplayMagician {
 
         }
 
-        public static ERRORLEVEL RunProfile(string profileName)
+        public static ERRORLEVEL RunProfile(string profileName) => RunCommandWithMessageLoop(() => RunProfileAsync(profileName));
+
+        public static async Task<ERRORLEVEL> RunProfileAsync(string profileName)
         {
             logger.Trace($"Program/RunProfile: Running profile {profileName}");
             ERRORLEVEL errLevel = ERRORLEVEL.OK;
@@ -1156,7 +1163,7 @@ namespace DisplayMagician {
                 ProfileItem profileToUse = ProfileRepository.AllProfiles.Where(p => p.UUID.Equals(profileName)).First();
 
                 // We need to update the active profile if we've been run from a profile shortcut.
-                ProfileRepository.UpdateActiveProfile();
+                await Task.Run(ProfileRepository.UpdateActiveProfile);
 
                 // Only apply the profile if it is not already active
                 if (ProfileRepository.IsActiveProfile(profileToUse))
@@ -1172,7 +1179,7 @@ namespace DisplayMagician {
                 else
                 {
                     // Apply the profile change
-                    ApplyProfileResult result = Program.ApplyProfileTask(profileToUse);
+                    ApplyProfileResult result = await ApplyProfileTaskAsync(profileToUse);
                     if (result == ApplyProfileResult.Successful)
                     {
                         logger.Trace($"Program/RunProfile: Profile {profileToUse.Name} was successfully applied.");
@@ -1185,6 +1192,11 @@ namespace DisplayMagician {
                     }
                     else if (result == ApplyProfileResult.Cancelled)
                         errLevel = ERRORLEVEL.CANCELED_BY_USER;
+                    else if (result == ApplyProfileResult.Busy)
+                    {
+                        MessageBox.Show(AppMainForm, "Another display operation is in progress. Wait for it to finish before starting a new one.", "Display Change In Progress", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        errLevel = ERRORLEVEL.ERROR_PROFILE_CHANGE_OCCURRING;
+                    }
                     else if (result == ApplyProfileResult.Error)
                         errLevel = ERRORLEVEL.ERROR_APPLYING_PROFILE;
                 }
@@ -1198,6 +1210,42 @@ namespace DisplayMagician {
             return errLevel;
         }
 
+
+        public static async Task RunHotkeyCommandAsync(Func<Task<ERRORLEVEL>> command)
+        {
+            try
+            {
+                await command();
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Program/RunHotkeyCommandAsync: Could not run the hotkey command.");
+            }
+        }
+
+        private static ERRORLEVEL RunCommandWithMessageLoop(Func<Task<ERRORLEVEL>> command)
+        {
+            using ApplicationContext context = new ApplicationContext();
+            TaskCompletionSource<ERRORLEVEL> completion = new TaskCompletionSource<ERRORLEVEL>();
+            _ = AppMainForm.Handle;
+            AppMainForm.BeginInvoke(new Action(async () =>
+            {
+                try
+                {
+                    completion.SetResult(await command());
+                }
+                catch (Exception ex)
+                {
+                    completion.SetException(ex);
+                }
+                finally
+                {
+                    context.ExitThread();
+                }
+            }));
+            Application.Run(context);
+            return completion.Task.IsCompleted ? completion.Task.GetAwaiter().GetResult() : ERRORLEVEL.CANCELED_BY_USER;
+        }
 
         public static bool IsValidFilename(string testName)
         {
@@ -1232,19 +1280,21 @@ namespace DisplayMagician {
                 return RunShortcutResult.Error;
             }
 
-            CancellationTokenSource cancellationSource = BeginActiveOperationCancellation();
+            CancellationTokenSource cancellationSource = null;
             RunShortcutResult result = RunShortcutResult.Error;
             try
             {
+                cancellationSource = BeginActiveOperationCancellation();
                 CancellationToken cancelToken = cancellationSource.Token;
                 // Start the RunShortcut Task in a new thread
-                Task<RunShortcutResult> output = Task.Factory.StartNew<RunShortcutResult>(() => ShortcutRepository.RunShortcut(shortcutToUse, cancelToken), cancelToken);
+                Task<RunShortcutResult> output = Task.Run(() => ShortcutRepository.RunShortcut(shortcutToUse, cancelToken), cancelToken);
                 // Awaiting keeps a WinForms caller's message loop available for shortcut prompts.
-                result = await output;
+                result = await output.ConfigureAwait(false);
             }
             catch (OperationCanceledException ex)
             {
                 logger.Trace(ex, $"Program/RunShortcutTask: User cancelled the running the shortcut {shortcutToUse.Name}.");
+                result = RunShortcutResult.Cancelled;
             }
             catch (Exception ex)
             {
@@ -1252,7 +1302,8 @@ namespace DisplayMagician {
             }
             finally
             {
-                CompleteActiveOperationCancellation(cancellationSource);
+                if (cancellationSource != null)
+                    CompleteActiveOperationCancellation(cancellationSource);
                 //When the task is ready, release the semaphore. It is vital to ALWAYS release the semaphore when we are ready, or else we will end up with a Semaphore that is forever locked.
                 //This is why it is important to do the Release within a try...finally clause; program execution may crash or take a different path, this way you are guaranteed execution
                 if (gotGreenLightToProceed)
@@ -1263,108 +1314,64 @@ namespace DisplayMagician {
             return result;
         }
 
-        //public async static Task<ApplyProfileResult> ApplyProfileTask(ProfileItem profile)
-        public static ApplyProfileResult ApplyProfileTask(ProfileItem profile)
+        public static ApplyProfileResult ApplyProfileTask(ProfileItem profile) => ApplyProfileTaskAsync(profile).GetAwaiter().GetResult();
+
+        public static async Task<ApplyProfileResult> ApplyProfileTaskAsync(ProfileItem profile)
         {
-            //Asynchronously wait to enter the Semaphore. If no-one has been granted access to the Semaphore, code execution will proceed, otherwise this thread waits here until the semaphore is released 
-            //await Program.AppBackgroundTaskSemaphoreSlim.WaitAsync(0);
-            bool gotGreenLightToProceed = Program.AppBackgroundTaskSemaphoreSlim.Wait(0);
-            if (gotGreenLightToProceed)
+            if (!AppBackgroundTaskSemaphoreSlim.Wait(0))
             {
-                logger.Trace($"Program/ApplyProfileTask: Got exclusive control of the ApplyProfileTask");
+                logger.Warn($"Program/ApplyProfileTaskAsync: Cannot apply {profile.Name} while another operation is running.");
+                return ApplyProfileResult.Busy;
             }
-            else
-            {
-                logger.Error($"Program/ApplyProfileTask: Cannot apply the display profile {profile.Name} as another task is running!");
-                return ApplyProfileResult.Error;
-            }
-            ApplyProfileResult result = ApplyProfileResult.Error;            
-            bool semaphoreReleaseDeferred = false;
-            CancellationTokenSource cancellationSource = BeginActiveOperationCancellation();
+
+            CancellationTokenSource cancellation = null;
+            bool reportedDelay = false;
             try
             {
-                Task<ApplyProfileResult> taskToRun = Task.Run(() => ProfileRepository.ApplyProfile(profile));
-                bool completed = taskToRun.Wait(TimeSpan.FromSeconds(120));
-                if (completed)
-                    result = taskToRun.Result;
-                else
+                cancellation = BeginActiveOperationCancellation();
+                CancellationToken token = cancellation.Token;
+                Task<ApplyProfileResult> apply = Task.Run(() => ProfileRepository.ApplyProfile(profile, token));
+                if (await Task.WhenAny(apply, Task.Delay(TimeSpan.FromSeconds(120))).ConfigureAwait(false) != apply)
                 {
-                    logger.Warn($"Program/ApplyProfileTask: Profile apply task timed out after 120 seconds.");
-                    semaphoreReleaseDeferred = true;
-                    _ = taskToRun.ContinueWith(completedTask =>
-                    {
-                        try
-                        {
-                            if (completedTask.IsFaulted)
-                            {
-                                logger.Error(completedTask.Exception, $"Program/ApplyProfileTask: Timed-out profile apply task for {profile.Name} completed with an exception.");
-                            }
-                            else if (completedTask.IsCanceled)
-                            {
-                                logger.Warn($"Program/ApplyProfileTask: Timed-out profile apply task for {profile.Name} was cancelled.");
-                            }
-                            else
-                            {
-                                logger.Warn($"Program/ApplyProfileTask: Timed-out profile apply task for {profile.Name} has now finished with result {completedTask.Result}.");
-                            }
-                        }
-                        finally
-                        {
-                            CompleteActiveOperationCancellation(cancellationSource);
-                            Program.AppBackgroundTaskSemaphoreSlim.Release();
-                        }
-                    }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+                    reportedDelay = true;
+                    logger.Warn($"Program/ApplyProfileTaskAsync: The display change for {profile.Name} is still running.");
+                    UpdateProfileOperationText("DisplayMagician (Display change still running)");
                 }
-            }   
-            catch (OperationCanceledException ex)
-            {
-                logger.Trace(ex, $"Program/ApplyProfileTask: User cancelled the ApplyProfile {profile.Name}.");
+
+                ApplyProfileResult result = await apply.ConfigureAwait(false);
+                if (result == ApplyProfileResult.Successful || reportedDelay)
+                    UpdateProfileOperationText($"DisplayMagician ({ProfileRepository.CurrentProfile?.Name})");
+                return result;
             }
-            catch( Exception ex)
+            catch (Exception ex)
             {
-                logger.Error(ex, $"Program/ApplyProfileTask: Exception while trying to apply Profile {profile.Name}.");
+                logger.Error(ex, $"Program/ApplyProfileTaskAsync: Could not complete display change for {profile.Name}.");
+                if (reportedDelay)
+                    UpdateProfileOperationText("DisplayMagician");
+                return ApplyProfileResult.Error;
             }
             finally
             {
-                //When the task is ready, release the semaphore. It is vital to ALWAYS release the semaphore when we are ready, or else we will end up with a Semaphore that is forever locked.
-                //This is why it is important to do the Release within a try...finally clause; program execution may crash or take a different path, this way you are guaranteed execution
-                if (gotGreenLightToProceed && !semaphoreReleaseDeferred)
-                {
-                    CompleteActiveOperationCancellation(cancellationSource);
-                    Program.AppBackgroundTaskSemaphoreSlim.Release();
-                }                        
+                if (cancellation != null)
+                    CompleteActiveOperationCancellation(cancellation);
+                AppBackgroundTaskSemaphoreSlim.Release();
             }
+        }
 
-            //taskToRun.RunSynchronously();
-            //result = taskToRun.GetAwaiter().GetResult();                
-            if (result == ApplyProfileResult.Successful)
-            {
-                MainForm myMainForm = Program.AppMainForm;
-                if (myMainForm.InvokeRequired)
-                {
-                    myMainForm.BeginInvoke((System.Windows.Forms.MethodInvoker)delegate {
-                        myMainForm.UpdateNotifyIconText($"DisplayMagician ({profile.Name})");
-                    });
-                }
-                else
-                {
-                    myMainForm.UpdateNotifyIconText($"DisplayMagician ({profile.Name})");
-                }
+        private static void UpdateProfileOperationText(string text)
+        {
+            MainForm form = AppMainForm;
+            if (form == null || form.IsDisposed || !form.IsHandleCreated)
+                return;
 
-                logger.Trace($"Program/ApplyProfileTask: Successfully applied Profile {profile.Name}.");
-            }
-            else if (result == ApplyProfileResult.Cancelled)
+            try
             {
-                logger.Warn($"Program/ApplyProfileTask: The user cancelled changing to Profile {profile.Name}.");
+                form.BeginInvoke(() => form.UpdateNotifyIconText(text));
             }
-            else
+            catch (InvalidOperationException ex)
             {
-                logger.Warn($"Program/ApplyProfileTask: Error applying the Profile {profile.Name}. Unable to change the display layout.");
+                logger.Trace(ex, "Program/UpdateProfileOperationText: The main window was closed.");
             }
-
-            // Replace the code above with this code when it is time for the UI rewrite, as it is non-blocking
-            //result = await Task.Run(() => ProfileRepository.ApplyProfile(profile));
-            return result;
         }
 
         private static bool EnsurePackageIdentity(string[] startupArguments)
@@ -1956,6 +1963,28 @@ namespace DisplayMagician {
         private static bool RecoverProgramSettingsFile(string reason)
         {
             string settingsFileName = ProgramSettings.ProgramSettingsStorageJsonFullFileName;
+            string backup = $"{settingsFileName}.bak";
+            if (File.Exists(backup))
+            {
+                try
+                {
+                    string data = File.ReadAllText(backup, Encoding.Unicode);
+                    ProgramSettings.ReadSettings(data);
+                    if (MessageBox.Show($"DisplayMagician found a readable settings backup at\n\n{backup}\n\nRestore it now?",
+                        "DisplayMagician Settings Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    {
+                        if (File.Exists(settingsFileName))
+                            File.Copy(settingsFileName, CreateRecoveryBackupFileName(settingsFileName));
+                        AtomicFile.WriteAllText(settingsFileName, data, Encoding.Unicode, candidate => ProgramSettings.ReadSettings(candidate), preserveBackup: true);
+                        return true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, $"Program/RecoverProgramSettingsFile: Could not restore {backup}.");
+                }
+            }
+
             string message = $"DisplayMagician could not load your settings file:\n\n{settingsFileName}\n\n{reason}\n\nSelect Yes to move the problem file aside and create a new blank settings file. Select No to exit DisplayMagician without changing the file.";
             DialogResult recoveryChoice = MessageBox.Show(message, "DisplayMagician settings problem", MessageBoxButtons.YesNo, MessageBoxIcon.Error);
             if (recoveryChoice != DialogResult.Yes)
@@ -1969,13 +1998,14 @@ namespace DisplayMagician {
                 if (File.Exists(settingsFileName))
                 {
                     string backupFileName = CreateRecoveryBackupFileName(settingsFileName);
-                    File.Move(settingsFileName, backupFileName);
-                    logger.Info($"Program/RecoverProgramSettingsFile: Moved invalid settings file to {backupFileName}.");
+                    File.Copy(settingsFileName, backupFileName);
+                    logger.Info($"Program/RecoverProgramSettingsFile: Copied invalid settings file to {backupFileName}.");
                 }
 
                 ProgramSettings blankSettings = new ProgramSettings();
                 blankSettings.EnsureInstallIdentity(true);
-                blankSettings.SaveSettings();
+                if (!blankSettings.SaveSettings())
+                    throw new IOException("The replacement settings file could not be saved.");
                 logger.Info($"Program/RecoverProgramSettingsFile: Created a new blank settings file at {settingsFileName}.");
                 return true;
             }

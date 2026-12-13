@@ -71,8 +71,7 @@ namespace DisplayMagician
             if (!File.Exists(settingsFileName))
             {
                 logger.Trace($"ConfigMigrationRunner/RunMigrations: No {settingsFileName} file exists, so no settings migration is needed.");
-                MigrationResult shortcutResult = MigrateShortcutProgramDelays(Path.Combine(Program.AppDataPath, "Shortcuts", "Shortcuts.json"));
-                return shortcutResult.Success ? new MigrationResult(MigrationStatus.NoSettingsFile) : shortcutResult;
+                return new MigrationResult(MigrationStatus.NoSettingsFile);
             }
 
             try
@@ -108,7 +107,7 @@ namespace DisplayMagician
                     if (string.IsNullOrWhiteSpace(currentVersion) && context.GetSettingsObject() == null)
                     {
                         logger.Info($"ConfigMigrationRunner/RunMigrations: Settings.json appears to use the legacy unwrapped settings format. ProgramSettings.LoadSettings will convert it.");
-                        return MigrateShortcutProgramDelays(Path.Combine(Program.AppDataPath, "Shortcuts", "Shortcuts.json"));
+                        return new MigrationResult(MigrationStatus.Success);
                     }
 
                     logger.Error($"ConfigMigrationRunner/RunMigrations: Unsupported Settings.json file version '{currentVersion}'. Expected '{ProgramSettings.CurrentProgramSettingsFileVersion}'.");
@@ -126,10 +125,7 @@ namespace DisplayMagician
                     WriteJsonObject(context.SettingsFileName, context.SettingsFile);
                 }
 
-                MigrationResult shortcutMigration = MigrateShortcutProgramDelays(Path.Combine(Program.AppDataPath, "Shortcuts", "Shortcuts.json"));
-                return shortcutMigration.Success
-                    ? new MigrationResult(MigrationStatus.Success, notices: context.Notices)
-                    : shortcutMigration;
+                return new MigrationResult(MigrationStatus.Success, notices: context.Notices);
             }
             catch (JsonReaderException ex)
             {
@@ -163,7 +159,7 @@ namespace DisplayMagician
                         return new MigrationResult(MigrationStatus.Success);
 
                     if (!string.IsNullOrWhiteSpace(version) &&
-                        (!int.TryParse(version, out int versionNumber) || versionNumber < 1 || versionNumber > 5))
+                        (!int.TryParse(version, out int versionNumber) || versionNumber < 1 || versionNumber > 6))
                     {
                         logger.Error($"ConfigMigrationRunner/MigrateShortcutProgramDelays: Unsupported shortcut file version '{version}' in {fileName}.");
                         return new MigrationResult(MigrationStatus.UnsupportedVersion, $"Unsupported shortcut file version '{version}' in {fileName}.");
@@ -209,16 +205,18 @@ namespace DisplayMagician
 
                             if (program.Property(fieldName) == null)
                                 program[fieldName] = 0;
+                            if (collectionName == "StopPrograms" && program.Property("ForceClose") == null)
+                                program["ForceClose"] = false;
                         }
                     }
                 }
 
-                string backupFileName = CreateBackup(fileName, "shortcuts-v5-to-v6");
+                string backupFileName = CreateBackup(fileName, "shortcuts-to-v7");
                 logger.Info($"ConfigMigrationRunner/MigrateShortcutProgramDelays: Created shortcut backup at {backupFileName}.");
                 shortcutFile["ShortcutFileVersion"] = ShortcutRepository.CurrentShortcutFileVersion;
                 shortcutFile["LastUpdated"] = DateTime.UtcNow;
                 WriteJsonObject(fileName, shortcutFile);
-                logger.Info($"ConfigMigrationRunner/MigrateShortcutProgramDelays: Migrated {fileName} with zero-default program delays.");
+                logger.Info($"ConfigMigrationRunner/MigrateShortcutProgramDelays: Migrated {fileName} with program delay and force-close defaults.");
                 return new MigrationResult(MigrationStatus.Success);
             }
             catch (JsonReaderException ex)
@@ -510,7 +508,16 @@ namespace DisplayMagician
                     settings["KeyboardHotkeys"] = new JArray();
                     settings["JoystickHotkeys"] = new JArray();
 
-                    MigrateLegacyShortcuts();
+                    try
+                    {
+                        MigrateLegacyShortcuts();
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.Error(ex, "ConfigMigrationRunner/SettingsV3ToV4LegacyDataMigration: Legacy shortcut migration failed. The settings migration will continue.");
+                        context.AddNotice("Some game shortcuts could not be migrated",
+                            "DisplayMagician kept the shortcut file. Restore a valid shortcut backup if the Game Shortcuts library cannot open.");
+                    }
                     RetireLegacyDisplayProfiles();
 
                     context.AddNotice(
@@ -590,16 +597,16 @@ namespace DisplayMagician
 
             private static void RetireLegacyDisplayProfiles()
             {
-                string profilesFileName = Path.Combine(Program.AppDataPath, "Profiles", "DisplayProfiles.json");
-                if (!File.Exists(profilesFileName))
+                string path = Path.Combine(Program.AppDataPath, "Profiles", "DisplayProfiles.json");
+                foreach (string file in new[] { path, path + ".bak" })
                 {
-                    logger.Info($"ConfigMigrationRunner/{nameof(SettingsV3ToV4LegacyDataMigration)}: No legacy DisplayProfiles.json file exists, so no display profile migration is needed.");
-                    return;
-                }
+                    if (!File.Exists(file))
+                        continue;
 
-                string backupFileName = GetBackupFileName(profilesFileName, MigrationName);
-                File.Move(profilesFileName, backupFileName);
-                logger.Info($"ConfigMigrationRunner/{nameof(SettingsV3ToV4LegacyDataMigration)}: Retired legacy DisplayProfiles.json to {backupFileName}.");
+                    string backup = GetBackupFileName(file, MigrationName);
+                    File.Move(file, backup);
+                    logger.Info($"ConfigMigrationRunner/{nameof(SettingsV3ToV4LegacyDataMigration)}: Retired {file} to {backup}.");
+                }
             }
 
             private static void RemoveProperties(JObject jsonObject, IEnumerable<string> propertyNames)

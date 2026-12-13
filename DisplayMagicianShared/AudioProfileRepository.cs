@@ -62,6 +62,7 @@ namespace DisplayMagicianShared
         // Common items to the class
         private static List<AudioProfileItem> _allAudioProfiles = new List<AudioProfileItem>();
         private static bool _audioProfilesLoaded = false;
+        private static bool _audioProfilesLoadFailed;
         private static AudioProfileItem _currentAudioProfile;
         private static WindowsAudioController _audioController = new WindowsAudioController();
         private static AudioAccessStatus _audioAccessStatus = AudioAccessStatus.Unknown;
@@ -212,13 +213,13 @@ namespace DisplayMagicianShared
                 }
             }
 
-            return true;
+            return !_audioProfilesLoadFailed;
         }
 
 
         public static bool AddAudioProfile(AudioProfileItem audioProfileItem)
         {
-            if (!(audioProfileItem is AudioProfileItem))
+            if (!(audioProfileItem is AudioProfileItem) || !InitialiseRepository())
                 return false;
 
             SharedLogger.logger.Debug($"AudioProfileRepository/AddAudioProfile: Adding audioProfile {audioProfileItem.Name} to our audioProfile repository");
@@ -231,7 +232,11 @@ namespace DisplayMagicianShared
                 _allAudioProfiles.Add(audioProfileItem);
 
                 // Save the AudioProfiles JSON as it's different
-                SaveAudioProfiles();
+                if (!SaveAudioProfiles())
+                {
+                    _allAudioProfiles.RemoveAll(saved => ReferenceEquals(saved, audioProfileItem));
+                    return false;
+                }
             }
 
             // Refresh the audioProfiles to see whats valid
@@ -250,29 +255,33 @@ namespace DisplayMagicianShared
 
         public static bool RemoveAudioProfile(AudioProfileItem audioProfileItem)
         {
+            if (!InitialiseRepository())
+                return false;
             if (!(audioProfileItem is AudioProfileItem))
                 return false;
 
             SharedLogger.logger.Debug($"AudioProfileRepository/RemoveAudioProfile: Removing audioProfile {audioProfileItem.Name} if it exists in our audioProfile repository");
 
             // Remove the AudioProfile from the list.
-            int numRemoved = _allAudioProfiles.RemoveAll(item => item.UUID.Equals(audioProfileItem.UUID));
-
-            if (numRemoved == 1)
-            {
-                SaveAudioProfiles();
-                UpdateActiveAudioProfile();
-                return true;
-            }
-            else if (numRemoved == 0)
+            AudioProfileItem removed = _allAudioProfiles.Find(item => item.UUID.Equals(audioProfileItem.UUID));
+            if (removed == null)
                 return false;
-            else
-                throw new AudioProfileRepositoryException();
+            _allAudioProfiles.RemoveAll(item => ReferenceEquals(item, removed));
+            if (!SaveAudioProfiles())
+            {
+                _allAudioProfiles.Add(removed);
+                _allAudioProfiles.Sort();
+                return false;
+            }
+            UpdateActiveAudioProfile();
+            return true;
         }
 
 
         public static bool RemoveAudioProfile(string audioProfileName)
         {
+            if (!InitialiseRepository())
+                return false;
 
             if (String.IsNullOrWhiteSpace(audioProfileName))
                 return false;
@@ -280,23 +289,25 @@ namespace DisplayMagicianShared
             SharedLogger.logger.Debug($"AudioProfileRepository/RemoveAudioProfile2: Removing audioProfile {audioProfileName} if it exists in our audioProfile repository");
 
             // Remove the AudioProfile from the list.
-            int numRemoved = _allAudioProfiles.RemoveAll(item => item.Name.Equals(audioProfileName));
-
-            if (numRemoved == 1)
-            {
-                SaveAudioProfiles();
-                UpdateActiveAudioProfile();
-                return true;
-            }
-            else if (numRemoved == 0)
+            AudioProfileItem removed = _allAudioProfiles.Find(item => item.Name.Equals(audioProfileName));
+            if (removed == null)
                 return false;
-            else
-                throw new AudioProfileRepositoryException();
+            _allAudioProfiles.RemoveAll(item => ReferenceEquals(item, removed));
+            if (!SaveAudioProfiles())
+            {
+                _allAudioProfiles.Add(removed);
+                _allAudioProfiles.Sort();
+                return false;
+            }
+            UpdateActiveAudioProfile();
+            return true;
 
         }
 
         public static bool RemoveAudioProfile(uint audioProfileId)
         {
+            if (!InitialiseRepository())
+                return false;
             if (audioProfileId == 0)
                 return false;
 
@@ -305,18 +316,18 @@ namespace DisplayMagicianShared
             string audioProfileIdStr = audioProfileId.ToString();
 
             // Remove the AudioProfile from the list.
-            int numRemoved = _allAudioProfiles.RemoveAll(item => item.UUID.Equals(audioProfileIdStr));
-
-            if (numRemoved == 1)
-            {
-                SaveAudioProfiles();
-                UpdateActiveAudioProfile();
-                return true;
-            }
-            else if (numRemoved == 0)
+            AudioProfileItem removed = _allAudioProfiles.Find(item => item.UUID.Equals(audioProfileIdStr));
+            if (removed == null)
                 return false;
-            else
-                throw new AudioProfileRepositoryException();
+            _allAudioProfiles.RemoveAll(item => ReferenceEquals(item, removed));
+            if (!SaveAudioProfiles())
+            {
+                _allAudioProfiles.Add(removed);
+                _allAudioProfiles.Sort();
+                return false;
+            }
+            UpdateActiveAudioProfile();
+            return true;
         }
 
 
@@ -498,12 +509,18 @@ namespace DisplayMagicianShared
             if (ContainsAudioProfile(audioProfile))
             {
                 // Save the AudioProfiles JSON as it's different now
-                SaveAudioProfiles();
+                if (!SaveAudioProfiles())
+                {
+                    audioProfile.Name = oldAudioProfileName;
+                    _allAudioProfiles.Sort();
+                    return false;
+                }
                 SharedLogger.logger.Debug($"AudioProfileRepository/RenameAudioProfile: The audioProfile was successfully renamed from {oldAudioProfileName} to {renamedName}");
                 return true;
             }
             else
             {
+                audioProfile.Name = oldAudioProfileName;
                 SharedLogger.logger.Debug($"AudioProfileRepository/RenameAudioProfile: The audioProfile was not renamed from {oldAudioProfileName} to {renamedName}");
                 return false;
             }
@@ -592,360 +609,78 @@ namespace DisplayMagicianShared
 
             _audioProfilesLoaded = false;
 
-            if (File.Exists(_audioProfileStorageJsonFullFileName))
+            try
             {
-                string json = "";
-                try
-                {
-                    json = File.ReadAllText(_audioProfileStorageJsonFullFileName, Encoding.Unicode);
-                }
-                catch (Exception ex)
-                {
-                    SharedLogger.logger.Error(ex, $"AudioProfileRepository/LoadAudioProfiles: Tried to read the JSON file {_audioProfileStorageJsonFullFileName} to memory but File.ReadAllTextthrew an exception.");
-                }
-
-                // Temporarily removing as not needed at present. May need this for future format migrations.
-                // Migrate any previous entries to the latest version of the file format to the latest one
-                //json = MigrateJsonToLatestVersion(json);
-
-                if (!string.IsNullOrWhiteSpace(json))
-                {
-                    List<string> jsonErrors = new List<string>();
-
-                    try
-                    {
-                        JsonSerializerSettings mySerializerSettings = new JsonSerializerSettings
-                        {
-                            MissingMemberHandling = MissingMemberHandling.Ignore,
-                            NullValueHandling = NullValueHandling.Include,
-                            DefaultValueHandling = DefaultValueHandling.Populate,
-                            TypeNameHandling = TypeNameHandling.Auto,
-                            SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                            ObjectCreationHandling = ObjectCreationHandling.Replace,
-                            Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                            {
-                                jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                                args.ErrorContext.Handled = true;
-                            },
-                        };
-
-                        AudioProfileFile audioProfileFile = JsonConvert.DeserializeObject<AudioProfileFile>(json, mySerializerSettings);
-
-                        if (audioProfileFile.AudioProfiles == null)
-                        {
-                            throw new Exception("AudioProfileRepository/LoadAudioProfiles: The Audio Profiles file is null.");
-                        }
-
-                        _allAudioProfiles = audioProfileFile.AudioProfiles;
-                    }
-                    catch (JsonReaderException ex)
-                    {
-                        // If there is a error in the JSON format
-                        if (ex.HResult == -2146233088)
-                        {
-                            SharedLogger.logger.Error(ex, $"AudioProfileRepository/LoadAudioProfiles: JSONReaderException - The Audio Profiles file {_audioProfileStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.");
-                        }
-                        else
-                        {
-                            SharedLogger.logger.Error(ex, $"AudioProfileRepository/LoadAudioProfiles: JSONReaderException while trying to process the Audio Profiles json data file {_audioProfileStorageJsonFullFileName} but JsonConvert threw an exception.");
-                        }
-                        MessageBox.Show($"The Audio Profiles file {_audioProfileStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.", "Error loading the Audio Profiles", MessageBoxButtons.OK, MessageBoxIcon.Error);
-
-                    }
-                    catch (Exception)
-                    {
-                        SharedLogger.logger.Error($"AudioProfileRepository/LoadAudioProfiles: Exception while trying to process the Audio Profiles json data file {_audioProfileStorageJsonFullFileName} but JsonConvert threw an exception.");
-                    }
-
-
-                    // If we have any JSON.net errors, then we need to records them in the logs
-                    if (jsonErrors.Count > 0)
-                    {
-                        foreach (string jsonError in jsonErrors)
-                        {
-                            SharedLogger.logger.Error($"AudioProfileRepository/LoadAudioProfiles: {jsonError}");
-                        }
-                    }
-
-                    // Sort the audioProfiles alphabetically
-                    _allAudioProfiles.Sort();
-
-                }
-                else
-                {
-                    SharedLogger.logger.Debug($"AudioProfileRepository/LoadAudioProfiles: The {_audioProfileStorageJsonFullFileName} Audio Profile JSON file exists but is empty! So we're going to treat it as if it didn't exist.");
-                }
+                List<AudioProfileItem> profiles = AtomicFile.ReadWithBackup(_audioProfileStorageJsonFullFileName, Encoding.Unicode, ReadAudioProfiles,
+                    backup => MessageBox.Show(Form.ActiveForm, $"The Audio Profiles file could not be loaded. Restore the validated backup at\n\n{backup}?",
+                        "Audio Profiles Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes);
+                _allAudioProfiles = profiles ?? new List<AudioProfileItem>();
+                _allAudioProfiles.Sort();
+                _audioProfilesLoadFailed = false;
+                return true;
             }
-            else
+            catch (Exception ex)
             {
-                // If we get here, then we don't have any Audio Profiles saved!
-                // So we gotta start from scratch
-                SharedLogger.logger.Debug($"AudioProfileRepository/LoadAudioProfiles: Couldn't find the {_audioProfileStorageJsonFullFileName} Audio Profile JSON file that contains the Audio Profiles. This is likely due to none being saved yet.");
+                _audioProfilesLoadFailed = true;
+                SharedLogger.logger.Error(ex, $"AudioProfileRepository/LoadAudioProfiles: Could not load {_audioProfileStorageJsonFullFileName}.");
+                MessageBox.Show(Form.ActiveForm, $"The Audio Profiles could not be loaded from\n\n{_audioProfileStorageJsonFullFileName}\n\nThe file has been preserved. Restore a backup and restart DisplayMagician to edit profiles.",
+                    "Error Loading Audio Profiles", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return false;
             }
-            _audioProfilesLoaded = true;
+            finally
+            {
+                _audioProfilesLoaded = true;
+            }
+        }
 
-
-            return true;
+        private static List<AudioProfileItem> ReadAudioProfiles(string json)
+        {
+            JsonSerializerSettings settings = new JsonSerializerSettings
+            {
+                MissingMemberHandling = MissingMemberHandling.Ignore,
+                NullValueHandling = NullValueHandling.Ignore,
+                DefaultValueHandling = DefaultValueHandling.Populate,
+                TypeNameHandling = TypeNameHandling.Auto,
+                SerializationBinder = DisplayMagicianSerializationBinder.Instance,
+                ObjectCreationHandling = ObjectCreationHandling.Replace
+            };
+            List<AudioProfileItem> profiles = JsonConvert.DeserializeObject<AudioProfileFile>(json, settings).AudioProfiles;
+            if (profiles == null || profiles.Any(profile => profile == null))
+                throw new InvalidDataException("The Audio Profiles file did not contain a valid profile collection.");
+            return profiles;
         }
 
         public static bool SaveAudioProfiles()
         {
-            SharedLogger.logger.Debug($"AudioProfileRepository/SaveAudioProfiles: Attempting to save the Audio Profiles repository to the {AppAudioProfileStoragePath}.");
-
-            if (!Directory.Exists(AppAudioProfileStoragePath))
-            {
-                try
-                {
-                    Directory.CreateDirectory(AppAudioProfileStoragePath);
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    SharedLogger.logger.Fatal(ex, $"AudioProfileRepository/SaveAudioProfiles: DisplayMagician doesn't have permissions to create the Audio Profiles storage folder {AppAudioProfileStoragePath}.");
-                }
-                catch (ArgumentException ex)
-                {
-                SharedLogger.logger.Fatal(ex, $"AudioProfileRepository/SaveAudioProfiles: DisplayMagician can't create the Audio Profiles storage folder {AppAudioProfileStoragePath} due to an invalid argument.");
-                }
-                catch (PathTooLongException ex)
-                {
-                    SharedLogger.logger.Fatal(ex, $"AudioProfileRepository/SaveAudioProfiles: DisplayMagician can't create the AudioProfiles storage folder {AppAudioProfileStoragePath} as the path is too long.");
-                }
-                catch (DirectoryNotFoundException ex)
-                {
-                    SharedLogger.logger.Fatal(ex, $"AudioProfileRepository/SaveAudioProfiles: DisplayMagician can't create the Audio Profiles storage folder {AppAudioProfileStoragePath} as the parent folder isn't there.");
-                }
-            }
-            else
-            {
-                SharedLogger.logger.Debug($"AudioProfileRepository/SaveAudioProfiles: Audio Profiles folder {AppAudioProfileStoragePath} exists.");
-            }
-
-            // Sort the _allAudioProfile so that the display audioProfiles are in name order in the saved file
-            _allAudioProfiles.Sort();
-
-            List<string> jsonErrors = new List<string>();
-            List<AudioProfileRepositoryException> errors = new List<AudioProfileRepositoryException>();
+            if ((!_audioProfilesLoaded && !LoadAudioProfiles()) || _audioProfilesLoadFailed)
+                return false;
 
             try
             {
-                SharedLogger.logger.Debug($"AudioProfileRepository/SaveAudioProfiles: Converting the objects to JSON format.");
-
-                JsonSerializerSettings mySerializerSettings = new JsonSerializerSettings
-                {
-                    NullValueHandling = NullValueHandling.Include,
-                    DefaultValueHandling = DefaultValueHandling.Include,
-                    TypeNameHandling = TypeNameHandling.Auto,
-                    SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                    MissingMemberHandling = MissingMemberHandling.Error,
-                    ObjectCreationHandling = ObjectCreationHandling.Replace,
-                    Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                    {
-                        jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                        //errors.Add(new AudioProfileRepositoryException(String.Format("Parse error: {0}", args.ErrorContext.Error.Message), args.ErrorContext.Error));
-                        args.ErrorContext.Handled = true;
-                    },
-                };
-
-                AudioProfileFile audioProfileFile = new AudioProfileFile
+                _allAudioProfiles.Sort();
+                AudioProfileFile file = new AudioProfileFile
                 {
                     AudioProfileFileVersion = _audioProfileFileVersion,
                     LastUpdated = DateTime.Now,
                     AudioProfiles = _allAudioProfiles
                 };
-
-                var json = JsonConvert.SerializeObject(audioProfileFile, Formatting.Indented, mySerializerSettings);
-
-                // If we have any JSON.net errors, then we need to record them in the logs
-                if (jsonErrors.Count > 0)
+                JsonSerializerSettings settings = new JsonSerializerSettings
                 {
-                    foreach (string jsonError in jsonErrors)
-                    {
-                        SharedLogger.logger.Error($"AudioProfileRepository/SaveAudioProfiles: {jsonError}");
-                    }
-
-                    SharedLogger.logger.Error($"AudioProfileRepository/SaveAudioProfiles: JSON data: {json}");
-                }
-
-
-                if (!string.IsNullOrWhiteSpace(json))
-                {
-                    SharedLogger.logger.Debug($"AudioProfileRepository/SaveAudioProfiles: Saving the audioProfile repository to the {_audioProfileStorageJsonFullFileName}.");
-
-                    AtomicFile.WriteAllText(_audioProfileStorageJsonFullFileName, json, Encoding.Unicode);
-                    if (ValidateAudioProfiles())
-                    {
-                        SharedLogger.logger.Debug($"AudioProfileRepository/SaveAudioProfiles: Validated that we successfully saved the Audio Profiles repository to {_audioProfileStorageJsonFullFileName}.");
-                        return true;
-                    }
-                    else
-                    {
-                        SharedLogger.logger.Error($"AudioProfileRepository/SaveAudioProfiles: Validatation of saving the Audio Profiles repository to {_audioProfileStorageJsonFullFileName} failed. The Audio Profiles repository was unable to be saved the first time. Attempting to save again.");
-
-                        // Waiting a second to let any transient issue pass.
-                        Thread.Sleep(1000);
-
-                        SharedLogger.logger.Debug($"AudioProfileRepository/SaveAudioProfiles: Saving the Audio Profiles repository to the {_audioProfileStorageJsonFullFileName} for a second time.");
-
-                        AtomicFile.WriteAllText(_audioProfileStorageJsonFullFileName, json, Encoding.Unicode);
-
-                        if (ValidateAudioProfiles())
-                        {
-                            SharedLogger.logger.Debug($"AudioProfileRepository/SaveAudioProfiles: Validated that we successfully saved the Audio Profiles repository to {_audioProfileStorageJsonFullFileName} on the second try.");
-                            return true;
-                        }
-                        else
-                        {
-                            SharedLogger.logger.Error($"AudioProfileRepository/SaveAudioProfiles: Validatation of saving the Audio Profiles repository to {_audioProfileStorageJsonFullFileName} a second time failed. The Audio Profiles repository was unable to be saved twice. There is an underlying issue here.");
-                            return false;
-                        }
-                    }
-
-                }
-                else
-                {
-                    SharedLogger.logger.Error($"AudioProfileRepository/SaveAudioProfiles: Problem saving the Audio Profiles repository to {_audioProfileStorageJsonFullFileName} as the JSON file contents are null or whitespace.");
-                    SharedLogger.logger.Error($"AudioProfileRepository/SaveAudioProfiles: JSON data: {json}");
-                    return false;
-                }
-
+                    NullValueHandling = NullValueHandling.Include,
+                    DefaultValueHandling = DefaultValueHandling.Include,
+                    TypeNameHandling = TypeNameHandling.Auto,
+                    SerializationBinder = DisplayMagicianSerializationBinder.Instance,
+                    ObjectCreationHandling = ObjectCreationHandling.Replace
+                };
+                string json = JsonConvert.SerializeObject(file, Formatting.Indented, settings);
+                AtomicFile.WriteAllText(_audioProfileStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadAudioProfiles(candidate));
+                return true;
             }
             catch (Exception ex)
             {
-                SharedLogger.logger.Error(ex, $"AudioProfileRepository/SaveAudioProfiles: Unable to save the Audio Profiles repository to the {_audioProfileStorageJsonFullFileName}.");
-                SharedLogger.logger.Error(ex, $"AudioProfileRepository/SaveAudioProfiles: JSON.net Error: {ex.Source}:{ex.StackTrace} - {ex.Message} | InnerException:{ex.InnerException?.Source}:{ex.InnerException?.StackTrace} - {ex.InnerException?.Message}\"");
+                SharedLogger.logger.Error(ex, $"AudioProfileRepository/SaveAudioProfiles: Could not save {_audioProfileStorageJsonFullFileName}.");
                 return false;
             }
-        }
-
-
-        private static bool ValidateAudioProfiles()
-        {
-            SharedLogger.logger.Debug($"AudioProfileRepository/ValidateAudioProfiles: Loading Audio Profiles from {_audioProfileStorageJsonFullFileName} to compare the Audio Profiles repository");
-
-            try
-            {
-                if (File.Exists(_audioProfileStorageJsonFullFileName))
-                {
-                    List<AudioProfileItem> audioProfilesToValidate = new List<AudioProfileItem>(); ;
-
-                    string json = "";
-                    try
-                    {
-                        json = File.ReadAllText(_audioProfileStorageJsonFullFileName, Encoding.Unicode);
-                    }
-                    catch (Exception ex)
-                    {
-                        SharedLogger.logger.Error(ex, $"AudioProfileRepository/ValidateAudioProfiles: Tried to read the JSON file {_audioProfileStorageJsonFullFileName} to memory but File.ReadAllTextthrew an exception.");
-                    }
-
-                    // Temporarily removing as not needed at present. May need this for future format migrations.
-                    // Migrate any previous entries to the latest version of the file format to the latest one
-                    //json = MigrateJsonToLatestVersion(json);
-
-                    if (!string.IsNullOrWhiteSpace(json))
-                    {
-                        List<string> jsonErrors = new List<string>();
-
-                        try
-                        {
-                            JsonSerializerSettings mySerializerSettings = new JsonSerializerSettings
-                            {
-                                MissingMemberHandling = MissingMemberHandling.Ignore,
-                                NullValueHandling = NullValueHandling.Include,
-                                DefaultValueHandling = DefaultValueHandling.Populate,
-                                TypeNameHandling = TypeNameHandling.Auto,
-                                SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                                ObjectCreationHandling = ObjectCreationHandling.Replace,
-                                Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                                {
-                                    jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                                    args.ErrorContext.Handled = true;
-                                },
-                            };
-
-                            AudioProfileFile audioProfilesFile = JsonConvert.DeserializeObject<AudioProfileFile>(json, mySerializerSettings);
-                            audioProfilesToValidate = audioProfilesFile.AudioProfiles;                        
-
-                        }
-                        catch (JsonReaderException ex)
-                        {
-                            // If there is a error in the JSON format
-                            if (ex.HResult == -2146233088)
-                            {
-                                SharedLogger.logger.Error(ex, $"AudioProfileRepository/ValidateAudioProfiles: JSONReaderException - The Display AudioProfiles file {_audioProfileStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.");
-                            }
-                            else
-                            {
-                                SharedLogger.logger.Error(ex, $"AudioProfileRepository/ValidateAudioProfiles: JSONReaderException while trying to process the AudioProfiles json data file {_audioProfileStorageJsonFullFileName} but JsonConvert threw an exception.");
-                            }
-                            return false;
-                        }
-                        catch (Exception ex)
-                        {
-                            SharedLogger.logger.Error(ex, $"AudioProfileRepository/ValidateAudioProfiles: Tried to parse the JSON in the {_audioProfileStorageJsonFullFileName} but the JsonConvert threw an exception.");
-                            return false;
-                        }
-
-                        // If we have any JSON.net errors, then we need to records them in the logs
-                        if (jsonErrors.Count > 0)
-                        {
-                            foreach (string jsonError in jsonErrors)
-                            {
-                                SharedLogger.logger.Error($"AudioProfileRepository/ValidateAudioProfiles: {jsonError}");
-                            }
-                        }
-
-                        // Sort the audioProfiles alphabetically so they match the loaded audioProfiles
-                        audioProfilesToValidate.Sort();
-
-                        // Actually perform the validation
-                        if (audioProfilesToValidate.SequenceEqual(_allAudioProfiles))
-                        {
-                            return true;
-                        }
-                        else
-                        {
-                            return false;
-                        }
-
-                    }
-                    else
-                    {
-                        if (_audioProfilesLoaded && _allAudioProfiles.Count > 0)
-                        {
-                            // We don't have a audioProfile repository file, yet we have some audioProfiles. This means the file and audioProfiles don't match. Return false.
-                            SharedLogger.logger.Debug($"AudioProfileRepository/ValidateAudioProfiles: The {_audioProfileStorageJsonFullFileName} audioProfile JSON file exists but is empty! We don't have a audioProfile repository file, yet we have some display audioProfiles. This means the file and audioProfiles don't match.");
-                            return false;
-                        }
-                        else
-                        {
-                            // We don't have a audioProfile repository file, and we don't have any audioProfiles. This means the file and audioProfiles match. Return true.
-                            SharedLogger.logger.Debug($"AudioProfileRepository/ValidateAudioProfiles: The {_audioProfileStorageJsonFullFileName} audioProfile JSON file exists but is empty! We also don't have any display audioProfiles, so that matches. This is expected.");
-                            return true;
-                        }
-                    }
-                }
-                else
-                {
-                    if (_audioProfilesLoaded && _allAudioProfiles.Count > 0)
-                    {
-                        // We don't have a audioProfile repository file, yet we have some audioProfiles. This means the file and audioProfiles don't match. Return false.
-                        SharedLogger.logger.Debug($"AudioProfileRepository/ValidateAudioProfiles: Couldn't find the {_audioProfileStorageJsonFullFileName} audioProfile JSON file that contains the AudioProfiles. We don't have a audioProfile repository file, yet we have some display audioProfiles. This means the file and audioProfiles don't match.");
-                        return false;
-                    }
-                    else
-                    {
-                        // We don't have a audioProfile repository file, and we don't have any audioProfiles. This means the file and audioProfiles match. Return true.
-                        SharedLogger.logger.Debug($"AudioProfileRepository/ValidateAudioProfiles: Couldn't find the {_audioProfileStorageJsonFullFileName} audioProfile JSON file that contains the AudioProfiles. We also don't have any display audioProfiles, so that matches. This is expected.");
-                        return true;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                SharedLogger.logger.Error(ex, $"AudioProfileRepository/ValidateAudioProfiles: Exception within ValidateAudioProfiles function - {ex.Message}: {ex.StackTrace} - {ex.InnerException}");
-                return false;
-            }            
         }
 
         public static bool IsValidFilename(string testName)

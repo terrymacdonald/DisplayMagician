@@ -90,18 +90,9 @@
 							   KeyPath="yes" />
 			</Component>
 
-			<!-- All shared console dependencies are already installed with the main application. -->
+			<!-- Both console publish profiles bundle managed dependencies and runtime configuration into the executable. -->
 			<Component>
 				<File Source="$(var.DmConsolePublishDir)DisplayMagicianConsole.exe" />
-			</Component>
-			<Component>
-				<File Source="$(var.DmConsolePublishDir)DisplayMagicianConsole.dll" />
-			</Component>
-			<Component>
-				<File Source="$(var.DmConsolePublishDir)DisplayMagicianConsole.deps.json" />
-			</Component>
-			<Component>
-				<File Source="$(var.DmConsolePublishDir)DisplayMagicianConsole.runtimeconfig.json" />
 			</Component>
 			<Component>
 				<File Source="$(var.DmConsolePublishDir)DisplayMagicianConsole.pdb" />

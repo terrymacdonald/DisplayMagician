@@ -89,7 +89,7 @@ The display-profile UI has been redesigned and improved for scaling, large text,
 
 ## Important notes
 
-- DisplayMagician 3.0.0 requires 64-bit Windows 10 version 1809 or later, or Windows 11.
+- DisplayMagician 3.0.0 requires 64-bit Windows 10 version 2004 or later, or Windows 11.
 - NVIDIA Surround support requires a compatible NVIDIA GPU and the latest NVIDIA Game Ready driver.
 - AMD Eyefinity support requires AMD Radeon Software Adrenalin 2020 Edition 21.2.1 or later.
 - Intel Combined Display support requires Intel Graphics Command Center 1.100 or later.

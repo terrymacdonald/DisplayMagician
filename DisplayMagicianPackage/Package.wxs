@@ -2,6 +2,12 @@
 	 xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util" 
 	 xmlns:netfx="http://wixtoolset.org/schemas/v4/wxs/netfx">
 	<Package Name="DisplayMagician" Manufacturer="LittleBitBig" Version="!(bind.fileVersion.DisplayMagicianExe)" UpgradeCode="33E22B4C-982F-4B02-A3DE-085693742DB5">
+		<Property Id="DISPLAYMAGICIANWINDOWSBUILD">
+			<RegistrySearch Id="FindWindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+				Name="CurrentBuildNumber" Type="raw" Bitness="always64" />
+		</Property>
+		<Launch Condition="Installed OR (VersionNT64 AND DISPLAYMAGICIANWINDOWSBUILD &gt;= 19041)"
+			Message="DisplayMagician requires 64-bit Windows 10 version 2004 (build 19041) or later." />
 		<MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeError)" AllowSameVersionUpgrades="yes" />
 
 		<!-- Make a single setup exe by embedding the cab within the setup.exe -->

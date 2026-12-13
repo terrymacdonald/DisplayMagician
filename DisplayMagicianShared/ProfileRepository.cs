@@ -29,7 +29,8 @@ namespace DisplayMagicianShared
     {
         Successful,
         Cancelled,
-        Error
+        Error,
+        Busy
     }
 
 
@@ -60,6 +61,7 @@ namespace DisplayMagicianShared
         // Common items to the class
         private static List<ProfileItem> _allProfiles = new List<ProfileItem>();
         private static bool _profilesLoaded = false;
+        private static bool _profilesLoadFailed;
         private static ProfileItem _currentProfile;
         private static List<string> _connectedDisplayIdentifiers = new List<string>();
 
@@ -219,13 +221,13 @@ namespace DisplayMagicianShared
                 }
             }
 
-            return true;
+            return !_profilesLoadFailed;
         }
 
 
         public static bool AddProfile(ProfileItem profile)
         {
-            if (!(profile is ProfileItem))
+            if (!(profile is ProfileItem) || !InitialiseRepository())
                 return false;
 
             SharedLogger.logger.Debug($"ProfileRepository/AddProfile: Adding profile {profile.Name} to our profile repository");
@@ -243,7 +245,11 @@ namespace DisplayMagicianShared
                 profile.PreSave();
 
                 // Save the Profiles JSON as it's different
-                SaveProfiles();
+                if (!SaveProfiles())
+                {
+                    _allProfiles.RemoveAll(saved => ReferenceEquals(saved, profile));
+                    return false;
+                }
             }
 
             // Refresh the profiles to see whats valid
@@ -263,6 +269,8 @@ namespace DisplayMagicianShared
 
         public static bool RemoveProfile(ProfileItem profile)
         {
+            if (!InitialiseRepository())
+                return false;
             if (!(profile is ProfileItem))
                 return false;
 
@@ -270,6 +278,16 @@ namespace DisplayMagicianShared
 
             // Remove the Profile Icons from the Cache
             List<ProfileItem> ProfilesToRemove = _allProfiles.FindAll(item => item.UUID.Equals(profile.UUID));
+            if (ProfilesToRemove.Count != 1)
+                return false;
+            _allProfiles.RemoveAll(item => item.UUID.Equals(profile.UUID));
+            if (!SaveProfiles())
+            {
+                _allProfiles.AddRange(ProfilesToRemove);
+                _allProfiles.Sort();
+                return false;
+            }
+
             foreach (ProfileItem ProfileToRemove in ProfilesToRemove)
             {
                 // Attempt to delete the icon
@@ -315,25 +333,16 @@ namespace DisplayMagicianShared
 
             }
 
-            // Remove the Profile from the list.
-            int numRemoved = _allProfiles.RemoveAll(item => item.UUID.Equals(profile.UUID));
-
-            if (numRemoved == 1)
-            {
-                SaveProfiles();
-                RefreshDisplayDetectionState();
-                UpdateActiveProfile();
-                return true;
-            }
-            else if (numRemoved == 0)
-                return false;
-            else
-                throw new ProfileRepositoryException();
+            RefreshDisplayDetectionState();
+            UpdateActiveProfile();
+            return true;
         }
 
 
         public static bool RemoveProfile(string profileName)
         {
+            if (!InitialiseRepository())
+                return false;
 
             if (String.IsNullOrWhiteSpace(profileName))
                 return false;
@@ -342,6 +351,16 @@ namespace DisplayMagicianShared
 
             // Remove the Profile Icons from the Cache
             List<ProfileItem> ProfilesToRemove = _allProfiles.FindAll(item => item.Name.Equals(profileName));
+            if (ProfilesToRemove.Count != 1)
+                return false;
+            _allProfiles.RemoveAll(item => item.Name.Equals(profileName));
+            if (!SaveProfiles())
+            {
+                _allProfiles.AddRange(ProfilesToRemove);
+                _allProfiles.Sort();
+                return false;
+            }
+
             foreach (ProfileItem ProfileToRemove in ProfilesToRemove)
             {
                 // Attempt to delete the icon
@@ -387,25 +406,16 @@ namespace DisplayMagicianShared
 
             }
 
-            // Remove the Profile from the list.
-            int numRemoved = _allProfiles.RemoveAll(item => item.Name.Equals(profileName));
-
-            if (numRemoved == 1)
-            {
-                SaveProfiles();
-                RefreshDisplayDetectionState();
-                UpdateActiveProfile();
-                return true;
-            }
-            else if (numRemoved == 0)
-                return false;
-            else
-                throw new ProfileRepositoryException();
+            RefreshDisplayDetectionState();
+            UpdateActiveProfile();
+            return true;
 
         }
 
         public static bool RemoveProfile(uint profileId)
         {
+            if (!InitialiseRepository())
+                return false;
             if (profileId == 0)
                 return false;
 
@@ -415,6 +425,16 @@ namespace DisplayMagicianShared
 
             // Remove the Profile Icons from the Cache
             List<ProfileItem> ProfilesToRemove = _allProfiles.FindAll(item => item.UUID.Equals(profileIdStr));
+            if (ProfilesToRemove.Count != 1)
+                return false;
+            _allProfiles.RemoveAll(item => item.UUID.Equals(profileIdStr));
+            if (!SaveProfiles())
+            {
+                _allProfiles.AddRange(ProfilesToRemove);
+                _allProfiles.Sort();
+                return false;
+            }
+
             foreach (ProfileItem ProfileToRemove in ProfilesToRemove)
             {
                 // Attempt to delete the icon
@@ -462,20 +482,9 @@ namespace DisplayMagicianShared
 
             }
 
-            // Remove the Profile from the list.
-            int numRemoved = _allProfiles.RemoveAll(item => item.UUID.Equals(profileIdStr));
-
-            if (numRemoved == 1)
-            {
-                SaveProfiles();
-                RefreshDisplayDetectionState();
-                UpdateActiveProfile();
-                return true;
-            }
-            else if (numRemoved == 0)
-                return false;
-            else
-                throw new ProfileRepositoryException();
+            RefreshDisplayDetectionState();
+            UpdateActiveProfile();
+            return true;
         }
 
 
@@ -658,12 +667,18 @@ namespace DisplayMagicianShared
             if (ContainsProfile(profile))
             {
                 // Save the Profiles JSON as it's different now
-                SaveProfiles();
+                if (!SaveProfiles())
+                {
+                    profile.Name = oldProfileName;
+                    _allProfiles.Sort();
+                    return false;
+                }
                 SharedLogger.logger.Debug($"ProfileRepository/RenameProfile: The profile was successfully renamed from {oldProfileName} to {renamedName}");
                 return true;
             }
             else
             {
+                profile.Name = oldProfileName;
                 SharedLogger.logger.Debug($"ProfileRepository/RenameProfile: The profile was not renamed from {oldProfileName} to {renamedName}");
                 return false;
             }
@@ -764,7 +779,8 @@ namespace DisplayMagicianShared
             _profilesLoaded = false;
 
             // Figure out if we need to upgrade the shortcuts file
-            if (Utils.OldFileVersionsExist(AppProfileStoragePath, "DisplayProfiles_*.json"))
+            if (!File.Exists(_profileStorageJsonFullFileName) && !File.Exists(_profileStorageJsonFullFileName + ".bak")
+                && Utils.OldFileVersionsExist(AppProfileStoragePath, "DisplayProfiles_*.json"))
             {
                 SharedLogger.logger.Debug($"ProfileRepository/LoadProfiles: Upgrading the older profiles file to the latest version.");
                 if (!Utils.UpgradeOldFileVersions(AppProfileStoragePath, "DisplayProfiles_*.json", _profileStorageJsonFileName))
@@ -782,158 +798,53 @@ namespace DisplayMagicianShared
             }
 
 
-            if (File.Exists(_profileStorageJsonFullFileName))
+            try
             {
-                string json = "";
-                try
+                List<ProfileItem> profiles = AtomicFile.ReadWithBackup(_profileStorageJsonFullFileName, Encoding.Unicode, ReadProfiles,
+                    backup => MessageBox.Show(Form.ActiveForm, $"The Display Profiles file could not be loaded. Restore the validated backup at\n\n{backup}?",
+                        "Display Profiles Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes);
+                if (profiles != null)
                 {
-                    json = File.ReadAllText(_profileStorageJsonFullFileName, Encoding.Unicode);
+                    foreach (ProfileItem profile in profiles)
+                        PatchLoadedProfile(profile);
                 }
-                catch (Exception ex)
-                {
-                    SharedLogger.logger.Error(ex, $"ProfileRepository/LoadProfiles: Tried to read the JSON file {_profileStorageJsonFullFileName} to memory but File.ReadAllTextthrew an exception.");
-                }
-
-                // Temporarily removing as not needed at present. May need this for future format migrations.
-                // Migrate any previous entries to the latest version of the file format to the latest one
-                //json = MigrateJsonToLatestVersion(json);
-
-                if (!string.IsNullOrWhiteSpace(json))
-                {
-                    List<string> jsonErrors = new List<string>();
-
-                    try
-                    {
-                        JsonSerializerSettings mySerializerSettings = new JsonSerializerSettings
-                        {
-                            MissingMemberHandling = MissingMemberHandling.Ignore,
-                            NullValueHandling = NullValueHandling.Ignore,
-                            DefaultValueHandling = DefaultValueHandling.Populate,
-                            TypeNameHandling = TypeNameHandling.Auto,
-                            SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                            ObjectCreationHandling = ObjectCreationHandling.Replace,
-                            Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                            {
-                                        jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                                        args.ErrorContext.Handled = true;
-                                    },
-                                };
-
-                                ProfileFile profileFile = JsonConvert.DeserializeObject<ProfileFile>(json, mySerializerSettings);
-
-                        if (profileFile.Profiles == null)
-                        {
-                            throw new Exception("ProfileRepository/LoadProfiles: The Profiles file was an older file format, so we need to upgrade it.");
-                        }
-
-                        _allProfiles = profileFile.Profiles;
-
-                        // We have to patch the adapter IDs after we load a display config because Windows changes them after every reboot :(
-                        foreach (ProfileItem profile in _allProfiles)
-                        {
-                            PatchLoadedProfile(profile);
-                        }
-
-                    }
-                    catch (JsonReaderException ex)
-                    {
-                        // If there is a error in the JSON format
-                        if (ex.HResult == -2146233088)
-                        {
-                            SharedLogger.logger.Error(ex, $"ProfileRepository/LoadProfiles: JSONReaderException - The Display Profiles file {_profileStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.");
-                        }
-                        else
-                        {
-                            SharedLogger.logger.Error(ex, $"ProfileRepository/LoadProfiles: JSONReaderException while trying to process the Profiles json data file {_profileStorageJsonFullFileName} but JsonConvert threw an exception.");
-                        }
-                        MessageBox.Show($"The Display Profiles file {_profileStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.", "Error loading the Display Profiles", MessageBoxButtons.OK, MessageBoxIcon.Error);
-
-                    }
-                    catch (Exception)
-                    {
-                        try
-                        {
-                            JsonSerializerSettings mySerializerSettings = new JsonSerializerSettings
-                            {
-                                MissingMemberHandling = MissingMemberHandling.Ignore,
-                                NullValueHandling = NullValueHandling.Ignore,
-                                DefaultValueHandling = DefaultValueHandling.Populate,
-                                TypeNameHandling = TypeNameHandling.Auto,
-                                SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                                ObjectCreationHandling = ObjectCreationHandling.Replace,
-                                Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                                {
-                                    jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                                    args.ErrorContext.Handled = true;
-                                },
-                            };
-
-                            _allProfiles = JsonConvert.DeserializeObject<List<ProfileItem>>(json, mySerializerSettings);
-
-                            // Save the Profiles JSON as it's different now, and we want to save the upgrade!
-                            SaveProfiles();
-
-                            // We have to patch the adapter IDs after we load a display config because Windows changes them after every reboot :(
-                            foreach (ProfileItem profile in _allProfiles)
-                            {
-                                PatchLoadedProfile(profile);
-                            }
-
-                        }
-                        catch (JsonReaderException nex)
-                        {
-                            // If there is a error in the JSON format
-                            if (nex.HResult == -2146233088)
-                            {
-                                SharedLogger.logger.Error(nex, $"ProfileRepository/LoadProfiles: JSONReaderException - The Display Profiles file {_profileStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.");
-                            }
-                            else
-                            {
-                                SharedLogger.logger.Error(nex, $"ProfileRepository/LoadProfiles: JSONReaderException while trying to process the Profiles json data file {_profileStorageJsonFullFileName} but JsonConvert threw an exception.");
-                            }
-                            MessageBox.Show($"The Display Profiles file {_profileStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.", "Error loading the Display Profiles", MessageBoxButtons.OK, MessageBoxIcon.Error);
-
-                        }
-                        catch (Exception nex)
-                        {
-                            SharedLogger.logger.Error(nex, $"ProfileRepository/LoadProfiles: Tried to parse the JSON in the {_profileStorageJsonFullFileName} but the JsonConvert threw an exception. The Display Profiles file {_profileStorageJsonFullFileName} is from an earlier version of DisplayMagician, or contains a syntax error. To correct this error, please remove the JSON file, restart DisplayMagician and create new Display Profiles.");
-                            MessageBox.Show($"The Display Profiles file {_profileStorageJsonFullFileName} is from an earlier version of DisplayMagician, or contains a syntax error. To correct this error, please remove the JSON file, restart DisplayMagician and create new Display Profiles.", "Error loading the Display Profiles", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        }
-                    }
-
-                    // If we have any JSON.net errors, then we need to records them in the logs
-                    if (jsonErrors.Count > 0)
-                    {
-                        foreach (string jsonError in jsonErrors)
-                        {
-                            SharedLogger.logger.Error($"ProfileRepository/LoadProfiles: {jsonError}");
-                        }
-                    }
-
-                    // Sort the profiles alphabetically
-                    _allProfiles.Sort();
-
-                }
-                else
-                {
-                    SharedLogger.logger.Debug($"ProfileRepository/LoadProfiles: The {_profileStorageJsonFullFileName} profile JSON file exists but is empty! So we're going to treat it as if it didn't exist.");
-                    //UpdateActiveProfile();
-                }
+                _allProfiles = profiles ?? new List<ProfileItem>();
+                _allProfiles.Sort();
+                _profilesLoadFailed = false;
+                return true;
             }
-            else
+            catch (Exception ex)
             {
-                // If we get here, then we don't have any profiles saved!
-                // So we gotta start from scratch
-                SharedLogger.logger.Debug($"ProfileRepository/LoadProfiles: Couldn't find the {_profileStorageJsonFullFileName} profile JSON file that contains the Profiles. This is likely due to none being saved yet.");
-                //UpdateActiveProfile();
+                _profilesLoadFailed = true;
+                SharedLogger.logger.Error(ex, $"ProfileRepository/LoadProfiles: Could not load {_profileStorageJsonFullFileName}.");
+                MessageBox.Show(Form.ActiveForm, $"The Display Profiles could not be loaded from\n\n{_profileStorageJsonFullFileName}\n\nThe file has been preserved. Restore a backup and restart DisplayMagician to edit profiles.",
+                    "Error Loading Display Profiles", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return false;
             }
-            _profilesLoaded = true;
+            finally
+            {
+                _profilesLoaded = true;
+                RefreshDisplayDetectionState();
+            }
+        }
 
-            // Update the current active profile
-            //UpdateActiveProfile();
-            RefreshDisplayDetectionState();
-
-            return true;
+        private static List<ProfileItem> ReadProfiles(string json)
+        {
+            JsonSerializerSettings settings = new JsonSerializerSettings
+            {
+                MissingMemberHandling = MissingMemberHandling.Ignore,
+                NullValueHandling = NullValueHandling.Ignore,
+                DefaultValueHandling = DefaultValueHandling.Populate,
+                TypeNameHandling = TypeNameHandling.Auto,
+                SerializationBinder = DisplayMagicianSerializationBinder.Instance,
+                ObjectCreationHandling = ObjectCreationHandling.Replace
+            };
+            List<ProfileItem> profiles = json.TrimStart().StartsWith("[", StringComparison.Ordinal)
+                ? JsonConvert.DeserializeObject<List<ProfileItem>>(json, settings)
+                : JsonConvert.DeserializeObject<ProfileFile>(json, settings).Profiles;
+            if (profiles == null || profiles.Any(profile => profile == null))
+                throw new InvalidDataException("The Display Profiles file did not contain a valid profile collection.");
+            return profiles;
         }
 
         private static void PatchLoadedProfile(ProfileItem profile)
@@ -952,14 +863,19 @@ namespace DisplayMagicianShared
             profile.WindowsDisplayConfig = windowsDisplayConfig;
         }
 
-        public static void CopyCurrentLayoutToProfile(ProfileItem profile)
+        public static bool CopyCurrentLayoutToProfile(ProfileItem profile)
         {
 
             SharedLogger.logger.Debug($"ProfileRepository/CopyCurrentLayoutToProfile: Updating the profile {profile.Name} with the layout that is currently active (in use now).");
 
             // Actually do the updating of the display settings
-            profile.CreateProfileFromCurrentDisplaySettings();
-            profile.PreSave();
+            ProfileItem updated = new ProfileItem();
+            profile.CopyTo(updated);
+            if (!updated.CreateProfileFromCurrentDisplaySettings() || !updated.HasUsableSavedConfiguration(out _))
+                return false;
+            updated.PreSave();
+            updated.CopyTo(profile);
+            return true;
 
         }
 
@@ -1050,270 +966,35 @@ namespace DisplayMagicianShared
 
         public static bool SaveProfiles()
         {
-            SharedLogger.logger.Debug($"ProfileRepository/SaveProfiles: Attempting to save the profiles repository to the {AppProfileStoragePath}.");
-
-            if (!Directory.Exists(AppProfileStoragePath))
-            {
-                try
-                {
-                    Directory.CreateDirectory(AppProfileStoragePath);
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    SharedLogger.logger.Fatal(ex, $"ProfileRepository/SaveProfiles: DisplayMagician doesn't have permissions to create the Profiles storage folder {AppProfileStoragePath}.");
-                }
-                catch (ArgumentException ex)
-                {
-                    SharedLogger.logger.Fatal(ex, $"ProfileRepository/SaveProfiles: DisplayMagician can't create the Profiles storage folder {AppProfileStoragePath} due to an invalid argument.");
-                }
-                catch (PathTooLongException ex)
-                {
-                    SharedLogger.logger.Fatal(ex, $"ProfileRepository/SaveProfiles: DisplayMagician can't create the Profiles storage folder {AppProfileStoragePath} as the path is too long.");
-                }
-                catch (DirectoryNotFoundException ex)
-                {
-                    SharedLogger.logger.Fatal(ex, $"ProfileRepository/SaveProfiles: DisplayMagician can't create the Profiles storage folder {AppProfileStoragePath} as the parent folder isn't there.");
-                }
-            }
-            else
-            {
-                SharedLogger.logger.Debug($"ProfileRepository/SaveProfiles: Profiles folder {AppProfileStoragePath} exists.");
-            }
-
-            // Sort the _allProfile so that the display profiles are in name order in the saved file
-            _allProfiles.Sort();
-
-            List<string> jsonErrors = new List<string>();
-            List<ProfileRepositoryException> errors = new List<ProfileRepositoryException>();
+            if ((!_profilesLoaded && !LoadProfiles()) || _profilesLoadFailed)
+                return false;
 
             try
             {
-                SharedLogger.logger.Debug($"ProfileRepository/SaveProfiles: Converting the objects to JSON format.");
-
-                JsonSerializerSettings mySerializerSettings = new JsonSerializerSettings
-                {
-                    NullValueHandling = NullValueHandling.Include,
-                    DefaultValueHandling = DefaultValueHandling.Include,
-                    TypeNameHandling = TypeNameHandling.Auto,
-                    SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                    MissingMemberHandling = MissingMemberHandling.Error,
-                    ObjectCreationHandling = ObjectCreationHandling.Replace,
-                    Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                    {
-                        jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                        //errors.Add(new ProfileRepositoryException(String.Format("Parse error: {0}", args.ErrorContext.Error.Message), args.ErrorContext.Error));
-                        args.ErrorContext.Handled = true;
-                    },
-                };
-
-                ProfileFile profileFile = new ProfileFile
+                _allProfiles.Sort();
+                ProfileFile file = new ProfileFile
                 {
                     ProfileFileVersion = _profileFileVersion,
                     LastUpdated = DateTime.Now,
                     Profiles = _allProfiles
                 };
-
-                var json = JsonConvert.SerializeObject(profileFile, Formatting.Indented, mySerializerSettings);
-
-                // If we have any JSON.net errors, then we need to record them in the logs
-                if (jsonErrors.Count > 0)
+                JsonSerializerSettings settings = new JsonSerializerSettings
                 {
-                    foreach (string jsonError in jsonErrors)
-                    {
-                        SharedLogger.logger.Error($"ProfileRepository/SaveProfiles: {jsonError}");
-                    }
-
-                    SharedLogger.logger.Error($"ProfileRepository/SaveProfiles: JSON data: {json}");
-                }
-
-
-                if (!string.IsNullOrWhiteSpace(json))
-                {
-                    SharedLogger.logger.Debug($"ProfileRepository/SaveProfiles: Saving the profile repository to the {_profileStorageJsonFullFileName}.");
-
-                    AtomicFile.WriteAllText(_profileStorageJsonFullFileName, json, Encoding.Unicode);
-                    if (ValidateProfiles())
-                    {
-                        SharedLogger.logger.Debug($"ProfileRepository/SaveProfiles: Validated that we successfully saved the profile repository to {_profileStorageJsonFullFileName}.");
-                        return true;
-                    }
-                    else
-                    {
-                        SharedLogger.logger.Error($"ProfileRepository/SaveProfiles: Validatation of saving the profile repository to {_profileStorageJsonFullFileName} failed. The profile repository was unable to be saved the first time. Attempting to save again.");
-
-                        // Waiting a second to let any transient issue pass.
-                        Thread.Sleep(1000);
-
-                        SharedLogger.logger.Debug($"ProfileRepository/SaveProfiles: Saving the profile repository to the {_profileStorageJsonFullFileName} for a second time.");
-
-                        AtomicFile.WriteAllText(_profileStorageJsonFullFileName, json, Encoding.Unicode);
-
-                        if (ValidateProfiles())
-                        {
-                            SharedLogger.logger.Debug($"ProfileRepository/SaveProfiles: Validated that we successfully saved the profile repository to {_profileStorageJsonFullFileName} on the second try.");
-                            return true;
-                        }
-                        else
-                        {
-                            SharedLogger.logger.Error($"ProfileRepository/SaveProfiles: Validatation of saving the profile repository to {_profileStorageJsonFullFileName} a second time failed. The profile repository was unable to be saved twice. There is an underlying issue here.");
-                            return false;
-                        }
-                    }
-
-                }
-                else
-                {
-                    SharedLogger.logger.Error($"ProfileRepository/SaveProfiles: Problem saving the profile repository to {_profileStorageJsonFullFileName} as the JSON file contents are null or whitespace.");
-                    SharedLogger.logger.Error($"ProfileRepository/SaveProfiles: JSON data: {json}");
-                    return false;
-                }
-
+                    NullValueHandling = NullValueHandling.Include,
+                    DefaultValueHandling = DefaultValueHandling.Include,
+                    TypeNameHandling = TypeNameHandling.Auto,
+                    SerializationBinder = DisplayMagicianSerializationBinder.Instance,
+                    ObjectCreationHandling = ObjectCreationHandling.Replace
+                };
+                string json = JsonConvert.SerializeObject(file, Formatting.Indented, settings);
+                AtomicFile.WriteAllText(_profileStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadProfiles(candidate));
+                return true;
             }
             catch (Exception ex)
             {
-                SharedLogger.logger.Error(ex, $"ProfileRepository/SaveProfiles: Unable to save the profile repository to the {_profileStorageJsonFullFileName}.");
-                SharedLogger.logger.Error(ex, $"ProfileRepository/SaveProfiles: JSON.net Error: {ex.Source}:{ex.StackTrace} - {ex.Message} | InnerException:{ex.InnerException?.Source}:{ex.InnerException?.StackTrace} - {ex.InnerException?.Message}\"");
+                SharedLogger.logger.Error(ex, $"ProfileRepository/SaveProfiles: Could not save {_profileStorageJsonFullFileName}.");
                 return false;
             }
-        }
-
-
-        private static bool ValidateProfiles()
-        {
-            SharedLogger.logger.Debug($"ProfileRepository/ValidateProfiles: Loading profiles from {_profileStorageJsonFullFileName} to compare the Profile Repository");
-
-            try
-            {
-                if (File.Exists(_profileStorageJsonFullFileName))
-                {
-                    List<ProfileItem> profilesToValidate = new List<ProfileItem>(); ;
-
-                    string json = "";
-                    try
-                    {
-                        json = File.ReadAllText(_profileStorageJsonFullFileName, Encoding.Unicode);
-                    }
-                    catch (Exception ex)
-                    {
-                        SharedLogger.logger.Error(ex, $"ProfileRepository/ValidateProfiles: Tried to read the JSON file {_profileStorageJsonFullFileName} to memory but File.ReadAllTextthrew an exception.");
-                    }
-
-                    // Temporarily removing as not needed at present. May need this for future format migrations.
-                    // Migrate any previous entries to the latest version of the file format to the latest one
-                    //json = MigrateJsonToLatestVersion(json);
-
-                    if (!string.IsNullOrWhiteSpace(json))
-                    {
-                        List<string> jsonErrors = new List<string>();
-
-                        try
-                        {
-                            JsonSerializerSettings mySerializerSettings = new JsonSerializerSettings
-                            {
-                                MissingMemberHandling = MissingMemberHandling.Ignore,
-                                NullValueHandling = NullValueHandling.Include,
-                                DefaultValueHandling = DefaultValueHandling.Populate,
-                                TypeNameHandling = TypeNameHandling.Auto,
-                                SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                                ObjectCreationHandling = ObjectCreationHandling.Replace,
-                                Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                                {
-                                    jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                                    args.ErrorContext.Handled = true;
-                                },
-                            };
-
-                            ProfileFile profilesFile = JsonConvert.DeserializeObject<ProfileFile>(json, mySerializerSettings);
-                            profilesToValidate = profilesFile.Profiles;
-
-                            // We have to patch the adapter IDs after we load a display config because Windows changes them after every reboot :(
-                            foreach (ProfileItem profile in profilesToValidate)
-                            {
-                                PatchLoadedProfile(profile);
-                            }
-
-                        }
-                        catch (JsonReaderException ex)
-                        {
-                            // If there is a error in the JSON format
-                            if (ex.HResult == -2146233088)
-                            {
-                                SharedLogger.logger.Error(ex, $"ProfileRepository/ValidateProfiles: JSONReaderException - The Display Profiles file {_profileStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.");
-                            }
-                            else
-                            {
-                                SharedLogger.logger.Error(ex, $"ProfileRepository/ValidateProfiles: JSONReaderException while trying to process the Profiles json data file {_profileStorageJsonFullFileName} but JsonConvert threw an exception.");
-                            }
-                            return false;
-                        }
-                        catch (Exception ex)
-                        {
-                            SharedLogger.logger.Error(ex, $"ProfileRepository/ValidateProfiles: Tried to parse the JSON in the {_profileStorageJsonFullFileName} but the JsonConvert threw an exception.");
-                            return false;
-                        }
-
-                        // If we have any JSON.net errors, then we need to records them in the logs
-                        if (jsonErrors.Count > 0)
-                        {
-                            foreach (string jsonError in jsonErrors)
-                            {
-                                SharedLogger.logger.Error($"ProfileRepository/ValidateProfiles: {jsonError}");
-                            }
-                        }
-
-                        // Sort the profiles alphabetically so they match the loaded profiles
-                        profilesToValidate.Sort();
-                        // This sorting is now being done as we go to save, so no need to do it here.
-                        //_allProfiles.Sort();
-
-                        // Actually perform the validation
-                        if (profilesToValidate.SequenceEqual(_allProfiles))
-                        {
-                            return true;
-                        }
-                        else
-                        {
-                            return false;
-                        }
-
-                    }
-                    else
-                    {
-                        if (_profilesLoaded && _allProfiles.Count > 0)
-                        {
-                            // We don't have a profile repository file, yet we have some profiles. This means the file and profiles don't match. Return false.
-                            SharedLogger.logger.Debug($"ProfileRepository/ValidateProfiles: The {_profileStorageJsonFullFileName} profile JSON file exists but is empty! We don't have a profile repository file, yet we have some display profiles. This means the file and profiles don't match.");
-                            return false;
-                        }
-                        else
-                        {
-                            // We don't have a profile repository file, and we don't have any profiles. This means the file and profiles match. Return true.
-                            SharedLogger.logger.Debug($"ProfileRepository/ValidateProfiles: The {_profileStorageJsonFullFileName} profile JSON file exists but is empty! We also don't have any display profiles, so that matches. This is expected.");
-                            return true;
-                        }
-                    }
-                }
-                else
-                {
-                    if (_profilesLoaded && _allProfiles.Count > 0)
-                    {
-                        // We don't have a profile repository file, yet we have some profiles. This means the file and profiles don't match. Return false.
-                        SharedLogger.logger.Debug($"ProfileRepository/ValidateProfiles: Couldn't find the {_profileStorageJsonFullFileName} profile JSON file that contains the Profiles. We don't have a profile repository file, yet we have some display profiles. This means the file and profiles don't match.");
-                        return false;
-                    }
-                    else
-                    {
-                        // We don't have a profile repository file, and we don't have any profiles. This means the file and profiles match. Return true.
-                        SharedLogger.logger.Debug($"ProfileRepository/ValidateProfiles: Couldn't find the {_profileStorageJsonFullFileName} profile JSON file that contains the Profiles. We also don't have any display profiles, so that matches. This is expected.");
-                        return true;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                SharedLogger.logger.Error(ex, $"ProfileRepository/ValidateProfiles: Exception within ValidateProfiles function - {ex.Message}: {ex.StackTrace} - {ex.InnerException}");
-                return false;
-            }            
         }
 
         private static void SaveProfileIconToCache(ProfileItem profile)
@@ -1528,12 +1209,66 @@ namespace DisplayMagicianShared
         }
 
         // ApplyProfile lives here so that the UI works.
-        public static ApplyProfileResult ApplyProfile(ProfileItem profile)
+        public sealed class DisplayOperation : IDisposable
+        {
+            private readonly Mutex _mutex;
+            private bool _disposed;
+
+            internal DisplayOperation(Mutex mutex) => _mutex = mutex;
+
+            public ApplyProfileResult Apply(ProfileItem profile, CancellationToken cancellationToken = default)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return ApplyProfileCore(profile, cancellationToken);
+            }
+
+            // Release on the thread that acquired the reservation, after all native work returns.
+            public void Dispose()
+            {
+                if (_disposed)
+                    return;
+                _mutex.ReleaseMutex();
+                _mutex.Dispose();
+                _disposed = true;
+            }
+        }
+
+        public static DisplayOperation TryBeginDisplayOperation()
+        {
+            Mutex mutex = null;
+            try
+            {
+                mutex = new Mutex(false, @"Local\DisplayMagician.DisplayOperation");
+                if (mutex.WaitOne(0))
+                    return new DisplayOperation(mutex);
+            }
+            catch (AbandonedMutexException)
+            {
+                SharedLogger.logger.Warn("ProfileRepository/TryBeginDisplayOperation: The previous display owner exited before releasing the operation.");
+                return new DisplayOperation(mutex);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is WaitHandleCannotBeOpenedException || ex is IOException)
+            {
+                SharedLogger.logger.Warn(ex, "ProfileRepository/TryBeginDisplayOperation: Could not reserve the display operation.");
+            }
+            mutex?.Dispose();
+            return null;
+        }
+
+        public static ApplyProfileResult ApplyProfile(ProfileItem profile) => ApplyProfile(profile, CancellationToken.None);
+
+        public static ApplyProfileResult ApplyProfile(ProfileItem profile, CancellationToken cancellationToken)
+        {
+            using DisplayOperation operation = TryBeginDisplayOperation();
+            return operation == null ? ApplyProfileResult.Busy : operation.Apply(profile, cancellationToken);
+        }
+
+        private static ApplyProfileResult ApplyProfileCore(ProfileItem profile, CancellationToken cancellationToken)
         {
             SharedLogger.logger.Trace($"Program/ApplyProfile: Starting");
             // We try to time the profile display swap
             Stopwatch stopWatch = new Stopwatch();
-            ApplyProfileResult result = ApplyProfileResult.Successful;
+            ApplyProfileResult result = ApplyProfileResult.Error;
 
             if (profile == null)
             {
@@ -1556,8 +1291,9 @@ namespace DisplayMagicianShared
                 _userChangingProfiles = true;
 
                 // We try to use this profile. We apply the profiles the number of times that the user The profiles have checking logic in them
-                for (int i = profile.ApplyProfileCount; i > 0; i--)
+                for (int i = Math.Max(1, profile.ApplyProfileCount); i > 0; i--)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (!(profile.SetActive()))
                     {
                         SharedLogger.logger.Error($"ProfileRepository/ApplyProfile: Error applying the {profile.Name} Profile!");
@@ -1573,9 +1309,14 @@ namespace DisplayMagicianShared
                     {
                         // we have more than one profile attempt to go, so delay the requested amount, converting seconds to milliseconds.
                         // Note - usiong THread.Sleep instead of Task.Delay, as this is not a UI thread and we want to delay this thread.
-                        Thread.Sleep(profile.ApplyProfileDelay * 1000);
+                        if (cancellationToken.WaitHandle.WaitOne(profile.ApplyProfileDelay * 1000))
+                            cancellationToken.ThrowIfCancellationRequested();
                     }
                 }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                result = ApplyProfileResult.Cancelled;
             }
             catch (Exception ex)
             {
@@ -1584,34 +1325,41 @@ namespace DisplayMagicianShared
             }
             finally
             {
-                // If the applying path info worked, then we attempt to set the desktop background if needed
-                if (profile.WallpaperConfiguration.WallpaperMode.Equals(Wallpaper.Mode.Apply))
-                {
-                    if (Wallpaper.Apply(profile.WallpaperConfiguration))
-                    {
-                        SharedLogger.logger.Trace($"Program/ApplyProfile: We attempted to apply the desktop wallpaper configuration for profile {profile.Name}, and it worked!");
-                    }
-                    else
-                    {
-                        SharedLogger.logger.Warn($"Program/ApplyProfile: We attempted to apply the desktop wallpaper configuration for profile {profile.Name}, and it failed :(");
-                    }
-                }
-                // We stop the stop watch
-                stopWatch.Stop();
-                // We unset the variable that the user is changing profiles
-                _userChangingProfiles = false;
-                // Pause for a bit to let things settle
-                Thread.Sleep(200);
-                // Get the elapsed time as a TimeSpan value.
-                TimeSpan ts = stopWatch.Elapsed;
+                TimeSpan ts;
                 string resultString = "failed";
-                if (result == ApplyProfileResult.Successful)
+                try
                 {
-                    resultString = "was successful";
-                    ProfileRepository.UpdateActiveProfile();
+                    // If the applying path info worked, then we attempt to set the desktop background if needed
+                    if (result == ApplyProfileResult.Successful && profile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply)
+                    {
+                        if (Wallpaper.Apply(profile.WallpaperConfiguration))
+                        {
+                            SharedLogger.logger.Trace($"Program/ApplyProfile: We attempted to apply the desktop wallpaper configuration for profile {profile.Name}, and it worked!");
+                        }
+                        else
+                        {
+                            result = ApplyProfileResult.Error;
+                            SharedLogger.logger.Warn($"Program/ApplyProfile: We attempted to apply the desktop wallpaper configuration for profile {profile.Name}, and it failed :(");
+                        }
+                    }
+                    // We stop the stop watch
+                    stopWatch.Stop();
+                    // Pause for a bit to let things settle
+                    Thread.Sleep(200);
+                    // Get the elapsed time as a TimeSpan value.
+                    ts = stopWatch.Elapsed;
+                    if (result == ApplyProfileResult.Successful)
+                    {
+                        resultString = "was successful";
+                        ProfileRepository.UpdateActiveProfile();
 
+                    }
+                    // Display the TimeSpan time and result.
                 }
-                // Display the TimeSpan time and result.
+                finally
+                {
+                    _userChangingProfiles = false;
+                }
                 SharedLogger.logger.Debug($"ProfileRepository/ApplyProfile: Display change attempt took {ts.Minutes}:{ts.Seconds}.{ts.Milliseconds} and {resultString}.");
             }
             return result;

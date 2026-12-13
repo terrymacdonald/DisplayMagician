@@ -675,6 +675,7 @@ namespace DisplayMagicianShared
             profile.ProfileBitmap = ProfileBitmap;
             profile.ProfileTightestBitmap = ProfileTightestBitmap;
             profile.ProfileDisplayIdentifiers = ProfileDisplayIdentifiers;
+            profile._screens = _screens;
             profile.WallpaperConfiguration = WallpaperConfiguration;
             profile.ApplyProfileCount = ApplyProfileCount;
             profile.ApplyProfileDelay = ApplyProfileDelay;

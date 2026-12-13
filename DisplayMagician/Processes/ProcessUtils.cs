@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace DisplayMagician.Processes
 {
@@ -212,6 +213,86 @@ namespace DisplayMagician.Processes
                     logger.Trace(ex, "ProcessUtils/DisposeProcesses: Could not release a process handle.");
                 }
             }
+        }
+
+        public static bool StopConfiguredProgram(string executable, bool forceClose, CancellationToken cancellationToken, out int matched, out int stopped)
+        {
+            matched = 0;
+            stopped = 0;
+            if (!Path.IsPathFullyQualified(executable))
+            {
+                logger.Warn($"ProcessUtils/StopConfiguredProgram: The configured path is not fully qualified: {executable}.");
+                return false;
+            }
+
+            string expectedPath = Path.GetFullPath(executable);
+            using Process current = Process.GetCurrentProcess();
+            int sessionId = current.SessionId;
+            Process[] candidates = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(expectedPath));
+            bool success = true;
+            try
+            {
+                foreach (Process candidate in candidates)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                            return false;
+                    int pid = candidate.Id;
+                    try
+                    {
+                        if (candidate.SessionId != sessionId || candidate.HasExited)
+                            continue;
+                        // Keep the process handle open so the PID cannot be recycled between checking and stopping it.
+                        _ = candidate.SafeHandle;
+                        string imagePath = ProcessTreeMonitor.GetProcessImagePath(pid);
+                        if (string.IsNullOrWhiteSpace(imagePath))
+                        {
+                            logger.Warn($"ProcessUtils/StopConfiguredProgram: Could not verify the executable path of PID {pid} for {expectedPath}.");
+                            success = false;
+                            continue;
+                        }
+                        if (!string.Equals(Path.GetFullPath(imagePath), expectedPath, StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        matched++;
+                        if (pid == current.Id)
+                        {
+                            success = false;
+                            continue;
+                        }
+
+                        if (candidate.CloseMainWindow())
+                        {
+                            Stopwatch grace = Stopwatch.StartNew();
+                            while (grace.Elapsed < TimeSpan.FromSeconds(10) && !candidate.WaitForExit(250))
+                            {
+                                if (cancellationToken.IsCancellationRequested)
+                                    return false;
+                            }
+                        }
+                        if (!candidate.HasExited && forceClose)
+                        {
+                            if (cancellationToken.IsCancellationRequested)
+                            return false;
+                            candidate.Kill();
+                            candidate.WaitForExit(5000);
+                        }
+                        if (candidate.HasExited)
+                            stopped++;
+                        else
+                            success = false;
+                    }
+                    catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException || ex is IOException)
+                    {
+                        logger.Warn(ex, $"ProcessUtils/StopConfiguredProgram: Could not verify or stop PID {pid} for {expectedPath}.");
+                        success = false;
+                    }
+                }
+            }
+            finally
+            {
+                DisposeProcesses(candidates);
+            }
+            return success;
         }
 
         public static bool StopProcess(Process processToStop)

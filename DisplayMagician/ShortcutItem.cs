@@ -89,6 +89,7 @@ namespace DisplayMagician
         public ProcessPriority RestartProcessPriority;
         public bool RunAsAdministrator;
         public int WaitAfterStopSecs;
+        public bool ForceClose;
     }
 
     public struct ExecutableShortcutData
@@ -1282,6 +1283,17 @@ namespace DisplayMagician
             RefreshValidity();
         }
 
+        internal ShortcutItem CopyForEdit()
+        {
+            ShortcutItem draft = (ShortcutItem)MemberwiseClone();
+            draft._shortcutErrors = new List<ShortcutError>(_shortcutErrors);
+            draft._startPrograms = new List<StartProgram>(_startPrograms);
+            draft._stopPrograms = new List<StopProgram>(_stopPrograms);
+            draft._afterPrograms = new List<AfterProgram>(_afterPrograms);
+            draft._availableImages = new List<ShortcutBitmap>(_availableImages);
+            return draft;
+        }
+
         public bool CopyTo (ShortcutItem shortcut, bool overwriteUUID = true)
         {
             if (!(shortcut is ShortcutItem))
@@ -1379,6 +1391,7 @@ namespace DisplayMagician
                 copiedEntry.RestartProcessPriority = sp.RestartProcessPriority;
                 copiedEntry.RunAsAdministrator = sp.RunAsAdministrator;
                 copiedEntry.WaitAfterStopSecs = sp.WaitAfterStopSecs;
+                copiedEntry.ForceClose = sp.ForceClose;
                 shortcut.StopPrograms.Add(copiedEntry);
             }
 

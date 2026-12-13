@@ -155,9 +155,17 @@ namespace DisplayMagician.UIForms
                 return;
             }
 
+            AudioProfileItem original = new AudioProfileItem();
+            selected.CopyTo(original);
             if (selected.CreateProfileFromCurrentAudioSettings())
             {
-                AudioProfileRepository.SaveAudioProfiles();
+                if (!AudioProfileRepository.SaveAudioProfiles())
+                {
+                    original.CopyTo(selected);
+                    MessageBox.Show(this, "The audio profile change could not be saved.",
+                        "Audio Profile Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
                 RefreshAudioProfilesList();
                 lb_audio_profiles.SelectedItem = selected;
                 _selectedAudioProfile = selected;

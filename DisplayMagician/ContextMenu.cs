@@ -134,7 +134,7 @@ namespace DisplayMagician
                     RegistryKey pmc = Registry.CurrentUser.CreateSubKey("SOFTWARE\\Classes\\DisplayMagician.ContextMenus\\ContextMenus\\ProfileMenu\\Shell\\" + profile.Name + "\\command");
                     if (pmc != null)
                     {
-                        pmc.SetValue(null, Path.Combine(AppContext.BaseDirectory, "DisplayMagician.exe") + " ChangeProfile " + profile.UUID);
+                        pmc.SetValue(null, $"\"{Environment.ProcessPath}\" ChangeProfile \"{profile.UUID}\"");
                     }
 
                 }
@@ -177,7 +177,7 @@ namespace DisplayMagician
                     RegistryKey gsc = Registry.CurrentUser.CreateSubKey("SOFTWARE\\Classes\\DisplayMagician.ContextMenus\\ContextMenus\\ShortcutMenu\\Shell\\" + shortcut.Name + "\\command");
                     if (gsc != null)
                     {
-                        gsc.SetValue(null, Path.Combine(AppContext.BaseDirectory, "DisplayMagician.exe") + " RunShortcut " + shortcut.UUID);
+                        gsc.SetValue(null, $"\"{Environment.ProcessPath}\" RunShortcut \"{shortcut.UUID}\"");
                     }
 
                 }

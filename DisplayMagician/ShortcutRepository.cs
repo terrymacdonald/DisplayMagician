@@ -60,10 +60,11 @@ namespace DisplayMagician
         // Common items to the class
         private static List<ShortcutItem> _allShortcuts = new List<ShortcutItem>();
         private static bool _shortcutsLoaded = false;
+        private static bool _shortcutsLoadFailed;
         //private static bool _cancelWait = false;
         // Other constants that are useful
         private static string AppShortcutStoragePath = Path.Combine(Program.AppDataPath, $"Shortcuts");
-        internal const string CurrentShortcutFileVersion = "6";
+        internal const string CurrentShortcutFileVersion = "7";
         private static string _shortcutFileVersion = CurrentShortcutFileVersion;
         private static string _shortcutStorageJsonFileName = "Shortcuts.json";
         private static string _shortcutStorageJsonFullFileName = Path.Combine(AppShortcutStoragePath, _shortcutStorageJsonFileName);
@@ -145,7 +146,11 @@ namespace DisplayMagician
             if (ContainsShortcut(shortcut))
             {
                 // Save the shortcuts JSON as it's different
-                SaveShortcuts();
+                if (!SaveShortcuts())
+                {
+                    _allShortcuts.RemoveAll(saved => ReferenceEquals(saved, shortcut));
+                    return false;
+                }
                 IsValidRefresh();
 
                 return true;
@@ -153,112 +158,60 @@ namespace DisplayMagician
             else
                 return false;
 
+        }
+
+        public static bool ReplaceShortcut(ShortcutItem shortcut)
+        {
+            int index = _allShortcuts.FindIndex(existing => string.Equals(existing.UUID, shortcut.UUID, StringComparison.OrdinalIgnoreCase));
+            if (index < 0 || _shortcutsLoadFailed)
+                return false;
+
+            ShortcutItem original = _allShortcuts[index];
+            _allShortcuts[index] = shortcut;
+            if (!SaveShortcuts())
+            {
+                _allShortcuts[index] = original;
+                return false;
+            }
+            IsValidRefresh();
+            return true;
         }
 
         public static bool RemoveShortcut(ShortcutItem shortcut)
         {
-            logger.Trace($"ShortcutRepository/RemoveShortcut: Removing shortcut {shortcut.Name} if it exists in our shortcut repository");
-
-            if (!(shortcut is ShortcutItem))
+            if (shortcut == null || _shortcutsLoadFailed)
                 return false;
 
-            // Remove the Shortcut Icons from the Cache
-            List<ShortcutItem> shortcutsToRemove = _allShortcuts.FindAll(item => item.UUID.Equals(shortcut.UUID, StringComparison.OrdinalIgnoreCase));
-            foreach (ShortcutItem shortcutToRemove in shortcutsToRemove)
-            {
-                try
-                {
-                    logger.Info($"ShortcutRepository/RemoveShortcut: Removing shortcut {shortcutToRemove.Name}");
-                    File.Delete(shortcutToRemove.SavedShortcutIconCacheFilename);
-                }
-                catch (Exception ex)
-                {
-                    logger.Error(ex, $"ShortcutRepository/RemoveShortcut: Exception removing shortcut {shortcutToRemove.Name}");
-                }
-            }
+            int index = _allShortcuts.FindIndex(item => string.Equals(item.UUID, shortcut.UUID, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+                return false;
 
-            // Remove the shortcut from the list.
-            int numRemoved = _allShortcuts.RemoveAll(item => item.UUID.Equals(shortcut.UUID, StringComparison.OrdinalIgnoreCase));
-
-            if (numRemoved == 1)
+            ShortcutItem removed = _allShortcuts[index];
+            _allShortcuts.RemoveAt(index);
+            if (!SaveShortcuts())
             {
-                SaveShortcuts();
-                IsValidRefresh();
-
-                logger.Trace($"ShortcutRepository/RemoveShortcut: Our shortcut repository does contain a shortcut we were looking for");
-                return true;
-            }
-            else if (numRemoved == 0)
-            {
-                logger.Trace($"ShortcutRepository/RemoveShortcut: Our shortcut repository doesn't contain a shortcut we were looking for");
+                _allShortcuts.Insert(index, removed);
                 return false;
             }
 
-            else
-                throw new ShortcutRepositoryException();
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(removed.SavedShortcutIconCacheFilename))
+                    File.Delete(removed.SavedShortcutIconCacheFilename);
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, $"ShortcutRepository/RemoveShortcut: Could not delete the cached icon for {removed.Name}.");
+            }
+            Program.AppDirectInputManager?.RemoveHotkeysByUUID(removed.UUID);
+            IsValidRefresh();
+            return true;
         }
-
 
         public static bool RemoveShortcut(string shortcutNameOrUuid)
         {
-
-            logger.Trace($"ShortcutRepository/RemoveShortcut2: Removing shortcut {shortcutNameOrUuid} if it exists in our shortcut repository");
-
-            if (String.IsNullOrWhiteSpace(shortcutNameOrUuid))
-            {
-                logger.Error($"ShortcutRepository/RemoveShortcut2: Shortcut to look for was empty or only whitespace");
-                return false;
-            }
-            List<ShortcutItem> shortcutsToRemove;
-            int numRemoved;
-
-            Match match = Regex.Match(shortcutNameOrUuid, uuidV4Regex, RegexOptions.IgnoreCase);
-            if (match.Success)
-            {
-                shortcutsToRemove = _allShortcuts.FindAll(item => item.UUID.Equals(shortcutNameOrUuid, StringComparison.OrdinalIgnoreCase));
-                numRemoved = _allShortcuts.RemoveAll(item => item.UUID.Equals(shortcutNameOrUuid, StringComparison.OrdinalIgnoreCase));
-            }
-            else
-            {
-                shortcutsToRemove = _allShortcuts.FindAll(item => item.Name.Equals(shortcutNameOrUuid, StringComparison.OrdinalIgnoreCase));
-                numRemoved = _allShortcuts.RemoveAll(item => item.Name.Equals(shortcutNameOrUuid, StringComparison.OrdinalIgnoreCase));
-            }
-            // Remove the Shortcut Icons from the Cache
-            foreach (ShortcutItem shortcutToRemove in shortcutsToRemove)
-            {
-                try
-                {
-                    logger.Info($"ShortcutRepository/RemoveShortcut2: Removing shortcut {shortcutToRemove.Name}");
-                    File.Delete(shortcutToRemove.SavedShortcutIconCacheFilename);
-                }
-                catch (Exception ex)
-                {
-                    logger.Error(ex, $"ShortcutRepository/RemoveShortcut2: Exception removing shortcut {shortcutToRemove.Name}");
-                }
-
-                // Remove any hotkeys related to this shortcut if they exist
-                Program.AppDirectInputManager.RemoveHotkeysByUUID(shortcutToRemove.UUID.ToString());
-
-            }
-
-            if (numRemoved == 1)
-            {
-                SaveShortcuts();
-                IsValidRefresh();
-
-                logger.Trace($"ShortcutRepository/RemoveShortcut2: Our shortcut repository does contain a shortcut with Name or UUID {shortcutNameOrUuid}");
-                return true;
-            }
-            else if (numRemoved == 0)
-            {
-                logger.Trace($"ShortcutRepository/RemoveShortcut2: Our shortcut repository doesn't contain a shortcut with Name or UUID {shortcutNameOrUuid}");
-                return false;
-            }
-            else
-                throw new ShortcutRepositoryException();
-
+            return !string.IsNullOrWhiteSpace(shortcutNameOrUuid) && RemoveShortcut(GetShortcut(shortcutNameOrUuid));
         }
-
 
         public static bool ContainsShortcut(ShortcutItem shortcut)
         {
@@ -424,7 +377,8 @@ namespace DisplayMagician
                 }
             }
 
-            SaveShortcuts();
+            if (!SaveShortcuts())
+                return false;
             IsValidRefresh();
             return true;
         }
@@ -452,7 +406,13 @@ namespace DisplayMagician
                     // Select the copied shortcut
 
                     // Save the shortcuts JSON as it's different
-                    SaveShortcuts();
+                    if (!SaveShortcuts())
+                    {
+                        ShortcutItem unsaved = copiedShortcut;
+                        _allShortcuts.RemoveAll(saved => ReferenceEquals(saved, unsaved));
+                        copiedShortcut = null;
+                        return false;
+                    }
                     IsValidRefresh();
                     return true;
                 }
@@ -468,347 +428,113 @@ namespace DisplayMagician
 
         public static bool LoadShortcuts()
         {
-
-            logger.Debug($"ShortcutRepository/LoadShortcuts: Loading shortcuts from {_shortcutStorageJsonFullFileName} into the Shortcut Repository");
-
-            _shortcutsLoaded = false;
-
-            // Figure out if we need to upgrade the shortcuts file
-            if (Utils.OldFileVersionsExist(AppShortcutStoragePath,"Shortcuts_*.json"))
-            {
-                logger.Debug($"ShortcutRepository/LoadShortcuts: Upgrading the older shortcuts file to the latest version.");
-                if (!Utils.UpgradeOldFileVersions(AppShortcutStoragePath, "Shortcuts_*.json", _shortcutStorageJsonFileName))
-                {
-                    logger.Error($"ShortcutRepository/LoadShortcuts: Error upgrading the older shortcuts file to the latest version.");
-                }
-                else
-                {
-                    logger.Trace($"ShortcutRepository/LoadShortcuts: Upgraded the older shortcuts file to the latest version.");
-                }
-            }
-            else
-            {
-                logger.Debug($"ShortcutRepository/LoadShortcuts: No need to upgrade the older shortcuts file to the latest version.");
-            }
-
-
-            if (File.Exists(_shortcutStorageJsonFullFileName))
-            {
-                ConfigMigrationRunner.MigrationResult migrationResult = ConfigMigrationRunner.MigrateShortcutProgramDelays(_shortcutStorageJsonFullFileName);
-                if (!migrationResult.Success)
-                {
-                    logger.Error($"ShortcutRepository/LoadShortcuts: {migrationResult.Message}");
-                    MessageBox.Show(Program.AppMainForm, migrationResult.Message, "Error migrating the Game Shortcuts", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return false;
-                }
-
-                string json = "";
-                try
-                {
-                    json = File.ReadAllText(_shortcutStorageJsonFullFileName, Encoding.Unicode);
-                }
-                catch (Exception ex)
-                {
-                    logger.Error(ex, $"ShortcutRepository/LoadShortcuts: Tried to read the JSON file {_shortcutStorageJsonFullFileName} to memory but File.ReadAllTextthrew an exception.");
-                }
-
-                if (!string.IsNullOrWhiteSpace(json))
-                {
-                    // Firstly perform any modifications we need to do to update the JSON structure
-                    // to handle old versions of the file that need updating. Done with a simple regex replace
-                    try
-                    {
-
-                        // If the shortcuts file doesn't have "ProcessPriority" in it, then we need to add it
-                        if (!Regex.Match(json, @"""ProcessPriority""").Success)
-                        {
-                            // Add the ProcessPriority line as null so its in there at least and won't stop the json load
-                            json = Regex.Replace(json, "    \"DifferentExecutableToMonitor\"", "    \"ProcessPriority\": null,\n    \"DifferentExecutableToMonitor\"");
-                        }
-
-                    }
-                    catch(Exception ex)
-                    {
-                        // problem updating JSON
-                        logger.Error(ex, $"ShortcutRepository/LoadShortcuts: Tried to update the JSON in the {_shortcutStorageJsonFullFileName} but the Regex Replace threw an exception.");
-                    }
-
-#pragma warning disable IDE0059 // Unnecessary assignment of a value
-                    List<ShortcutItem> shortcuts = new List<ShortcutItem>();
-#pragma warning restore IDE0059 // Unnecessary assignment of a value
-
-                    List<string> jsonErrors = new List<string>();
-                    try
-                    {
-
-
-                        JsonSerializerSettings mySerializerSettings = new JsonSerializerSettings
-                        {
-                            MissingMemberHandling = MissingMemberHandling.Ignore,
-                            NullValueHandling = NullValueHandling.Ignore,
-                            DefaultValueHandling = DefaultValueHandling.Populate,
-                            TypeNameHandling = TypeNameHandling.Auto,
-                            SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                            ObjectCreationHandling = ObjectCreationHandling.Replace,
-                            Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                            {
-                                jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                                args.ErrorContext.Handled = true;
-                            },
-                        };
-
-                        ShortcutFile shortcutFile = JsonConvert.DeserializeObject<ShortcutFile>(json, mySerializerSettings);
-
-                        if (shortcutFile.Shortcuts == null)
-                        {
-                            throw new Exception("ShortcutRepository/LoadShortcuts: The Shortcuts file was an older file format, so we need to upgrade it.");
-                        }
-
-                        _allShortcuts = shortcutFile.Shortcuts;
-
-                    }
-                    catch (JsonReaderException ex)
-                    {
-                        // If there is a error in the JSON format
-                        if (ex.HResult == -2146233088)
-                        {
-                            SharedLogger.logger.Error(ex, $"ShortcutRepository/LoadShortcuts: JSONReaderException - The Shortcuts file {_shortcutStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.");
-                        }
-                        else
-                        {
-                            SharedLogger.logger.Error(ex, $"ShortcutRepository/LoadShortcuts: JSONReaderException while trying to process the Shortcuts json data file {_shortcutStorageJsonFullFileName} but JsonConvert threw an exception.");
-                        }
-                        MessageBox.Show($"The Game Shortcuts file {_shortcutStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.", "Error loading the Game Shortcuts", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
-                    catch (Exception)
-                    {
-                        // If we get here then we may need to import the shortcuts from the old format without the Shortcut Version
-                        try
-                        {
-
-
-                            JsonSerializerSettings mySerializerSettings = new JsonSerializerSettings
-                            {
-                                MissingMemberHandling = MissingMemberHandling.Ignore,
-                                NullValueHandling = NullValueHandling.Ignore,
-                                DefaultValueHandling = DefaultValueHandling.Populate,
-                                TypeNameHandling = TypeNameHandling.Auto,
-                                SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                                ObjectCreationHandling = ObjectCreationHandling.Replace,
-                                Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                                {
-                                    jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                                    args.ErrorContext.Handled = true;
-                                },
-                            };
-
-                            _allShortcuts = JsonConvert.DeserializeObject<List<ShortcutItem>>(json, mySerializerSettings);
-
-                            // Save the Shortcuts JSON as it's different now, and we want to save the upgrade!
-                            SaveShortcuts();
-
-
-                        }
-                        catch (JsonReaderException nex)
-                        {
-                            // If there is a error in the JSON format
-                            if (nex.HResult == -2146233088)
-                            {
-                                SharedLogger.logger.Error(nex, $"ShortcutRepository/LoadShortcuts: JSONReaderException - The Shortcuts file {_shortcutStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.");
-                            }
-                            else
-                            {
-                                SharedLogger.logger.Error(nex, $"ShortcutRepository/LoadShortcuts: JSONReaderException while trying to process the Shortcuts json data file {_shortcutStorageJsonFullFileName} but JsonConvert threw an exception.");
-                            }
-                            MessageBox.Show($"The Game Shortcuts file {_shortcutStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.", "Error loading the Game Shortcuts", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        }
-                        catch (Exception nex)
-                        {
-                            // If we get here then we may need to import the shortcuts from the old format without the Shortcut Version
-
-
-                            logger.Error(nex, $"ShortcutRepository/LoadShortcuts: Tried to parse the JSON in the {_shortcutStorageJsonFullFileName} but the JsonConvert threw an exception. There is an error in the Shortcut JSON file!");
-                            MessageBox.Show($"The Game Shortcuts file {_shortcutStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.", "Error loading the Game Shortcuts", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                            throw new Exception("ShortcutRepository/LoadShortcuts: Tried to parse the JSON in the {_shortcutStorageJsonFileName} but the JsonConvert threw an exception. There is an error in the Shortcut JSON file!");
-                        }
-                    }
-
-                    // If we have any JSON.net errors, then we need to records them in the logs
-                    if (jsonErrors.Count > 0)
-                    {
-                        foreach (string jsonError in jsonErrors)
-                            {
-                                logger.Error($"ShortcutRepository/LoadShortcuts: JSON.Net Error found while loading {_shortcutStorageJsonFullFileName}: {jsonError}");
-                            }
-                    }
-
-                    logger.Trace($"ShortcutRepository/LoadShortcuts: Loaded {_allShortcuts.Count} shortcuts from {_shortcutStorageJsonFullFileName} Shortcut JSON file");
-
-
-                    // Lookup all the Profile Names in the Saved Profiles
-                    // and link the profiles to the Shortcuts as we only
-                    // store the profile names to allow users to uodate profiles
-                    // separately from the shortcuts
-                    logger.Debug($"ShortcutRepository/LoadShortcuts: Connecting Shortcut profile names to the real profile objects");
-                    foreach (ShortcutItem updatedShortcut in _allShortcuts)
-                    {
-                        if (String.IsNullOrWhiteSpace(updatedShortcut.ProfileUUID))
-                        {
-                            logger.Error($"ShortcutRepository/LoadShortcuts: Shortcut '{updatedShortcut.Name}' profile UUID is null or whitespace! Skipping this processing this entry, and setting ProfileToUse to null.");
-                            updatedShortcut.ProfileToUse = null;
-                            continue;
-                        }
-
-                        if (updatedShortcut.ProfileUUID.Equals(ProfileItem.SkipDisplayChangeUUID, StringComparison.OrdinalIgnoreCase))
-                        {
-                            logger.Debug($"ShortcutRepository/LoadShortcuts: Shortcut '{updatedShortcut.Name}' uses 'No Display Change' profile. Setting ProfileToUse to null as we don't want to link it to a profile.");
-                            updatedShortcut.ProfileToUse = null;
-                            continue;
-                        }
-
-                        bool foundProfile = false;
-                        foreach (ProfileItem profile in ProfileRepository.AllProfiles)
-                        {
-                            try
-                            {
-                                if (!String.IsNullOrWhiteSpace(profile.UUID) && profile.UUID.Equals(updatedShortcut.ProfileUUID))
-                                {
-                                    // And assign the matching Profile if we find it.
-                                    updatedShortcut.ProfileToUse = profile;
-                                    foundProfile = true;
-                                    logger.Debug($"ShortcutRepository/LoadShortcuts: Found the profile with UUID {updatedShortcut.ProfileUUID} and linked it to a profile!");
-                                    break;
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                logger.Error(ex, $"ShortcutRepository/LoadShortcuts: Error looking for Profile UUID {updatedShortcut.ProfileUUID} in the list of profiles in the Profile Repository.");
-                            }
-                        }
-
-                        if (!foundProfile)
-                        {
-                            // We should only get here if there isn't a profile to match to.
-                            logger.Debug($"ShortcutRepository/LoadShortcuts: Couldn't find the profile with UUID {updatedShortcut.ProfileUUID} so couldn't link it to a profile! We can't use this shortcut.");
-                            updatedShortcut.ProfileToUse = null;
-                        }
-                    }
-
-
-                    // Sort the shortcuts alphabetically
-                    logger.Trace($"ShortcutRepository/LoadShortcuts: Sorting the Shortcuts alphabetically.");
-                    _allShortcuts.Sort();
-                }
-                else
-                {
-                    logger.Debug($"ShortcutRepository/LoadShortcuts: The {_shortcutStorageJsonFullFileName} shortcut JSON file exists but is empty! So we're going to treat it as if it didn't exist.");
-                }
-            }
-            else
-            {
-                logger.Debug($"ShortcutRepository/LoadShortcuts: Couldn't find the {_shortcutStorageJsonFullFileName} shortcut JSON file that contains the Shortcuts. Didn't load any shortcuts at all.");
-            }
-            logger.Trace($"ShortcutRepository/LoadShortcuts: Checking validity of the loaded shortcuts to make sure they're ok to use now");
             try
             {
-                _shortcutsLoaded = true;
+                if (!File.Exists(_shortcutStorageJsonFullFileName) && !File.Exists(_shortcutStorageJsonFullFileName + ".bak")
+                    && Utils.OldFileVersionsExist(AppShortcutStoragePath, "Shortcuts_*.json")
+                    && !Utils.UpgradeOldFileVersions(AppShortcutStoragePath, "Shortcuts_*.json", _shortcutStorageJsonFileName))
+                    throw new IOException("The legacy shortcuts file could not be copied.");
+
+                List<ShortcutItem> shortcuts = AtomicFile.ReadWithBackup(_shortcutStorageJsonFullFileName, Encoding.Unicode, ReadShortcuts,
+                    backup => MessageBox.Show(Program.AppMainForm, $"The Game Shortcuts file could not be loaded. Restore the validated backup at\n\n{backup}?",
+                        "Game Shortcuts Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes);
+
+                ConfigMigrationRunner.MigrationResult migration = ConfigMigrationRunner.MigrateShortcutProgramDelays(_shortcutStorageJsonFullFileName);
+                if (!migration.Success)
+                    throw new InvalidDataException(migration.Message);
+
+                foreach (ShortcutItem shortcut in shortcuts ?? Enumerable.Empty<ShortcutItem>())
+                {
+                    shortcut.ProfileToUse = ProfileRepository.AllProfiles.FirstOrDefault(profile =>
+                        string.Equals(profile.UUID, shortcut.ProfileUUID, StringComparison.OrdinalIgnoreCase));
+                }
+
+                _allShortcuts = shortcuts ?? new List<ShortcutItem>();
+                _allShortcuts.Sort();
+                _shortcutsLoadFailed = false;
                 return true;
             }
             catch (Exception ex)
             {
-                logger.Error(ex, $"ShortcutRepository/LoadShortcuts: Exception while checking the validity of the loaded shortcuts to make sure they're ok to use");
+                _shortcutsLoadFailed = true;
+                logger.Error(ex, $"ShortcutRepository/LoadShortcuts: Could not load {_shortcutStorageJsonFullFileName}.");
+                MessageBox.Show(Program.AppMainForm, $"The Game Shortcuts could not be loaded from\n\n{_shortcutStorageJsonFullFileName}\n\nThe file has been preserved. Restore a backup and restart DisplayMagician to edit shortcuts.",
+                    "Error Loading Game Shortcuts", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
+            finally
+            {
+                _shortcutsLoaded = true;
+            }
+        }
+
+        private static List<ShortcutItem> ReadShortcuts(string json)
+        {
+            JToken root = JToken.Parse(json);
+            JToken entries = root;
+            if (root is JObject file)
+            {
+                string version = file["ShortcutFileVersion"]?.ToString();
+                if (!string.IsNullOrWhiteSpace(version)
+                    && (!int.TryParse(version, out int number) || number < 1 || number > int.Parse(CurrentShortcutFileVersion)))
+                    throw new InvalidDataException($"Unsupported shortcut file version {version}.");
+                entries = file["Shortcuts"];
+            }
+            JArray array = entries as JArray ?? (entries as JObject)?["$values"] as JArray;
+            if (array == null || array.Any(item => item is not JObject))
+                throw new InvalidDataException("The shortcut file did not contain a valid shortcut collection.");
+
+            foreach (JObject shortcut in array.Cast<JObject>())
+            {
+                foreach (string field in new[] { "StartPrograms", "StopPrograms", "AfterPrograms" })
+                {
+                    if (shortcut[field] is JObject collection && collection["$values"] is JArray values)
+                        shortcut[field] = values.DeepClone();
+                }
+            }
+
+            JsonSerializer serializer = JsonSerializer.Create(new JsonSerializerSettings
+            {
+                MissingMemberHandling = MissingMemberHandling.Ignore,
+                NullValueHandling = NullValueHandling.Ignore,
+                DefaultValueHandling = DefaultValueHandling.Populate,
+                TypeNameHandling = TypeNameHandling.Auto,
+                SerializationBinder = DisplayMagicianSerializationBinder.Instance,
+                ObjectCreationHandling = ObjectCreationHandling.Replace,
+            });
+            return array.ToObject<List<ShortcutItem>>(serializer);
         }
 
         public static bool SaveShortcuts()
         {
-            logger.Debug($"ShortcutRepository/SaveShortcuts: Attempting to save the shortcut repository to the {_shortcutStorageJsonFullFileName}.");
-
-            if (!Directory.Exists(AppShortcutStoragePath))
-            {
-                logger.Debug($"ShortcutRepository/SaveShortcuts: Creating the shortcut folder {AppShortcutStoragePath} as it doesn't currently exist.");
-                try
-                {
-                    Directory.CreateDirectory(AppShortcutStoragePath);
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    logger.Fatal(ex, $"ShortcutRepository/SaveShortcuts: DisplayMagician doesn't have permissions to create the Shortcuts storage folder {AppShortcutStoragePath}.");
-                }
-                catch (ArgumentException ex)
-                {
-                    logger.Fatal(ex, $"ShortcutRepository/SaveShortcuts: DisplayMagician can't create the Shortcuts storage folder {AppShortcutStoragePath} due to an invalid argument.");
-                }
-                catch (PathTooLongException ex)
-                {
-                    logger.Fatal(ex, $"ShortcutRepository/SaveShortcuts: DisplayMagician can't create the Shortcuts storage folder {AppShortcutStoragePath} as the path is too long.");
-                }
-                catch (DirectoryNotFoundException ex)
-                {
-                    logger.Fatal(ex, $"ShortcutRepository/SaveShortcuts: DisplayMagician can't create the Shortcuts storage folder {AppShortcutStoragePath} as the parent folder isn't there.");
-                }
-            }
-            else
-            {
-                logger.Debug($"ShortcutRepository/SaveShortcuts: Shortcut folder {AppShortcutStoragePath} exists.");
-            }
-
-
-            List<string> jsonErrors = new List<string>();
+            if (_shortcutsLoadFailed)
+                return false;
 
             try
             {
-                logger.Debug($"ShortcutRepository/SaveShortcuts: Converting the objects to JSON format.");
-
-                JsonSerializerSettings mySerializerSettings = new JsonSerializerSettings
+                ShortcutFile file = new ShortcutFile
+                {
+                    ShortcutFileVersion = _shortcutFileVersion,
+                    LastUpdated = DateTime.Now,
+                    Shortcuts = _allShortcuts,
+                };
+                JsonSerializerSettings settings = new JsonSerializerSettings
                 {
                     NullValueHandling = NullValueHandling.Include,
                     DefaultValueHandling = DefaultValueHandling.Include,
                     TypeNameHandling = TypeNameHandling.Auto,
                     SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                    MissingMemberHandling = MissingMemberHandling.Error,
                     ObjectCreationHandling = ObjectCreationHandling.Replace,
-                    Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                    {
-                        jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                        args.ErrorContext.Handled = true;
-                    },
                 };
-
-                ShortcutFile shortcutFile = new ShortcutFile
-                {
-                    ShortcutFileVersion = _shortcutFileVersion,
-                    LastUpdated = DateTime.Now,
-                    Shortcuts = _allShortcuts
-                };
-
-                var json = JsonConvert.SerializeObject(shortcutFile, Formatting.Indented, mySerializerSettings);
-
-
-                if (!string.IsNullOrWhiteSpace(json))
-                {
-                    logger.Debug($"ShortcutRepository/SaveShortcuts: Saving the shortcut repository to the {_shortcutStorageJsonFullFileName}.");
-
-                    AtomicFile.WriteAllText(_shortcutStorageJsonFullFileName, json, Encoding.Unicode);
-                    return true;
-                }
+                string json = JsonConvert.SerializeObject(file, Formatting.Indented, settings);
+                AtomicFile.WriteAllText(_shortcutStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadShortcuts(candidate));
+                return true;
             }
             catch (Exception ex)
             {
-                logger.Error(ex, $"ShortcutRepository/SaveShortcuts: Unable to save the shortcut repository to the {_shortcutStorageJsonFullFileName}.");
+                logger.Error(ex, $"ShortcutRepository/SaveShortcuts: Could not save {_shortcutStorageJsonFullFileName}.");
+                return false;
             }
-
-            // If we have any JSON.net errors, then we need to record them in the logs
-            if (jsonErrors.Count > 0)
-            {
-                foreach (string jsonError in jsonErrors)
-                {
-                    logger.Error($"ShortcutRepository/SaveShortcuts: {jsonError}");
-                }
-            }
-
-            return false;
         }
 
         public static void IsValidRefresh()
@@ -855,7 +581,7 @@ namespace DisplayMagician
 
         public static RunShortcutResult RunShortcut(ShortcutItem shortcutToUse, CancellationToken cancelToken)
         {
-            logger.Debug($"ShortcutRepository/RunShortcut: Running the shortcut {shortcutToUse.Name}.");
+            logger.Debug($"ShortcutRepository/RunShortcut: Running the shortcut {shortcutToUse?.Name}.");
 
             // Do some validation to make sure the shortcut is sensible
             // And that we have enough to try and action within the shortcut
@@ -902,14 +628,21 @@ namespace DisplayMagician
             var doc = new Windows.Data.Xml.Dom.XmlDocument();
             var toast = new ToastNotification(doc);
 
-            // Remember the profile we are on now
-            bool needToChangeDisplayProfiles = false;
-            ProfileItem rollbackProfile = ProfileRepository.CurrentProfile;
+            bool changeDisplay = !string.Equals(shortcutToUse.ProfileUUID, ProfileItem.SkipDisplayChangeUUID, StringComparison.OrdinalIgnoreCase);
+            using ProfileRepository.DisplayOperation displayOperation = changeDisplay ? ProfileRepository.TryBeginDisplayOperation() : null;
+            if (changeDisplay && displayOperation == null)
+            {
+                logger.Warn($"ShortcutRepository/RunShortcut: A display operation is already in progress while starting {shortcutToUse.Name}.");
+                if (myMainForm != null && !myMainForm.IsDisposed && myMainForm.IsHandleCreated)
+                    myMainForm.BeginInvoke(() => MessageBox.Show(myMainForm, "Wait for the other display operation to finish, then run the shortcut again.", "Display Change In Progress", MessageBoxButtons.OK, MessageBoxIcon.Information));
+                return RunShortcutResult.Error;
+            }
 
-            bool needToChangeAudioProfiles = false;
-            AudioProfileItem rollbackAudioProfile = AudioProfileRepository.CanAccessAudioSettings
-                ? AudioProfileRepository.CurrentAudioProfile
-                : null;
+            ProfileItem rollbackProfile = null;
+            AudioProfileItem rollbackAudioProfile = null;
+            bool restoreDisplay = false;
+            bool restoreAudio = false;
+            bool cleanupComplete = false;
 
             // Run pre-game start/stop programs in UI Priority order (interleaved)
             List<(int Priority, List<Process> Processes, ProcessTreeMonitor Monitor)> startedProgramsForCleanup = new List<(int Priority, List<Process> Processes, ProcessTreeMonitor Monitor)>();
@@ -1008,66 +741,129 @@ namespace DisplayMagician
                 }
             }
 
-            // Create a local function to revert any changes we've made if the user cancels the shortcut run
-            // This allows us to reuse code easily in multiple places in this function.
-            void RevertAndCleanup()
+            bool FinishShortcut(bool gameFinished)
             {
-                ReleaseMonitoringResources();
+                if (cleanupComplete)
+                    return true;
+                cleanupComplete = true;
 
-                if (startedProgramsForCleanup.Count > 0 || startedUwpProgramsForCleanup.Count > 0 || stopProgramsToRestart.Count > 0)
+                List<string> failures = new List<string>();
+                try
                 {
-                    logger.Debug($"ShortcutRepository/RunShortcut: Performing started/stopped programs cleanup during cancellation revert.");
-                    foreach (var entry in Enumerable.Reverse(startedProgramsForCleanup))
+                    // Stop started programs and restart stopped programs in the same Priority order as pre-game
+                    if (startedProgramsForCleanup.Count > 0 || startedUwpProgramsForCleanup.Count > 0 || stopProgramsToRestart.Count > 0)
+                    {
+                        logger.Debug($"ShortcutRepository/RunShortcut: We started {startedProgramsForCleanup.Count} executable program(s), {startedUwpProgramsForCleanup.Count} UWP program(s), and stopped {stopProgramsToRestart.Count} program(s) before the main executable or game — now performing post-game cleanup in the same order");
+
+                        var postGameActions = new List<(int Priority, bool IsRestart, List<Process> ToStop, StopProgram ToRestart, ProcessTreeMonitor Monitor, LocalApp UwpApplication)>();
+                        foreach (var entry in startedProgramsForCleanup)
+                            postGameActions.Add((entry.Priority, false, entry.Processes, default, entry.Monitor, null));
+                        foreach (var entry in startedUwpProgramsForCleanup)
+                            postGameActions.Add((entry.Priority, false, null, default, null, entry.Application));
+                        foreach (StopProgram sp in stopProgramsToRestart)
+                            postGameActions.Add((sp.Priority, true, null, sp, null, null));
+                        if (gameFinished)
+                            postGameActions.Sort((a, b) => a.Priority.CompareTo(b.Priority));
+                        else
+                            postGameActions = postGameActions.OrderBy(action => action.IsRestart)
+                                .ThenBy(action => action.IsRestart ? action.Priority : -action.Priority).ToList();
+
+                        foreach (var action in postGameActions)
+                        {
+                            if (action.IsRestart)
+                            {
+                                try
+                                {
+                                    logger.Info($"ShortcutRepository/RunShortcut: Restarting '{action.ToRestart.Executable}'.");
+                                    List<Process> restartedProcesses = ProcessUtils.StartProcess(action.ToRestart.Executable, "", action.ToRestart.RestartProcessPriority, 10, action.ToRestart.RunAsAdministrator);
+                                    try
+                                    {
+                                        if (restartedProcesses.Count == 0)
+                                            logger.Warn($"ShortcutRepository/RunShortcut: No processes were created when restarting '{action.ToRestart.Executable}'.");
+                                    }
+                                    finally
+                                    {
+                                        ProcessUtils.DisposeProcesses(restartedProcesses);
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Exception while restarting program '{action.ToRestart.Executable}'.");
+                                }
+                            }
+                            else
+                            {
+                                try
+                                {
+                                    if (action.UwpApplication != null)
+                                    {
+                                        if (!action.UwpApplication.Stop())
+                                            logger.Warn($"ShortcutRepository/RunShortcut: UWP start program '{action.UwpApplication.Name}' could not be stopped during post-game cleanup.");
+                                    }
+                                    else if (!StopStartedProgram(action.ToStop, action.Monitor))
+                                    {
+                                        logger.Warn($"ShortcutRepository/RunShortcut: One or more started programs could not be stopped during post-game cleanup.");
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Exception while stopping started programs during post-game cleanup.");
+                                }
+                            }
+                        }
+
+                        // Refresh the system tray / notification tray area to clean out any applications we stopped
+                        WinLibrary.RefreshTrayArea();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Program cleanup failed for {shortcutToUse.Name}.");
+                }
+                finally
+                {
+                    ReleaseMonitoringResources();
+                }
+
+                if (restoreDisplay)
+                {
+                    try
+                    {
+                        if (!RestoreOriginalDisplayProfile())
+                            failures.Add("The original display layout could not be restored.");
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.Error(ex, $"ShortcutRepository/RunShortcut: Could not restore the display layout for {shortcutToUse.Name}.");
+                        failures.Add("The original display layout could not be restored.");
+                    }
+                }
+
+                if (restoreAudio && !RestoreOriginalAudioProfile(out List<string> missingDevices))
+                {
+                    string details = missingDevices.Count > 0 ? $" Missing audio devices: {string.Join(", ", missingDevices)}." : string.Empty;
+                    failures.Add($"The original audio settings could not be restored.{details}");
+                }
+
+                if (failures.Count > 0)
+                {
+                    string message = string.Join(Environment.NewLine, failures);
+                    logger.Warn($"ShortcutRepository/RunShortcut: Cleanup for {shortcutToUse.Name}: {message}");
+                    if (myMainForm != null && !myMainForm.IsDisposed && myMainForm.IsHandleCreated)
                     {
                         try
                         {
-                            if (!StopStartedProgram(entry.Processes, entry.Monitor))
-                                logger.Warn($"ShortcutRepository/RunShortcut: One or more started programs could not be stopped during cleanup.");
+                            myMainForm.BeginInvoke(() => MessageBox.Show(myMainForm, message, "Shortcut Restore Incomplete", MessageBoxButtons.OK, MessageBoxIcon.Warning));
                         }
-                        catch (Exception ex)
+                        catch (InvalidOperationException ex)
                         {
-                            logger.Warn(ex, $"ShortcutRepository/RunShortcut: Exception while stopping started programs during cleanup.");
+                            logger.Warn(ex, "ShortcutRepository/RunShortcut: Could not display the cleanup message as the main window closed.");
                         }
                     }
-                    foreach (var entry in Enumerable.Reverse(startedUwpProgramsForCleanup))
-                    {
-                        try
-                        {
-                            if (!entry.Application.Stop())
-                                logger.Warn($"ShortcutRepository/RunShortcut: UWP start program '{entry.Application.Name}' could not be stopped during cleanup.");
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.Warn(ex, $"ShortcutRepository/RunShortcut: Exception while stopping UWP start program '{entry.Application.Name}' during cleanup.");
-                        }
-                    }
-                    foreach (StopProgram sp in stopProgramsToRestart)
-                    {
-                        try
-                        {
-                            logger.Info($"ShortcutRepository/RunShortcut: Restarting '{sp.Executable}' during cleanup.");
-                            ProcessUtils.StartProcessAndForget(sp.Executable, "", sp.RestartProcessPriority, 10, sp.RunAsAdministrator);
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.Warn(ex, $"ShortcutRepository/RunShortcut: Exception while restarting program '{sp.Executable}' during cleanup.");
-                        }
-                    }
-                    WinLibrary.RefreshTrayArea();
                 }
 
-                if (needToChangeDisplayProfiles && shortcutToUse.DisplayPermanence == ShortcutPermanence.Temporary)
-                {
-                    logger.Debug($"ShortcutRepository/RunShortcut: Rolling back display profile to {rollbackProfile.Name} during cancel.");
-                    RestoreOriginalDisplayProfile();
-                }
-
-                if (needToChangeAudioProfiles && shortcutToUse.AudioPermanence == ShortcutPermanence.Temporary)
-                {
-                    RestoreOriginalAudioProfile(out _);
-                }
-
-                SetTrayText(myMainForm, $"DisplayMagician ({ProfileRepository.CurrentProfile.Name})");
+                SetTrayText(myMainForm, $"DisplayMagician ({ProfileRepository.CurrentProfile?.Name})");
+                return failures.Count == 0;
             }
 
             bool RestoreOriginalDisplayProfile()
@@ -1077,7 +873,7 @@ namespace DisplayMagician
                 ProfileItem currentDisplayProfile = new ProfileItem();
                 if (currentDisplayProfile.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false))
                 {
-                    if (rollbackProfile.Equals(currentDisplayProfile))
+                    if (rollbackProfile.Equals(currentDisplayProfile) && shortcutToUse.ProfileToUse.WallpaperConfiguration?.WallpaperMode != Wallpaper.Mode.Apply)
                     {
                         logger.Debug($"ShortcutRepository/RestoreOriginalDisplayProfile: The original '{rollbackProfile.Name}' display profile is already active. Skipping restore.");
                         return true;
@@ -1090,7 +886,7 @@ namespace DisplayMagician
                     logger.Warn($"ShortcutRepository/RestoreOriginalDisplayProfile: Could not determine the current display layout. Attempting to restore the original '{rollbackProfile.Name}' display profile anyway.");
                 }
 
-                ApplyProfileResult rollbackResult = ProfileRepository.ApplyProfile(rollbackProfile);
+                ApplyProfileResult rollbackResult = displayOperation.Apply(rollbackProfile);
                 if (rollbackResult == ApplyProfileResult.Successful)
                     return true;
 
@@ -1104,7 +900,7 @@ namespace DisplayMagician
                 if (rollbackAudioProfile == null || !AudioProfileRepository.CanAccessAudioSettings)
                 {
                     logger.Warn("ShortcutRepository/RestoreOriginalAudioProfile: Audio access is unavailable, so there is no original audio profile to restore.");
-                    return true;
+                    return false;
                 }
                 try
                 {
@@ -1168,7 +964,7 @@ namespace DisplayMagician
                             dialogResult.TrySetResult(DialogResult.No);
                         }
                     });
-                    return dialogResult.Task.GetAwaiter().GetResult() == DialogResult.Yes;
+                    return dialogResult.Task.WaitAsync(cancelToken).GetAwaiter().GetResult() == DialogResult.Yes;
                 }
                 catch (Exception ex)
                 {
@@ -1219,7 +1015,7 @@ namespace DisplayMagician
                             dialogResult.TrySetResult(DisplayApplyFailureAction.Cancel);
                         }
                     });
-                    return dialogResult.Task.GetAwaiter().GetResult();
+                    return dialogResult.Task.WaitAsync(cancelToken).GetAwaiter().GetResult();
                 }
                 catch (Exception ex)
                 {
@@ -1270,7 +1066,7 @@ namespace DisplayMagician
                             dialogResult.TrySetResult(AudioApplyFailureAction.Cancel);
                         }
                     });
-                    return dialogResult.Task.GetAwaiter().GetResult();
+                    return dialogResult.Task.WaitAsync(cancelToken).GetAwaiter().GetResult();
                 }
                 catch (Exception ex)
                 {
@@ -1279,190 +1075,113 @@ namespace DisplayMagician
                 }
             }
 
-            if (shortcutToUse.ProfileUUID.Equals(ProfileItem.SkipDisplayChangeUUID, StringComparison.OrdinalIgnoreCase))
-            {
-                logger.Debug($"ShortcutRepository/RunShortcut: The shortcut {shortcutToUse.Name} doesn't have a profile to apply, so we won't change profiles.");
-                needToChangeDisplayProfiles = false;
-            }
-            else
-            {
-                logger.Debug($"ShortcutRepository/RunShortcut: The shortcut {shortcutToUse.Name} has a profile to apply, so we need to check whether we need to change profiles.");
-                if (!rollbackProfile.Equals(shortcutToUse.ProfileToUse))
-                {
-                    logger.Debug($"ShortcutRepository/RunShortcut: We need to change to the {shortcutToUse.ProfileToUse} profile.");
-                    needToChangeDisplayProfiles = true;
-                }
-                else
-                {
-                    logger.Debug($"ShortcutRepository/RunShortcut: We're already on the {rollbackProfile.Name} profile so no need to change profiles.");
-                }
+            using ShortcutCleanup cleanup = new ShortcutCleanup(() => FinishShortcut(gameFinished: false));
 
+            if (changeDisplay)
+            {
+                rollbackProfile = new ProfileItem();
+                bool captureWallpaper = shortcutToUse.ProfileToUse.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
+                if (!rollbackProfile.CreateProfileFromCurrentDisplaySettings(captureWallpaper) || !rollbackProfile.HasUsableSavedConfiguration(out _))
+                {
+                    if (!AskToContinue("The current display layout could not be saved for restoration. Run the shortcut without changing displays?", "Display Snapshot Failed"))
+                        return RunShortcutResult.Cancelled;
+                    changeDisplay = false;
+                }
             }
 
-            // Only change display profiles if we have to
-            if (needToChangeDisplayProfiles)
+            bool changeAudio = AudioProfileRepository.CanAccessAudioSettings
+                && !string.Equals(shortcutToUse.AudioProfileUUID, AudioProfileItem.SkipAudioProfilesChangeUUID, StringComparison.OrdinalIgnoreCase);
+            if (changeAudio)
             {
-                logger.Info($"ShortcutRepository/RunShortcut: Changing to the {shortcutToUse.ProfileToUse.Name} display profile.");
-                int displayProfileWaitSecs = Math.Clamp(Program.AppProgramSettings.DisplayProfileWaitSecs, 5, 120);
-                while (true)
+                rollbackAudioProfile = new AudioProfileItem();
+                if (!rollbackAudioProfile.CreateProfileFromCurrentAudioSettings() || rollbackAudioProfile.WindowsAudioConfig == null)
                 {
-                    Task<ApplyProfileResult> displayTask = Task.Run(() => ProfileRepository.ApplyProfile(shortcutToUse.ProfileToUse));
-                    bool displayTaskCompleted = displayTask.Wait(TimeSpan.FromSeconds(displayProfileWaitSecs));
-                    ApplyProfileResult result = displayTaskCompleted ? displayTask.Result : ApplyProfileResult.Error;
+                    if (!AskToContinue("The current audio settings could not be saved for restoration. Run the shortcut without changing audio?", "Audio Snapshot Failed"))
+                        return RunShortcutResult.Cancelled;
+                    changeAudio = false;
+                }
+            }
 
-                    if (displayTaskCompleted && result == ApplyProfileResult.Successful)
+            if (changeDisplay && !rollbackProfile.Equals(shortcutToUse.ProfileToUse))
+            {
+                int timeout = Math.Clamp(Program.AppProgramSettings.DisplayProfileWaitSecs, 5, 120);
+                while (!cancelToken.IsCancellationRequested)
+                {
+                    restoreDisplay = true;
+                    SetTrayText(myMainForm, "DisplayMagician (Changing displays)");
+                    Task<ApplyProfileResult> apply = Task.Run(() => displayOperation.Apply(shortcutToUse.ProfileToUse, cancelToken));
+                    bool timedOut = !apply.Wait(TimeSpan.FromSeconds(timeout));
+                    DisplayApplyFailureAction action = DisplayApplyFailureAction.Retry;
+                    if (timedOut)
                     {
-                        logger.Trace($"ShortcutRepository/RunShortcut: Applied '{shortcutToUse.ProfileToUse.Name}' Display Profile successfully!");
+                        logger.Warn($"ShortcutRepository/RunShortcut: Display profile {shortcutToUse.ProfileToUse.Name} is still applying after {timeout} seconds.");
+                        SetTrayText(myMainForm, "DisplayMagician (Display change still running)");
+                        action = AskDisplayApplyFailureAction(true, timeout);
+                    }
+
+                    // Keep the reservation until the native operation has returned, even after cancellation.
+                    ApplyProfileResult result = apply.GetAwaiter().GetResult();
+                    if (cancelToken.IsCancellationRequested || (timedOut && action == DisplayApplyFailureAction.Cancel))
+                        return RunShortcutResult.Cancelled;
+
+                    if (result == ApplyProfileResult.Successful && (!timedOut || action == DisplayApplyFailureAction.Retry))
+                    {
+                        restoreDisplay = shortcutToUse.DisplayPermanence == ShortcutPermanence.Temporary;
                         break;
                     }
 
-                    bool timedOut = !displayTaskCompleted;
-                    if (timedOut)
-                        logger.Warn($"ShortcutRepository/RunShortcut: Display profile change did not finish within {displayProfileWaitSecs} seconds.");
-                    else if (result == ApplyProfileResult.Cancelled)
-                        logger.Warn($"ShortcutRepository/RunShortcut: Applying '{shortcutToUse.ProfileToUse.Name}' Display Profile was cancelled.");
-                    else
-                        logger.Warn($"ShortcutRepository/RunShortcut: Cannot apply '{shortcutToUse.ProfileToUse.Name}' Display Profile.");
-
-                    DisplayApplyFailureAction action = AskDisplayApplyFailureAction(timedOut, displayProfileWaitSecs);
+                    if (!timedOut)
+                        action = AskDisplayApplyFailureAction(false, timeout);
                     if (action == DisplayApplyFailureAction.Cancel)
-                    {
-                        // Windows does not expose a safe way to cancel an in-progress display
-                        // change. Avoid starting a competing rollback while it is still active.
-                        if (timedOut && !displayTask.Wait(TimeSpan.FromMinutes(5)))
-                        {
-                            logger.Error("ShortcutRepository/RunShortcut: Timed-out display operation is still running. The shortcut has been cancelled, but the original layout cannot yet be restored safely.");
-                            ReleaseMonitoringResources();
-                            return RunShortcutResult.Cancelled;
-                        }
-
-                        RestoreOriginalDisplayProfile();
-                        needToChangeDisplayProfiles = false;
-                        RevertAndCleanup();
                         return RunShortcutResult.Cancelled;
-                    }
-
                     if (action == DisplayApplyFailureAction.Retry)
-                    {
-                        // An in-flight display operation cannot be cancelled safely. Let it
-                        // finish before retrying so two display changes are never concurrent.
-                        if (timedOut && displayTask.Wait(TimeSpan.FromMinutes(5)) && displayTask.Result == ApplyProfileResult.Successful)
-                        {
-                            logger.Trace($"ShortcutRepository/RunShortcut: The delayed display profile operation completed successfully.");
-                            break;
-                        }
                         continue;
-                    }
 
-                    // Run without changing displays. If the timed-out Windows operation is
-                    // still running, wait for it to finish before restoring the original layout.
-                    if (timedOut && !displayTask.Wait(TimeSpan.FromMinutes(5)))
-                    {
-                        logger.Error("ShortcutRepository/RunShortcut: Timed-out display operation did not finish, so the original display layout cannot be safely restored.");
-                        if (!AskToContinue("The display operation is still running, so DisplayMagician cannot safely restore your original layout. Do you want to run the shortcut anyway?", "Display Change Still Running"))
-                        {
-                            needToChangeDisplayProfiles = false;
-                            RevertAndCleanup();
-                            return RunShortcutResult.Cancelled;
-                        }
-                    }
-                    else
-                    {
-                        if (!RestoreOriginalDisplayProfile() && !AskToContinue("DisplayMagician could not restore your original display layout. Do you want to run the shortcut anyway?", "Display Restore Failed"))
-                        {
-                            RevertAndCleanup();
-                            return RunShortcutResult.Cancelled;
-                        }
-                    }
-
-                    // Do not later treat the target display profile as applied or roll back a
-                    // layout the user chose to keep.
-                    needToChangeDisplayProfiles = false;
+                    if (RestoreOriginalDisplayProfile())
+                        restoreDisplay = false;
+                    else if (!AskToContinue("DisplayMagician could not restore the original display layout. Run the shortcut anyway?", "Display Restore Failed"))
+                        return RunShortcutResult.Cancelled;
                     break;
                 }
             }
 
-            if (!AudioProfileRepository.CanAccessAudioSettings)
-            {
-                logger.Warn($"ShortcutRepository/RunShortcut: Windows microphone privacy access is denied, so the audio profile for '{shortcutToUse.Name}' will be skipped.");
-                needToChangeAudioProfiles = false;
-            }
-            else if (shortcutToUse.AudioProfileUUID.Equals(AudioProfileItem.SkipAudioProfilesChangeUUID, StringComparison.OrdinalIgnoreCase))
-            {
-                logger.Debug($"ShortcutRepository/RunShortcut: The shortcut {shortcutToUse.Name} doesn't have a profile to apply, so we won't change profiles.");
-                needToChangeAudioProfiles = false;
-            }
-            else
-            {
-                logger.Debug($"ShortcutRepository/RunShortcut: The shortcut {shortcutToUse.Name} has a profile to apply, so we need to check whether we need to change profiles.");
-                if (!rollbackAudioProfile.Equals(shortcutToUse.AudioProfileToUse))
-                {
-                    logger.Debug($"ShortcutRepository/RunShortcut: We need to change to the {shortcutToUse.AudioProfileToUse} profile.");
-                    needToChangeAudioProfiles = true;
-                }
-                else
-                {
-                    logger.Debug($"ShortcutRepository/RunShortcut: We're already on the {rollbackAudioProfile.Name} profile so no need to change profiles.");
-                }
+            if (cancelToken.IsCancellationRequested)
+                return RunShortcutResult.Cancelled;
 
-            }
+            if (!restoreDisplay)
+                displayOperation?.Dispose();
 
-            // Only change audio profiles if we have to
-            if (needToChangeAudioProfiles)
+            if (changeAudio && !rollbackAudioProfile.Equals(shortcutToUse.AudioProfileToUse))
             {
-                logger.Info($"ShortcutRepository/RunShortcut: Changing to the {shortcutToUse.AudioProfileToUse.Name} audio profile.");
-                try
+                int timeout = Math.Clamp(Program.AppProgramSettings.AudioDeviceWaitSecs, 0, 120) * 1000;
+                while (!cancelToken.IsCancellationRequested)
                 {
-                    // Figure out the max audio delay
-                    int maxAudioDelay = Program.AppProgramSettings.AudioDeviceWaitSecs * 1000;
-                    int maxProfileDelay = shortcutToUse.ProfileToUse != null ? shortcutToUse.ProfileToUse.ApplyProfileDelay : 0;
-                    while (true)
+                    restoreAudio = true;
+                    bool applied = shortcutToUse.AudioProfileToUse.TrySetActive(timeout, 500, out List<string> missingAudioDeviceNames);
+                    if (cancelToken.IsCancellationRequested)
+                        return RunShortcutResult.Cancelled;
+                    if (applied)
                     {
-                        List<string> missingAudioDeviceNames;
-                        bool result = shortcutToUse.AudioProfileToUse.TrySetActive(maxAudioDelay, maxProfileDelay, out missingAudioDeviceNames);
-                        if (result)
-                        {
-                            logger.Trace($"ShortcutRepository/RunShortcut: Applied '{shortcutToUse.AudioProfileToUse.Name}' audio profile successfully!");
-                            break;
-                        }
-
-                        string missingDevicesText = missingAudioDeviceNames != null && missingAudioDeviceNames.Count > 0
-                            ? $" Missing audio devices: {string.Join(", ", missingAudioDeviceNames)}."
-                            : string.Empty;
-                        logger.Warn($"ShortcutRepository/RunShortcut: Could not set the {shortcutToUse.AudioProfileToUse.Name} audio profile when running '{shortcutToUse.Name}' shortcut. {missingDevicesText}");
-
-                        AudioApplyFailureAction action = AskAudioApplyFailureAction(missingAudioDeviceNames);
-                        if (action == AudioApplyFailureAction.Retry)
-                            continue;
-
-                        if (action == AudioApplyFailureAction.Cancel)
-                        {
-                            RestoreOriginalAudioProfile(out _);
-                            needToChangeAudioProfiles = false;
-                            RevertAndCleanup();
-                            return RunShortcutResult.Cancelled;
-                        }
-
-                        if (!RestoreOriginalAudioProfile(out _) && !AskToContinue("DisplayMagician could not restore your original audio profile. Do you want to run the shortcut anyway?", "Audio Restore Failed"))
-                        {
-                            needToChangeAudioProfiles = false;
-                            RevertAndCleanup();
-                            return RunShortcutResult.Cancelled;
-                        }
-
-                        needToChangeAudioProfiles = false;
+                        restoreAudio = shortcutToUse.AudioPermanence == ShortcutPermanence.Temporary;
                         break;
                     }
-                }
-                catch (Exception ex)
-                {
-                    logger.Error(ex, $"ShortcutRepository/RunShortcut: Exception applying audio profile '{shortcutToUse.AudioProfileToUse.Name}'!");
+
+                    AudioApplyFailureAction action = AskAudioApplyFailureAction(missingAudioDeviceNames);
+                    if (action == AudioApplyFailureAction.Retry)
+                        continue;
+                    if (action == AudioApplyFailureAction.Cancel)
+                        return RunShortcutResult.Cancelled;
+
+                    if (RestoreOriginalAudioProfile(out _))
+                        restoreAudio = false;
+                    else if (!AskToContinue("DisplayMagician could not restore the original audio settings. Run the shortcut anyway?", "Audio Restore Failed"))
+                        return RunShortcutResult.Cancelled;
+                    break;
                 }
             }
-            else
-            {
-                logger.Info($"ShortcutRepository/RunShortcut: Shortcut does not require changing the audio profile.");
-            }
+
+            if (cancelToken.IsCancellationRequested)
+                return RunShortcutResult.Cancelled;
 
             bool WaitAfterProgramAction(int waitSecs, string programName, string action)
             {
@@ -1495,7 +1214,6 @@ namespace DisplayMagician
                 {
                     if (cancelToken.IsCancellationRequested)
                     {
-                        RevertAndCleanup();
                         return RunShortcutResult.Cancelled;
                     }
 
@@ -1505,33 +1223,19 @@ namespace DisplayMagician
                         bool stopSucceeded = false;
                         try
                         {
-                            string processName = Path.GetFileNameWithoutExtension(stopProgramEntry.Executable);
-                            Process[] runningProcesses = Process.GetProcessesByName(processName);
-                            if (runningProcesses.Length == 0)
+                            stopSucceeded = ProcessUtils.StopConfiguredProgram(stopProgramEntry.Executable, stopProgramEntry.ForceClose, cancelToken, out int matched, out int stopped);
+                            if (stopProgramEntry.RestartAfterwards && stopped > 0)
+                                stopProgramsToRestart.Add(stopProgramEntry);
+                            if (cancelToken.IsCancellationRequested)
+                                return RunShortcutResult.Cancelled;
+                            if (stopSucceeded && matched == 0)
                             {
-                                logger.Info($"ShortcutRepository/RunShortcut: Stop Program '{stopProgramEntry.Executable}' is not currently running — skipping.");
+                                logger.Info($"ShortcutRepository/RunShortcut: {stopProgramEntry.Executable} is not running in this session.");
                                 continue;
                             }
-                            logger.Info($"ShortcutRepository/RunShortcut: Stopping {runningProcesses.Length} instance(s) of '{processName}'.");
-                            stopSucceeded = ProcessUtils.StopProcess(runningProcesses.ToList());
-                            if (!stopSucceeded)
-                            {
-                                logger.Warn($"ShortcutRepository/RunShortcut: One or more instances of '{processName}' could not be stopped.");
-                                bool continueAnyway = AskToContinue(
-                                    $"The stop program '{processName}' was running but failed to stop.\n\nDo you want to continue running the shortcut?",
-                                    "Stop Program Failed");
-
-                                if (!continueAnyway)
-                                {
-                                    RevertAndCleanup();
-                                    return RunShortcutResult.Cancelled;
-                                }
-                            }
+                            if (!stopSucceeded && !AskToContinue($"DisplayMagician could not verify or close every matching instance of {stopProgramEntry.Executable}. Run the shortcut anyway?", "Stop Program Failed"))
+                                return RunShortcutResult.Cancelled;
                             WinLibrary.RefreshTrayArea();
-                            if (stopProgramEntry.RestartAfterwards)
-                            {
-                                stopProgramsToRestart.Add(stopProgramEntry);
-                            }
                         }
                         catch (Exception ex)
                         {
@@ -1543,13 +1247,11 @@ namespace DisplayMagician
 
                             if (!continueAnyway)
                             {
-                                RevertAndCleanup();
                                 return RunShortcutResult.Cancelled;
                             }
                         }
                         if (stopSucceeded && !WaitAfterProgramAction(stopProgramEntry.WaitAfterStopSecs, stopProgramEntry.Executable, "stop"))
                         {
-                            RevertAndCleanup();
                             return RunShortcutResult.Cancelled;
                         }
                     }
@@ -1572,7 +1274,6 @@ namespace DisplayMagician
                             {
                                 if (!AskToContinue($"The UWP start program '{processToStart.ApplicationName}' could not be launched. Do you want to continue running the shortcut?", "UWP Start Program Failed"))
                                 {
-                                    RevertAndCleanup();
                                     return RunShortcutResult.Cancelled;
                                 }
                             }
@@ -1589,7 +1290,6 @@ namespace DisplayMagician
                                 }
                                 if (!WaitAfterProgramAction(processToStart.WaitAfterStartSecs, uwpApp.Name, "start"))
                                 {
-                                    RevertAndCleanup();
                                     return RunShortcutResult.Cancelled;
                                 }
                             }
@@ -1717,13 +1417,11 @@ namespace DisplayMagician
 
                             if (!continueAnyway)
                             {
-                                RevertAndCleanup();
                                 return RunShortcutResult.Cancelled;
                             }
                         }
                         if (!startFailed && !WaitAfterProgramAction(processToStart.WaitAfterStartSecs, processToStart.Executable, "start"))
                         {
-                            RevertAndCleanup();
                             return RunShortcutResult.Cancelled;
                         }
                     }
@@ -1736,7 +1434,6 @@ namespace DisplayMagician
 
             if (cancelToken.IsCancellationRequested)
             {
-                RevertAndCleanup();
                 return RunShortcutResult.Cancelled;
             }
 
@@ -1831,7 +1528,6 @@ namespace DisplayMagician
 
                         if (!continueAnyway)
                         {
-                            RevertAndCleanup();
                             return RunShortcutResult.Cancelled;
                         }
 
@@ -1869,7 +1565,6 @@ namespace DisplayMagician
 
                         if (!continueAnyway)
                         {
-                            RevertAndCleanup();
                             return RunShortcutResult.Cancelled;
                         }
 
@@ -2057,7 +1752,6 @@ namespace DisplayMagician
 
                         if (!continueAnyway)
                         {
-                            RevertAndCleanup();
                             return RunShortcutResult.Cancelled;
                         }
 
@@ -2161,7 +1855,6 @@ namespace DisplayMagician
 
                     if (!continueAnyway)
                     {
-                        RevertAndCleanup();
                         return RunShortcutResult.Cancelled;
                     }
                 }
@@ -2286,7 +1979,6 @@ namespace DisplayMagician
 
                     if (!continueAnyway)
                     {
-                        RevertAndCleanup();
                         return RunShortcutResult.Cancelled;
                     }
 
@@ -2388,7 +2080,6 @@ namespace DisplayMagician
                             $"The game '{gameToRun.Name}' could not be started. Do you want to continue running the shortcut anyway?",
                             "Game Failed to Start"))
                         {
-                            RevertAndCleanup();
                             return RunShortcutResult.Cancelled;
                         }
                     }
@@ -2434,7 +2125,6 @@ namespace DisplayMagician
 
                         if (!continueAnyway)
                         {
-                            RevertAndCleanup();
                             return RunShortcutResult.Cancelled;
                         }
                     }
@@ -2450,7 +2140,6 @@ namespace DisplayMagician
 
                         if (!continueUpdating)
                         {
-                            RevertAndCleanup();
                             return RunShortcutResult.Cancelled;
                         }
 
@@ -2505,7 +2194,6 @@ namespace DisplayMagician
 
                         if (!continueUpdating)
                         {
-                            RevertAndCleanup();
                             return RunShortcutResult.Cancelled;
                         }
 
@@ -2601,7 +2289,6 @@ namespace DisplayMagician
 
                                 if (!continueWaiting)
                                 {
-                                    RevertAndCleanup();
                                     return RunShortcutResult.Cancelled;
                                 }
 
@@ -2828,7 +2515,6 @@ namespace DisplayMagician
 
                             if (!continueWaiting)
                             {
-                                RevertAndCleanup();
                                 return RunShortcutResult.Cancelled;
                             }
 
@@ -2925,7 +2611,6 @@ namespace DisplayMagician
                         $"The game '{shortcutToUse.GameName}' is no longer available. Do you want to continue running the shortcut anyway?",
                         "Game Not Available"))
                     {
-                        RevertAndCleanup();
                         return RunShortcutResult.Cancelled;
                     }
                 }
@@ -2968,124 +2653,7 @@ namespace DisplayMagician
             }
 
 
-            // Stop started programs and restart stopped programs in the same Priority order as pre-game
-            if (startedProgramsForCleanup.Count > 0 || startedUwpProgramsForCleanup.Count > 0 || stopProgramsToRestart.Count > 0)
-            {
-                logger.Debug($"ShortcutRepository/RunShortcut: We started {startedProgramsForCleanup.Count} executable program(s), {startedUwpProgramsForCleanup.Count} UWP program(s), and stopped {stopProgramsToRestart.Count} program(s) before the main executable or game — now performing post-game cleanup in the same order");
-
-                var postGameActions = new List<(int Priority, bool IsRestart, List<Process> ToStop, StopProgram ToRestart, ProcessTreeMonitor Monitor, LocalApp UwpApplication)>();
-                foreach (var entry in startedProgramsForCleanup)
-                    postGameActions.Add((entry.Priority, false, entry.Processes, default, entry.Monitor, null));
-                foreach (var entry in startedUwpProgramsForCleanup)
-                    postGameActions.Add((entry.Priority, false, null, default, null, entry.Application));
-                foreach (StopProgram sp in stopProgramsToRestart)
-                    postGameActions.Add((sp.Priority, true, null, sp, null, null));
-                postGameActions.Sort((a, b) => a.Priority.CompareTo(b.Priority));
-
-                foreach (var action in postGameActions)
-                {
-                    if (action.IsRestart)
-                    {
-                        try
-                        {
-                            logger.Info($"ShortcutRepository/RunShortcut: Restarting '{action.ToRestart.Executable}'.");
-                            List<Process> restartedProcesses = ProcessUtils.StartProcess(action.ToRestart.Executable, "", action.ToRestart.RestartProcessPriority, 10, action.ToRestart.RunAsAdministrator);
-                            try
-                            {
-                                if (restartedProcesses.Count == 0)
-                                    logger.Warn($"ShortcutRepository/RunShortcut: No processes were created when restarting '{action.ToRestart.Executable}'.");
-                            }
-                            finally
-                            {
-                                ProcessUtils.DisposeProcesses(restartedProcesses);
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.Warn(ex, $"ShortcutRepository/RunShortcut: Exception while restarting program '{action.ToRestart.Executable}'.");
-                        }
-                    }
-                    else
-                    {
-                        try
-                        {
-                            if (action.UwpApplication != null)
-                            {
-                                if (!action.UwpApplication.Stop())
-                                    logger.Warn($"ShortcutRepository/RunShortcut: UWP start program '{action.UwpApplication.Name}' could not be stopped during post-game cleanup.");
-                            }
-                            else if (!StopStartedProgram(action.ToStop, action.Monitor))
-                            {
-                                logger.Warn($"ShortcutRepository/RunShortcut: One or more started programs could not be stopped during post-game cleanup.");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.Warn(ex, $"ShortcutRepository/RunShortcut: Exception while stopping started programs during post-game cleanup.");
-                        }
-                    }
-                }
-
-                // Refresh the system tray / notification tray area to clean out any applications we stopped
-                WinLibrary.RefreshTrayArea();
-            }
-
-            // Change back to the original profile only if it is different
-            // And if we're temporary
-            if (needToChangeDisplayProfiles && shortcutToUse.DisplayPermanence == ShortcutPermanence.Temporary)
-            {
-                logger.Debug($"ShortcutRepository/RunShortcut: Rolling back display profile to {rollbackProfile.Name}");
-
-                if (!RestoreOriginalDisplayProfile())
-                {
-                    logger.Error($"ShortcutRepository/RunShortcut: Error rolling back display profile to {rollbackProfile.Name}");
-                    return RunShortcutResult.Error;
-                }
-
-                logger.Trace($"ShortcutRepository/RunShortcut: Successfully restored or confirmed the original display profile '{rollbackProfile.Name}'.");
-
-            }
-            else
-            {
-                logger.Debug($"ShortcutRepository/RunShortcut: Shortcut did not require changing Display Profile, so no need to change it back.");
-            }
-
-            // Revert Audio Profile (if applied temporarily)
-            if (needToChangeAudioProfiles&& shortcutToUse.AudioPermanence == ShortcutPermanence.Temporary)
-            {
-                try
-                {
-                    logger.Debug($"ShortcutRepository/RunShortcut: Checking whether the original audio profile needs to be restored.");
-
-                    bool rollbackResult = RestoreOriginalAudioProfile(out List<string> rollbackMissingAudioDeviceNames);
-                    if (rollbackResult)
-                    {
-                        logger.Debug($"ShortcutRepository/RunShortcut: Audio profile reverted successfully.");
-                    }
-                    else
-                    {
-                        string missingDevicesText = (rollbackMissingAudioDeviceNames != null && rollbackMissingAudioDeviceNames.Count > 0)
-                            ? $" Missing audio devices: {string.Join(", ", rollbackMissingAudioDeviceNames)}."
-                            : string.Empty;
-
-                        logger.Warn($"ShortcutRepository/RunShortcut: Could not revert the audio profile back to '{rollbackAudioProfile.Name}' after running '{shortcutToUse.Name}' shortcut. DisplayMagician will continue anyway.{missingDevicesText}");
-                        MessageBox.Show(
-                            $"Could not revert the audio profile back to '{rollbackAudioProfile.Name}' after running '{shortcutToUse.Name}' shortcut. DisplayMagician will continue anyway.{missingDevicesText}",
-                            @"Could not revert the audio profile",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Exclamation);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    logger.Error(ex, $"ShortcutRepository/RunShortcut: Exception reverting audio profile!");
-                }
-            }
-            else
-            {
-                logger.Debug($"ShortcutRepository/RunShortcut: No audio profile rollback needed.");
-            }
-
+            bool restored = FinishShortcut(gameFinished: true);
 
             // And finally run the stop program we have
             if (shortcutToUse.AfterPrograms.Count > 0)
@@ -3152,8 +2720,12 @@ namespace DisplayMagician
                 myMainForm.Dispose();
             }*/
 
-            return RunShortcutResult.Successful;
+            return restored ? RunShortcutResult.Successful : RunShortcutResult.Error;
+        }
 
+        private sealed class ShortcutCleanup(Action cleanup) : IDisposable
+        {
+            public void Dispose() => cleanup();
         }
 
         private static void ShowStatusToast(ToastContentBuilder builder)
@@ -3169,10 +2741,19 @@ namespace DisplayMagician
 
         private static void SetTrayText(MainForm form, string text)
         {
-            if (form.InvokeRequired)
-                form.BeginInvoke((MethodInvoker)delegate { form.UpdateNotifyIconText(text); });
-            else
-                form.UpdateNotifyIconText(text);
+            if (form == null || form.IsDisposed || !form.IsHandleCreated)
+                return;
+            try
+            {
+                if (form.InvokeRequired)
+                    form.BeginInvoke(() => form.UpdateNotifyIconText(text));
+                else
+                    form.UpdateNotifyIconText(text);
+            }
+            catch (InvalidOperationException ex)
+            {
+                logger.Trace(ex, "ShortcutRepository/SetTrayText: The main window was closed.");
+            }
         }
 
         #endregion

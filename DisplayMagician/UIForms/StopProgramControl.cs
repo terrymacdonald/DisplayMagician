@@ -75,6 +75,8 @@ namespace DisplayMagician.UIForms
             txt_stop_program.Text = myStopProgram.Executable;
             chk_disabled.Checked = myStopProgram.Disabled;
             chk_restart_afterwards.Checked = myStopProgram.RestartAfterwards;
+            chk_force_close.Checked = myStopProgram.ForceClose;
+            chk_force_close.Enabled = !myStopProgram.Disabled;
             cbx_restart_priority.SelectedValue = myStopProgram.RestartProcessPriority;
             chk_run_as_admin.Checked = myStopProgram.RunAsAdministrator;
             UpdateRestartDependentControls();
@@ -149,6 +151,7 @@ namespace DisplayMagician.UIForms
             txt_stop_program.Enabled = enabled;
             btn_stop_program.Enabled = enabled;
             chk_restart_afterwards.Enabled = enabled;
+            chk_force_close.Enabled = enabled;
             if (enabled)
             {
                 UpdateRestartDependentControls();
@@ -158,6 +161,11 @@ namespace DisplayMagician.UIForms
                 cbx_restart_priority.Enabled = false;
                 chk_run_as_admin.Enabled = false;
             }
+        }
+
+        private void chk_force_close_CheckedChanged(object sender, EventArgs e)
+        {
+            myStopProgram.ForceClose = chk_force_close.Checked;
         }
 
         private void chk_restart_afterwards_CheckedChanged(object sender, EventArgs e)

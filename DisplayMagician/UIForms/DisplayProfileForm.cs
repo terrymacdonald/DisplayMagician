@@ -113,7 +113,7 @@ namespace DisplayMagician.UIForms
             {
                 while (true)
                 {
-                    ApplyProfileResult result = await Task.Run(() => Program.ApplyProfileTask(_selectedProfile));
+                    ApplyProfileResult result = await Program.ApplyProfileTaskAsync(_selectedProfile);
                     if (result == ApplyProfileResult.Successful)
                     {
                         logger.Trace($"DisplayProfileForm/Apply_Click: The Profile {_selectedProfile.Name} was successfully applied. Waiting 0.5 sec for the display to settle after the change.");
@@ -131,20 +131,20 @@ namespace DisplayMagician.UIForms
                         return;
                     }
 
-                    bool timedOut = ProfileRepository.UserChangingProfiles;
+                    if (result == ApplyProfileResult.Busy)
+                    {
+                        MessageBox.Show(this, "Another display operation is in progress. Wait before starting a new one.",
+                            "Display Change In Progress", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+
                     logger.Error($"DisplayProfileForm/Apply_Click: Error applying the Profile {_selectedProfile.Name}. Unable to change the display layout.");
-                    using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(_selectedProfile.Name, timedOut, 120, DisplayApplyFailureContext.DisplayProfile))
+                    using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(_selectedProfile.Name, false, 120, DisplayApplyFailureContext.DisplayProfile))
                     {
                         if (failureForm.ShowDialog(this) != DialogResult.Retry || failureForm.SelectedAction != DisplayApplyFailureAction.Retry)
                             return;
                     }
 
-                    if (timedOut && !await WaitForTimedOutDisplayProfileOperation())
-                    {
-                        logger.Error($"DisplayProfileForm/Apply_Click: Timed-out display operation for '{_selectedProfile.Name}' is still running, so DisplayMagician cannot retry safely.");
-                        MessageBox.Show(this, "The previous display change is still running, so DisplayMagician cannot safely retry yet. Please wait for it to finish, then try again.", "Display Change Still Running", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        return;
-                    }
                 }
             }
             finally
@@ -153,21 +153,6 @@ namespace DisplayMagician.UIForms
                 if (_selectedProfile != null && _selectedProfile.HasUsableSavedConfiguration(out _) && !ProfileRepository.IsActiveProfile(_selectedProfile))
                     cms_profiles.Items[0].Enabled = true;
             }
-        }
-
-        private async Task<bool> WaitForTimedOutDisplayProfileOperation()
-        {
-            const int timeoutMilliseconds = 300000;
-            const int pollMilliseconds = 250;
-            int elapsedMilliseconds = 0;
-
-            while (ProfileRepository.UserChangingProfiles && elapsedMilliseconds < timeoutMilliseconds)
-            {
-                await Task.Delay(pollMilliseconds);
-                elapsedMilliseconds += pollMilliseconds;
-            }
-
-            return !ProfileRepository.UserChangingProfiles;
         }
 
         /* private void RecenterWindow()
@@ -209,20 +194,14 @@ namespace DisplayMagician.UIForms
 
             // remove the profile from the imagelistview
             int currentIlvIndex = ilv_saved_profiles.SelectedItems[0].Index;
-            ilv_saved_profiles.Items.RemoveAt(currentIlvIndex);
-
-            // Remove the hotkey if it is enabled for this profile
-            /*if (_selectedProfile.Hotkey != Keys.None)
+            if (!ProfileRepository.RemoveProfile(_selectedProfile))
             {
-                // Remove the Hotkey if it needs to be removed
-                HotkeyManager.Current.Remove(_selectedProfile.UUID);
-            }*/
-
-            // Remove the hotkey if there is one
-            Program.AppDirectInputManager.RemoveHotkeysByUUID(_selectedProfile.UUID);
-
-            // Remove the Profile
-            ProfileRepository.RemoveProfile(_selectedProfile);
+                MessageBox.Show(this, "The display profile could not be deleted because the profile file could not be saved.",
+                    "Display Profile Delete Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            ilv_saved_profiles.Items.RemoveAt(currentIlvIndex);
+            Program.AppDirectInputManager?.RemoveHotkeysByUUID(_selectedProfile.UUID);
 
             _selectedProfile = null;
 
@@ -685,7 +664,11 @@ namespace DisplayMagician.UIForms
                 _selectedProfile.Name = txt_profile_save_name.Text;
 
                 // Add the current profile to the list of profiles so it gets saved
-                ProfileRepository.AddProfile(_selectedProfile);
+                if (!ProfileRepository.AddProfile(_selectedProfile))
+                {
+                    ShowProfileSaveFailed();
+                    return;
+                }
 
                 // Also update the imagelistview so that we can see the new profile we just saved
 
@@ -711,7 +694,11 @@ namespace DisplayMagician.UIForms
                 string oldProfileName = _selectedProfile.Name;
 
                 // Lets rename the selectedProfile to the new name
-                ProfileRepository.RenameProfile(_selectedProfile, txt_profile_save_name.Text);
+                if (!ProfileRepository.RenameProfile(_selectedProfile, txt_profile_save_name.Text))
+                {
+                    ShowProfileSaveFailed();
+                    return;
+                }
 
                 // Lets rename the entry in the imagelistview to the new name
                 foreach (ImageListViewItem myItem in ilv_saved_profiles.Items)
@@ -726,7 +713,9 @@ namespace DisplayMagician.UIForms
                 lbl_profile_shown.Text = txt_profile_save_name.Text;
 
                 // And we also need to go through the any Shortcuts that use the profile and rename them too!
-                ShortcutRepository.RenameShortcutProfile(_selectedProfile);
+                if (!ShortcutRepository.RenameShortcutProfile(_selectedProfile))
+                    MessageBox.Show(this, "The profile was renamed, but the related shortcut names could not be saved.",
+                        "Game Shortcut Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
 
             }
@@ -957,7 +946,9 @@ namespace DisplayMagician.UIForms
 
         private void btn_profile_settings_Click(object sender, EventArgs e)
         {
-            ProfileSettingsForm profileSettingsForm = new ProfileSettingsForm();
+            ProfileItem original = new ProfileItem();
+            _selectedProfile.CopyTo(original);
+            using ProfileSettingsForm profileSettingsForm = new ProfileSettingsForm();
             profileSettingsForm.Profile = _selectedProfile;
             profileSettingsForm.ShowDialog(this);
             // Refresh the DisplayView so it reflects the updated wallpaper mode immediately
@@ -966,9 +957,19 @@ namespace DisplayMagician.UIForms
             // otherwise we'll save it only when the user wants to save this profile.
             if (_saveOrRenameMode == "rename" && profileSettingsForm.ProfileSettingChanged)
             {
-                //_selectedProfile = profileSettingsForm.Profile;
-                ProfileRepository.SaveProfiles();
+                if (!ProfileRepository.SaveProfiles())
+                {
+                    original.CopyTo(_selectedProfile);
+                    dv_profile.Profile = _selectedProfile;
+                    ShowProfileSaveFailed();
+                }
             }
+        }
+
+        private void ShowProfileSaveFailed()
+        {
+            MessageBox.Show(this, "The display profile could not be saved. Check that the profile file is available and try again.",
+                "Display Profile Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
         private void btn_help_Click(object sender, EventArgs e)
@@ -1051,10 +1052,14 @@ namespace DisplayMagician.UIForms
                     // This also means we are going to have to get the latest current Profile and then overwrtite this data
 
                     // Replace the profile data with the current active profile data
-                    ProfileRepository.CopyCurrentLayoutToProfile(_selectedProfile);
-
-                    // Save the Profiles JSON as it's different now
-                    ProfileRepository.SaveProfiles();
+                    ProfileItem original = new ProfileItem();
+                    _selectedProfile.CopyTo(original);
+                    if (!ProfileRepository.CopyCurrentLayoutToProfile(_selectedProfile) || !ProfileRepository.SaveProfiles())
+                    {
+                        original.CopyTo(_selectedProfile);
+                        ShowProfileSaveFailed();
+                        return;
+                    }
 
                     ProfileRepository.RefreshDisplayDetectionState();
 

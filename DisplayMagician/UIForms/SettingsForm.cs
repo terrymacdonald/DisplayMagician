@@ -430,8 +430,12 @@ namespace DisplayMagician.UIForms
                 logger.Info($"SettingsForm/SettingsForm_FormClosing: Successfully saved NotifyIconDoubleClickAction as {Program.AppProgramSettings.NotifyIconDoubleClickAction}");
             }
 
-            // Save ProgramSettings
-            Program.AppProgramSettings.SaveSettings();
+            if (!Program.AppProgramSettings.SaveSettings())
+            {
+                MessageBox.Show(this, "Your settings could not be saved. Check that the settings file is available and try again.",
+                    "Settings Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                e.Cancel = true;
+            }
         }
 
         private void btn_back_Click(object sender, EventArgs e)

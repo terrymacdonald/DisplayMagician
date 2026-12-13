@@ -428,38 +428,18 @@ namespace DisplayMagicianConsole
                 Console.WriteLine($"Program/ApplyProfileTask: ERROR - Failed to get control of the ApplyProfileTask, so unable to continue. Returning an Error.");
                 return ApplyProfileResult.Error;
             }
-            ApplyProfileResult result = ApplyProfileResult.Error;
-            if (Program.AppCancellationTokenSource != null)
-            {
-                Program.AppCancellationTokenSource.Dispose();
-            }
-            Program.AppCancellationTokenSource = new CancellationTokenSource();
+            ApplyProfileResult result;
             try
             {
-                Task<ApplyProfileResult> taskToRun = Task.Run(() => ProfileRepository.ApplyProfile(profile));
-                bool completed = taskToRun.Wait(TimeSpan.FromSeconds(120));
-                if (completed)
-                    result = taskToRun.Result;
-                else
-                    Console.WriteLine($"Program/ApplyProfileTask: ERROR - Profile apply task timed out after 120 seconds.");
-            }
-            catch (OperationCanceledException)
-            {
-                Console.WriteLine($"Program/ApplyProfileTask: User cancelled applying the profile {profile.Name}");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Program/ApplyProfileTask: ERROR - Exception while trying to apply Profile {profile.Name}: - {ex.Message}: {ex.StackTrace} - {ex.InnerException}");
+                result = ProfileRepository.ApplyProfile(profile);
             }
             finally
             {
-                //When the task is ready, release the semaphore. It is vital to ALWAYS release the semaphore when we are ready, or else we will end up with a Semaphore that is forever locked.
-                //This is why it is important to do the Release within a try...finally clause; program execution may crash or take a different path, this way you are guaranteed execution
-                if (gotGreenLightToProceed)
-                {
-                    Program.AppBackgroundTaskSemaphoreSlim.Release();
-                }
+                Program.AppBackgroundTaskSemaphoreSlim.Release();
             }
+
+            if (result == ApplyProfileResult.Busy)
+                Console.WriteLine("A display operation is already in progress in this Windows session. Try again when it finishes.");
 
             //taskToRun.RunSynchronously();
             //result = taskToRun.GetAwaiter().GetResult();                

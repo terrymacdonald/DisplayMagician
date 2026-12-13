@@ -583,13 +583,13 @@ namespace DisplayMagician
                         else if (hotkey.Task == HotkeyTask.RunGameShortcut)
                         {
                             logger.Trace($"DirectInputManager/RegisterStoredHotkeys: Registering key combination '{hotkey.KeyCodes}' to open the main window.");
-                            Action runGameShortcut = delegate { Program.RunShortcut(hotkey.UUID.ToString()); ; };
+                            Action runGameShortcut = async () => await Program.RunHotkeyCommandAsync(() => Program.RunShortcutAsync(hotkey.UUID.ToString()));
                             RegisterKeyCombination(hotkey.KeyCodes, runGameShortcut);
                         }
                         else if (hotkey.Task == HotkeyTask.ChangeDisplayProfile)
                         {
                             logger.Trace($"DirectInputManager/RegisterStoredHotkeys: Registering key combination '{hotkey.KeyCodes}' to run the game shortcut {hotkey.UUID.ToString()}.");
-                            Action changeDisplayProfile = delegate { Program.RunProfile(hotkey.UUID.ToString()); };
+                            Action changeDisplayProfile = async () => await Program.RunHotkeyCommandAsync(() => Program.RunProfileAsync(hotkey.UUID.ToString()));
                             RegisterKeyCombination(hotkey.KeyCodes, changeDisplayProfile);
                         }
                         else if (hotkey.Task == HotkeyTask.ExitApplication)
@@ -656,13 +656,13 @@ namespace DisplayMagician
                         else if (hotkey.Task == HotkeyTask.RunGameShortcut)
                         {
                             logger.Trace($"DirectInputManager/RegisterStoredHotkeys: Registering buttons ' {string.Join(", ", hotkey.Buttons)} ' to run the game shortcut ");
-                            Action runGameShortcut = delegate { Program.RunShortcut(hotkey.UUID.ToString()); ; };
+                            Action runGameShortcut = async () => await Program.RunHotkeyCommandAsync(() => Program.RunShortcutAsync(hotkey.UUID.ToString()));
                             RegisterJoystickButtons(hotkey.Buttons, runGameShortcut);
                         }
                         else if (hotkey.Task == HotkeyTask.ChangeDisplayProfile)
                         {
                             logger.Trace($"DirectInputManager/RegisterStoredHotkeys: Registering buttons ' {string.Join(", ", hotkey.Buttons)} ' to change to display profile ");
-                            Action changeDisplayProfile = delegate { Program.RunProfile(hotkey.UUID.ToString()); };
+                            Action changeDisplayProfile = async () => await Program.RunHotkeyCommandAsync(() => Program.RunProfileAsync(hotkey.UUID.ToString()));
                             RegisterJoystickButtons(hotkey.Buttons, changeDisplayProfile);
                         }
                         else if (hotkey.Task == HotkeyTask.ExitApplication)
@@ -731,12 +731,12 @@ namespace DisplayMagician
                         }
                         else if (updatedHotkey.Task == HotkeyTask.RunGameShortcut)
                         {
-                            Action runGameShortcut = delegate { Program.RunShortcut(updatedHotkey.UUID.ToString()); ; };
+                            Action runGameShortcut = async () => await Program.RunHotkeyCommandAsync(() => Program.RunShortcutAsync(updatedHotkey.UUID.ToString()));
                             RegisterKeyCombination(updatedHotkey.KeyCodes, runGameShortcut);
                         }
                         else if (updatedHotkey.Task == HotkeyTask.ChangeDisplayProfile)
                         {
-                            Action changeDisplayProfile = delegate { Program.RunProfile(updatedHotkey.UUID.ToString()); };
+                            Action changeDisplayProfile = async () => await Program.RunHotkeyCommandAsync(() => Program.RunProfileAsync(updatedHotkey.UUID.ToString()));
                             RegisterKeyCombination(updatedHotkey.KeyCodes, changeDisplayProfile);
                         }
                         else if (updatedHotkey.Task == HotkeyTask.ExitApplication)
@@ -779,12 +779,12 @@ namespace DisplayMagician
                         }
                         else if (updatedHotkey.Task == HotkeyTask.RunGameShortcut)
                         {
-                            Action runGameShortcut = delegate { Program.RunShortcut(updatedHotkey.UUID.ToString()); ; };
+                            Action runGameShortcut = async () => await Program.RunHotkeyCommandAsync(() => Program.RunShortcutAsync(updatedHotkey.UUID.ToString()));
                             RegisterJoystickButtons(updatedHotkey.Buttons, runGameShortcut);
                         }
                         else if (updatedHotkey.Task == HotkeyTask.ChangeDisplayProfile)
                         {
-                            Action changeDisplayProfile = delegate { Program.RunProfile(updatedHotkey.UUID.ToString()); };
+                            Action changeDisplayProfile = async () => await Program.RunHotkeyCommandAsync(() => Program.RunProfileAsync(updatedHotkey.UUID.ToString()));
                             RegisterJoystickButtons(updatedHotkey.Buttons, changeDisplayProfile);
                         }
                         else if (updatedHotkey.Task == HotkeyTask.ExitApplication)

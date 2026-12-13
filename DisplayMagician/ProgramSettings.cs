@@ -1,5 +1,6 @@
 using DisplayMagicianShared;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -581,196 +582,74 @@ namespace DisplayMagician
 
         public static ProgramSettings LoadSettings()
         {
-            // NOTE: This function gets called before NLog has setup the logger, meaning
-            // that we can't log to the log file yet. This is because we need to load the
-            // loglevel settings so we know what level to configure the logger to write!
-            // This means we have to only use console.write in this function....
-            ProgramSettings programSettings = null;
-
-            if (File.Exists(_programSettingsStorageJsonFullFileName))
+            try
             {
-                string json = "";
-                List<string> jsonErrors = new List<string>();
-                try {
-                    json = File.ReadAllText(_programSettingsStorageJsonFullFileName, Encoding.Unicode);
-                }                
-                catch (Exception ex)
+                if (!File.Exists(_programSettingsStorageJsonFullFileName))
                 {
-                    Console.WriteLine($"ProgramSettings/LoadSettings: Tried to read the JSON file {_programSettingsStorageJsonFullFileName} to memory from disk but File.ReadAllText threw an exception. {ex}");
+                    ProgramSettings defaults = new ProgramSettings();
+                    return defaults.SaveSettings() ? defaults : null;
                 }
 
-                if (!string.IsNullOrWhiteSpace(json))
-                {
-                    try
-                    {
-                        JsonSerializerSettings mySerializerSettings = new JsonSerializerSettings
-                        {
-                            MissingMemberHandling = MissingMemberHandling.Ignore,
-                            NullValueHandling = NullValueHandling.Ignore,
-                            DefaultValueHandling = DefaultValueHandling.Populate,
-                            TypeNameHandling = TypeNameHandling.Auto,
-                            SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                            ObjectCreationHandling = ObjectCreationHandling.Replace,
-                            Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-{
-                                jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                                args.ErrorContext.Handled = true;
-                            },
-                        };
-
-                        SettingsFile settingsFile = JsonConvert.DeserializeObject<SettingsFile>(json, mySerializerSettings);
-                        programSettings = settingsFile.Settings;
-
-                        if (settingsFile.Settings == null)
-                        {
-                            throw new Exception("ProgramSettings/LoadSettings: The Program Settings file was an older file format, so we need to upgrade it.");
-                        }
-                    }
-                    catch (JsonReaderException ex)
-                    {
-                        // If there is a error in the JSON format
-                        if (ex.HResult == -2146233088)
-                        {
-                            SharedLogger.logger.Error(ex, $"ProgramSettings/LoadSettings: JSONReaderException - The Program Settings file {_programSettingsStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.");
-                        }
-                        else
-                        {
-                            SharedLogger.logger.Error(ex, $"ProgramSettings/LoadSettings: JSONReaderException while trying to process the Program Settings file {_programSettingsStorageJsonFullFileName} but JsonConvert threw an exception.");
-                        }
-                        MessageBox.Show($"The Program Settings file {_programSettingsStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.", "Error loading the Program Settings", MessageBoxButtons.OK, MessageBoxIcon.Error);
-
-                    }
-                    catch (Exception)
-                    {
-                        try
-                        {
-                            JsonSerializerSettings mySerializerSettings = new JsonSerializerSettings
-                            {
-                                MissingMemberHandling = MissingMemberHandling.Ignore,
-                                NullValueHandling = NullValueHandling.Ignore,
-                                DefaultValueHandling = DefaultValueHandling.Populate,
-                                TypeNameHandling = TypeNameHandling.Auto,
-                                SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                                ObjectCreationHandling = ObjectCreationHandling.Replace,
-                                Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                                {
-                                    jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                                    args.ErrorContext.Handled = true;
-                                },
-                            };
-
-                            programSettings = JsonConvert.DeserializeObject<ProgramSettings>(json, mySerializerSettings);
-
-                            // If we get here and the program settings are still null, then the settings file
-                            // is not usable and startup recovery needs to ask the user what to do.
-                            if (programSettings == null)
-                            {
-                                throw new Exception("ProgramSettings/LoadSettings: The Program Settings file did not contain usable settings.");
-                            }
-
-                            programSettings.SaveSettings();
-                        }
-                        catch (JsonReaderException nex)
-                        {
-                            // If there is a error in the JSON format
-                            if (nex.HResult == -2146233088)
-                            {
-                                SharedLogger.logger.Error(nex, $"ProgramSettings/LoadSettings: JSONReaderException - The Program Settings file {_programSettingsStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.");
-                            }
-                            else
-                            {
-                                SharedLogger.logger.Error(nex, $"ProgramSettings/LoadSettings: JSONReaderException while trying to process the Program Settings file {_programSettingsStorageJsonFullFileName} but JsonConvert threw an exception.");
-                            }
-                            MessageBox.Show($"The Program Settings file {_programSettingsStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.", "Error loading the Program Settings", MessageBoxButtons.OK, MessageBoxIcon.Error);
-
-                        }
-                        catch (Exception nex)
-                        {
-                            SharedLogger.logger.Error(nex, $"ProgramSettings/LoadSettings: Tried to parse the JSON in the Program Settings file {_programSettingsStorageJsonFullFileName} but the JsonConvert threw an exception.");
-                            MessageBox.Show($"The Program Settings file {_programSettingsStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.", "Error loading the Program Settings", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        }
-                    }
-
-                    // If we have any JSON.net errors, then we need to records them in the logs
-                    if (jsonErrors.Count > 0)
-                    {
-                        foreach (string jsonError in jsonErrors)
-                        {
-                            SharedLogger.logger.Error($"ProgramSettings/LoadSettings: {jsonError}");
-                        }
-                    }
-                }
-
-                // Set the new program settings to the default values if they are null (as they didn't exist in the past)
+                return ReadSettings(File.ReadAllText(_programSettingsStorageJsonFullFileName, Encoding.Unicode));
             }
-            else
+            catch (Exception ex)
             {
-                Console.WriteLine($"ProgramSettings/LoadSettings: No ProgramSettings file found. Creating new one at {_programSettingsStorageJsonFullFileName}");
-                programSettings = new ProgramSettings();
-                programSettings.SaveSettings();
+                logger.Error(ex, $"ProgramSettings/LoadSettings: Could not read {_programSettingsStorageJsonFullFileName}.");
+                return null;
             }
+        }
 
-            return programSettings ;
+        internal static ProgramSettings ReadSettings(string json)
+        {
+            JObject root = JObject.Parse(json);
+            string version = root["SettingsFileVersion"]?.ToString();
+            if (!string.IsNullOrEmpty(version) && (!int.TryParse(version, out int number) || number < 1 || number > int.Parse(CurrentProgramSettingsFileVersion)))
+                throw new InvalidDataException($"Unsupported settings file version {version}.");
+            JToken settings = root["Settings"];
+            if (settings == null && root.Property("SettingsFileVersion") == null)
+                settings = root;
+            if (settings is not JObject)
+                throw new InvalidDataException("The file did not contain a settings object.");
+
+            JsonSerializer serializer = JsonSerializer.Create(new JsonSerializerSettings
+            {
+                NullValueHandling = NullValueHandling.Ignore,
+                DefaultValueHandling = DefaultValueHandling.Populate,
+                TypeNameHandling = TypeNameHandling.Auto,
+                SerializationBinder = DisplayMagicianSerializationBinder.Instance,
+                ObjectCreationHandling = ObjectCreationHandling.Replace,
+            });
+            return settings.ToObject<ProgramSettings>(serializer);
         }
 
         public bool SaveSettings()
         {
-
-            logger.Debug($"ProgramSettings/SaveSettings: Attempting to save the program settings to the {_programSettingsStorageJsonFullFileName}.");
-
-            // Store the running DisplayMagician file version just before saving settings.
-            DisplayMagicianVersion = Program.AppVersion;
-
-            List<string> jsonErrors = new List<string>();
             try
             {
-
-                JsonSerializerSettings mySerializerSettings = new JsonSerializerSettings
+                DisplayMagicianVersion = Program.AppVersion;
+                SettingsFile file = new SettingsFile
+                {
+                    SettingsFileVersion = CurrentProgramSettingsFileVersion,
+                    LastUpdated = DateTime.UtcNow,
+                    Settings = this,
+                };
+                JsonSerializerSettings settings = new JsonSerializerSettings
                 {
                     NullValueHandling = NullValueHandling.Include,
                     DefaultValueHandling = DefaultValueHandling.Include,
                     TypeNameHandling = TypeNameHandling.Auto,
                     SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                    MissingMemberHandling = MissingMemberHandling.Error,
                     ObjectCreationHandling = ObjectCreationHandling.Replace,
-                    Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                    {
-                        jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                        args.ErrorContext.Handled = true;
-                    },
                 };
-
-                SettingsFile settingsFile = new SettingsFile
-                {
-                    SettingsFileVersion = CurrentProgramSettingsFileVersion,
-                    LastUpdated = DateTime.UtcNow,
-                    Settings = this
-                };
-
-                var json = JsonConvert.SerializeObject(settingsFile, Formatting.Indented, mySerializerSettings);
-
-
-                if (!string.IsNullOrWhiteSpace(json))
-                {
-                    AtomicFile.WriteAllText(_programSettingsStorageJsonFullFileName, json, Encoding.Unicode);
-                    return true;
-                }
+                string json = JsonConvert.SerializeObject(file, Formatting.Indented, settings);
+                AtomicFile.WriteAllText(_programSettingsStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadSettings(candidate));
+                return true;
             }
             catch (Exception ex)
             {
-                logger.Error(ex, $"ProgramSettings/SaveSettings: Exception attempting to save the program settings to {_programSettingsStorageJsonFullFileName}.");
+                logger.Error(ex, $"ProgramSettings/SaveSettings: Could not save {_programSettingsStorageJsonFullFileName}.");
+                return false;
             }
-
-            // If we have any JSON.net errors, then we need to records them in the logs
-            if (jsonErrors.Count > 0)
-            {
-                foreach (string jsonError in jsonErrors)
-                {
-                    logger.Error($"ProgramSettings/SaveSettings: {jsonError}");
-                }
-            }
-
-            return false;
         }
 
         #endregion
