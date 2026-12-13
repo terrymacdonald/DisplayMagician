@@ -226,6 +226,8 @@ You should have received a copy of the GNU General Public License along
 with this program; if not, write to the Free Software Foundation, Inc.,
 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
+## How to release a new version
+If you're interssted in how we release a new version of DisplayMagician, then [have a read of this](Docs/RELEASE_PROCESS.md).
 
 ## Extra Credit
 I’m so very thankful for the help of the following people, who make DisplayMagician possible with their extra help:
