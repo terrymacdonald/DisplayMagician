@@ -79,6 +79,7 @@ namespace DisplayMagician.Messaging
     public sealed class MessageSyncResult
     {
         public bool Success { get; set; }
+        public bool HasDeferredMessages { get; set; }
         public int NewMessagesCount { get; set; }
         public int UnreadCount { get; set; }
     }

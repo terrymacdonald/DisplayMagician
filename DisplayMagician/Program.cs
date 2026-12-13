@@ -1763,18 +1763,22 @@ namespace DisplayMagician {
         public static async Task CheckForNewMessagesAsync(Form owner)
         {
             ClientSyncResult result = await EnsureClientSyncService().RunAsync(true, AppVersion, CancellationToken.None);
-            if (!result.Success)
+            ScheduleClientSyncTimer();
+            if (!result.Success || result.MessageResult?.Success != true)
             {
                 MessageBox.Show(owner, "DisplayMagician could not check for new messages. Please try again later.", "Check for new messages", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             RefreshMessageIndicators();
-            ScheduleClientSyncTimer();
-            int newMessagesCount = result.MessageResult?.NewMessagesCount ?? 0;
+            int newMessagesCount = result.MessageResult.NewMessagesCount;
             string completionMessage = newMessagesCount == 1
                 ? "DisplayMagician found 1 new message."
                 : $"DisplayMagician found {newMessagesCount} new messages.";
-            MessageBox.Show(owner, completionMessage, "Check for new messages", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            bool hasDeferredMessages = result.MessageResult.HasDeferredMessages;
+            if (hasDeferredMessages)
+                completionMessage += $"{Environment.NewLine}Some messages could not be downloaded. DisplayMagician will retry them at the next scheduled check.";
+            MessageBox.Show(owner, completionMessage, "Check for new messages", MessageBoxButtons.OK,
+                hasDeferredMessages ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
         }
 
         private static async Task TrySendAnonymousMetricsAsync()

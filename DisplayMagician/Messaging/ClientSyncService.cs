@@ -84,19 +84,26 @@ namespace DisplayMagician.Messaging
                     GeneratedUtc = document.PublishedUtc,
                     Messages = document.Messages
                 };
-                MessageSyncResult messageResult = await _messageSyncService.SyncMessagesAsync(appVersion, cancellationToken, messageDocument, new Uri("https://sync.displaymagician.com/"), authoritativeSnapshot: true).ConfigureAwait(false);
-                if (!messageResult.Success)
+                MessageSyncResult messageResult = null;
+                try
                 {
-                    return HandleFailure("Message content could not be processed.");
+                    messageResult = await _messageSyncService.SyncMessagesAsync(appVersion, cancellationToken, messageDocument,
+                        new Uri("https://sync.displaymagician.com/"), authoritativeSnapshot: true).ConfigureAwait(false);
                 }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    _logger.Warn(ex, "ClientSyncService/RunCoreAsync: Could not process the message snapshot.");
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                if (messageResult?.Success != true || messageResult.HasDeferredMessages)
+                    _logger.Warn("ClientSyncService/RunCoreAsync: Message processing was incomplete. The next check will use the regular sync schedule.");
 
                 bool prerelease = _settings.UpgradeToPreReleases;
                 ClientSyncUpdate selectedUpdate = prerelease ? document.Updates.Prerelease : document.Updates.Stable;
                 ScheduleSuccess(DateTime.UtcNow);
                 if (!_settings.SaveSettings())
-                {
-                    return HandleFailure("Client sync state could not be persisted.");
-                }
+                    _logger.Warn("ClientSyncService/RunCoreAsync: Could not persist the next scheduled sync. The current session will use the in-memory schedule.");
 
                 return new ClientSyncResult
                 {
@@ -104,6 +111,10 @@ namespace DisplayMagician.Messaging
                     SelectedUpdate = selectedUpdate, SelectedUpdateChannel = prerelease ? "prerelease" : "stable",
                     AvailableUpdates = document.Updates, UsesTestFeed = _testMode
                 };
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {

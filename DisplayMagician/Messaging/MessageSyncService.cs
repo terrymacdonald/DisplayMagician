@@ -111,35 +111,32 @@ namespace DisplayMagician.Messaging
                 return false;
             }
 
-            MessageStoreDocument store = LoadStore();
-            bool changed = false;
-            foreach (LocalMessage message in store.Messages)
+            lock (_storeLock)
             {
-                if (!idSet.Contains(message.Id))
+                MessageStoreDocument store = LoadStore();
+                bool changed = false;
+                foreach (LocalMessage message in store.Messages)
                 {
-                    continue;
+                    if (idSet.Contains(message.Id) && message.IsRead != isRead)
+                    {
+                        message.IsRead = isRead;
+                        changed = true;
+                    }
                 }
 
-                if (message.IsRead != isRead)
-                {
-                    message.IsRead = isRead;
-                    changed = true;
-                }
+                return changed && SaveStore(store);
             }
-
-            if (changed)
-            {
-                SaveStore(store);
-            }
-
-            return changed;
         }
 
         public async Task<MessageSyncResult> SyncMessagesAsync(string appVersion, CancellationToken cancellationToken, MessageManifestDocument suppliedManifest = null, Uri suppliedManifestUri = null, bool authoritativeSnapshot = false)
         {
-            MessageStoreDocument store = LoadStore();
-            store.LastAttemptCheckUtc = DateTime.UtcNow;
-            SaveStore(store);
+            MessageStoreDocument store;
+            lock (_storeLock)
+            {
+                store = LoadStore();
+                store.LastAttemptCheckUtc = DateTime.UtcNow;
+                SaveStore(store);
+            }
 
             _logger.Trace($"MessageSyncService/SyncMessagesAsync: Starting sync (manifestUrl={_manifestUrl}, appVersion={appVersion}, existingMessages={store.Messages.Count}).");
 
@@ -156,12 +153,11 @@ namespace DisplayMagician.Messaging
                 return new MessageSyncResult { Success = false, UnreadCount = store.Messages.Count(m => !m.IsRead) };
             }
 
-            store = CloneStore(store);
             HashSet<string> seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             HashSet<string> currentVendorIds = GetCurrentVendorIds();
             Uri manifestUri = suppliedManifestUri ?? new Uri(_manifestUrl, UriKind.Absolute);
             int newMessages = 0;
-            bool allArtifactsProcessed = true;
+            bool hasDeferredMessages = false;
             List<string> pendingBodyDeletes = new List<string>();
 
             if (authoritativeSnapshot)
@@ -249,7 +245,7 @@ namespace DisplayMagician.Messaging
                         {
                             if (!await SyncDeclaredMessageMediaAsync(manifestUri, entry.Media, cancellationToken).ConfigureAwait(false))
                             {
-                                allArtifactsProcessed = false;
+                                hasDeferredMessages = true;
                                 continue;
                             }
 
@@ -258,7 +254,7 @@ namespace DisplayMagician.Messaging
                         catch (Exception ex)
                         {
                             _logger.Warn(ex, $"MessageSyncService/SyncMessagesAsync: Failed to backfill media for existing message id={entry.Id}.");
-                            allArtifactsProcessed = false;
+                            hasDeferredMessages = true;
                         }
 
                         _logger.Trace($"MessageSyncService/SyncMessagesAsync: Skipping existing valid message id={entry.Id}.");
@@ -303,7 +299,7 @@ namespace DisplayMagician.Messaging
 
                 if (content == null || !isHashValid)
                 {
-                    allArtifactsProcessed = false;
+                    hasDeferredMessages = true;
                     continue;
                 }
 
@@ -316,7 +312,7 @@ namespace DisplayMagician.Messaging
                     if (!await SyncDeclaredMessageMediaAsync(manifestUri, entry.Media, cancellationToken).ConfigureAwait(false))
                     {
                         File.Delete(temporaryPath);
-                        allArtifactsProcessed = false;
+                        hasDeferredMessages = true;
                         continue;
                     }
 
@@ -337,7 +333,7 @@ namespace DisplayMagician.Messaging
                     {
                         _logger.Warn(cleanupException, $"MessageSyncService/SyncMessagesAsync: Failed to remove temporary message file (messageId={entry.Id}, temporaryPath={temporaryPath}).");
                     }
-                    allArtifactsProcessed = false;
+                    hasDeferredMessages = true;
                     continue;
                 }
 
@@ -379,27 +375,33 @@ namespace DisplayMagician.Messaging
                 }
             }
 
-            if (!allArtifactsProcessed)
+            cancellationToken.ThrowIfCancellationRequested();
+            PruneToMaxMessages(store, pendingBodyDeletes);
+            if (!hasDeferredMessages)
+                store.LastSuccessfulCheckUtc = DateTime.UtcNow;
+
+            lock (_storeLock)
             {
-                return new MessageSyncResult
+                // Preserve read status changes made while the network requests were in progress.
+                MessageStoreDocument currentStore = LoadStore();
+                var currentMessages = currentStore.Messages.ToLookup(message => message.Id, StringComparer.OrdinalIgnoreCase);
+                foreach (LocalMessage message in store.Messages)
                 {
-                    Success = false,
-                    NewMessagesCount = newMessages,
-                    UnreadCount = store.Messages.Count(m => !m.IsRead)
-                };
+                    LocalMessage current = currentMessages[message.Id].FirstOrDefault();
+                    if (current != null)
+                        message.IsRead = current.IsRead;
+                }
+
+                if (!SaveStore(store))
+                {
+                    return new MessageSyncResult
+                    {
+                        Success = false,
+                        UnreadCount = currentStore.Messages.Count(m => !m.IsRead)
+                    };
+                }
             }
 
-            PruneToMaxMessages(store, pendingBodyDeletes);
-            store.LastSuccessfulCheckUtc = DateTime.UtcNow;
-            if (!SaveStore(store))
-            {
-                return new MessageSyncResult
-                {
-                    Success = false,
-                    NewMessagesCount = newMessages,
-                    UnreadCount = store.Messages.Count(m => !m.IsRead)
-                };
-            }
             foreach (string markdownFileName in pendingBodyDeletes.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 TryDeleteMarkdownFile(markdownFileName);
@@ -410,6 +412,7 @@ namespace DisplayMagician.Messaging
             return new MessageSyncResult
             {
                 Success = true,
+                HasDeferredMessages = hasDeferredMessages,
                 NewMessagesCount = newMessages,
                 UnreadCount = store.Messages.Count(m => !m.IsRead)
             };
@@ -905,12 +908,6 @@ namespace DisplayMagician.Messaging
                     return new MessageStoreDocument();
                 }
             }
-        }
-
-        private static MessageStoreDocument CloneStore(MessageStoreDocument store)
-        {
-            string json = JsonConvert.SerializeObject(store);
-            return JsonConvert.DeserializeObject<MessageStoreDocument>(json) ?? new MessageStoreDocument();
         }
 
         private bool SaveStore(MessageStoreDocument store)
