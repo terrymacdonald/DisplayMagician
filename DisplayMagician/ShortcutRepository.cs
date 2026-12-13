@@ -871,22 +871,13 @@ namespace DisplayMagician
                 logger.Debug($"ShortcutRepository/RunShortcut: Restoring the display profile that was active before '{shortcutToUse.Name}' was run.");
 
                 ProfileItem currentDisplayProfile = new ProfileItem();
-                if (currentDisplayProfile.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false))
-                {
-                    if (rollbackProfile.Equals(currentDisplayProfile) && shortcutToUse.ProfileToUse.WallpaperConfiguration?.WallpaperMode != Wallpaper.Mode.Apply)
-                    {
-                        logger.Debug($"ShortcutRepository/RestoreOriginalDisplayProfile: The original '{rollbackProfile.Name}' display profile is already active. Skipping restore.");
-                        return true;
-                    }
+                bool captureWallpaper = rollbackProfile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
+                bool captured = currentDisplayProfile.CreateProfileFromCurrentDisplaySettings(captureWallpaper);
+                bool restoreLayout = !captured || !rollbackProfile.Equals(currentDisplayProfile);
+                if (!restoreLayout && Wallpaper.Matches(rollbackProfile.WallpaperConfiguration, currentDisplayProfile.WallpaperConfiguration))
+                    return true;
 
-                    logger.Debug($"ShortcutRepository/RestoreOriginalDisplayProfile: The current display layout differs from the original '{rollbackProfile.Name}' display profile. Restoring it now.");
-                }
-                else
-                {
-                    logger.Warn($"ShortcutRepository/RestoreOriginalDisplayProfile: Could not determine the current display layout. Attempting to restore the original '{rollbackProfile.Name}' display profile anyway.");
-                }
-
-                ApplyProfileResult rollbackResult = displayOperation.Apply(rollbackProfile);
+                ApplyProfileResult rollbackResult = displayOperation.Apply(rollbackProfile, CancellationToken.None, restoreLayout);
                 if (rollbackResult == ApplyProfileResult.Successful)
                     return true;
 
@@ -1081,7 +1072,8 @@ namespace DisplayMagician
             {
                 rollbackProfile = new ProfileItem();
                 bool captureWallpaper = shortcutToUse.ProfileToUse.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
-                if (!rollbackProfile.CreateProfileFromCurrentDisplaySettings(captureWallpaper) || !rollbackProfile.HasUsableSavedConfiguration(out _))
+                if (!rollbackProfile.CreateProfileFromCurrentDisplaySettings(captureWallpaper) || !rollbackProfile.HasUsableSavedConfiguration(out _)
+                    || (captureWallpaper && rollbackProfile.WallpaperConfiguration?.WallpaperSettings == null))
                 {
                     if (!AskToContinue("The current display layout could not be saved for restoration. Run the shortcut without changing displays?", "Display Snapshot Failed"))
                         return RunShortcutResult.Cancelled;
@@ -1102,14 +1094,15 @@ namespace DisplayMagician
                 }
             }
 
-            if (changeDisplay && !rollbackProfile.Equals(shortcutToUse.ProfileToUse))
+            bool changeLayout = changeDisplay && !rollbackProfile.Equals(shortcutToUse.ProfileToUse);
+            if (changeDisplay && (changeLayout || !Wallpaper.Matches(shortcutToUse.ProfileToUse.WallpaperConfiguration, rollbackProfile.WallpaperConfiguration)))
             {
                 int timeout = Math.Clamp(Program.AppProgramSettings.DisplayProfileWaitSecs, 5, 120);
                 while (!cancelToken.IsCancellationRequested)
                 {
                     restoreDisplay = true;
                     SetTrayText(myMainForm, "DisplayMagician (Changing displays)");
-                    Task<ApplyProfileResult> apply = Task.Run(() => displayOperation.Apply(shortcutToUse.ProfileToUse, cancelToken));
+                    Task<ApplyProfileResult> apply = Task.Run(() => displayOperation.Apply(shortcutToUse.ProfileToUse, cancelToken, changeLayout));
                     bool timedOut = !apply.Wait(TimeSpan.FromSeconds(timeout));
                     DisplayApplyFailureAction action = DisplayApplyFailureAction.Retry;
                     if (timedOut)
@@ -1151,13 +1144,16 @@ namespace DisplayMagician
             if (!restoreDisplay)
                 displayOperation?.Dispose();
 
-            if (changeAudio && !rollbackAudioProfile.Equals(shortcutToUse.AudioProfileToUse))
+            AudioProfileItem targetAudio = changeAudio ? shortcutToUse.AudioProfileToUse.WithVolumeOverrides(
+                shortcutToUse.OverrideAudioSpeakerVolume ? shortcutToUse.OverrideAudioSpeakerVolumeLevel : null,
+                shortcutToUse.OverrideAudioMicrophoneVolume ? shortcutToUse.OverrideAudioMicrophoneVolumeLevel : null) : null;
+            if (changeAudio && !rollbackAudioProfile.Equals(targetAudio))
             {
                 int timeout = Math.Clamp(Program.AppProgramSettings.AudioDeviceWaitSecs, 0, 120) * 1000;
                 while (!cancelToken.IsCancellationRequested)
                 {
                     restoreAudio = true;
-                    bool applied = shortcutToUse.AudioProfileToUse.TrySetActive(timeout, 500, out List<string> missingAudioDeviceNames);
+                    bool applied = targetAudio.TrySetActive(timeout, 500, out List<string> missingAudioDeviceNames);
                     if (cancelToken.IsCancellationRequested)
                         return RunShortcutResult.Cancelled;
                     if (applied)
@@ -1326,7 +1322,7 @@ namespace DisplayMagician
                         List<Process> processesCreated = new List<Process>();
                         ProcessTreeMonitor startProgramMonitor = ProcessTreeMonitor.BeginWatching(
                             processToStart.Executable,
-                            10);
+                            10, trackIndependentLaunches: !processToStart.CloseOnFinish);
                         bool startFailed = false;
                         string failReason = "";
                         try

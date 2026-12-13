@@ -189,7 +189,7 @@ namespace DisplayMagician.UIForms
             ApplyReadStateForSelection(isRead: false);
         }
 
-        private void btn_update_now_Click(object sender, EventArgs e)
+        private async void btn_update_now_Click(object sender, EventArgs e)
         {
             LocalMessage selectedMessage = dgv_messages.SelectedRows.Count == 1
                 ? dgv_messages.SelectedRows[0].Tag as LocalMessage
@@ -202,10 +202,15 @@ namespace DisplayMagician.UIForms
 
             btn_update_now.Enabled = false;
             btn_update_now.Text = "Starting update...";
-            Program.CheckForUpdates(
-                automatic: false,
-                requestedMessageUpdateVersion: selectedMessage.ReleaseVersion,
-                requestedMessageUpdateChannel: selectedMessage.ReleaseChannel);
+            try
+            {
+                await Program.CheckForAnnouncementUpdateAsync(this, selectedMessage.ReleaseVersion, selectedMessage.ReleaseChannel);
+            }
+            finally
+            {
+                if (!IsDisposed)
+                    ConfigureReleaseHeader(dgv_messages.SelectedRows.Count == 1 ? dgv_messages.SelectedRows[0].Tag as LocalMessage : null);
+            }
         }
 
         private void ApplyReadStateForSelection(bool isRead)
@@ -253,7 +258,9 @@ namespace DisplayMagician.UIForms
                 return false;
             }
 
-            return releaseVersion > currentVersion;
+            bool allowedChannel = string.Equals(message.ReleaseChannel, "stable", StringComparison.OrdinalIgnoreCase)
+                || (Program.AppProgramSettings.UpgradeToPreReleases && string.Equals(message.ReleaseChannel, "prerelease", StringComparison.OrdinalIgnoreCase));
+            return allowedChannel && releaseVersion > currentVersion;
         }
 
         private void ConfigureReleaseHeader(LocalMessage message)

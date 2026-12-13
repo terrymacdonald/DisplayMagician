@@ -171,6 +171,28 @@ namespace DisplayMagicianShared
             }
         }
 
+        public AudioProfileItem WithVolumeOverrides(int? speakerPercent, int? microphonePercent)
+        {
+            if (!speakerPercent.HasValue && !microphonePercent.HasValue)
+                return this;
+
+            AudioProfileItem copy = (AudioProfileItem)MemberwiseClone();
+            copy.WindowsAudioConfig = JsonConvert.DeserializeObject<AudioProfile>(JsonConvert.SerializeObject(WindowsAudioConfig));
+            if (speakerPercent.HasValue && copy.WindowsAudioConfig.Playback != null)
+            {
+                copy.WindowsAudioConfig.Playback.VolumePercent = Math.Clamp(speakerPercent.Value, 0, 100);
+                copy.WindowsAudioConfig.Playback.IsVolumeEnabled = true;
+                copy.WindowsAudioConfig.Playback.IsChannelVolumeEnabled = false;
+            }
+            if (microphonePercent.HasValue && copy.WindowsAudioConfig.Recording != null)
+            {
+                copy.WindowsAudioConfig.Recording.VolumePercent = Math.Clamp(microphonePercent.Value, 0, 100);
+                copy.WindowsAudioConfig.Recording.IsVolumeEnabled = true;
+                copy.WindowsAudioConfig.Recording.IsChannelVolumeEnabled = false;
+            }
+            return copy;
+        }
+
         // Actually set this audioProfile active
         public bool SetActive(int delayInMs = 500)
         {

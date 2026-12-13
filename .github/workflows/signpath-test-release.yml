@@ -17,6 +17,8 @@ jobs:
       SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
       SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
       SIGNPATH_POLICY_SLUG: test-signing
+      ProductionUpdatePublisher: ${{ vars.SIGNPATH_RELEASE_PUBLISHER }}
+      TestUpdatePublisher: ${{ vars.SIGNPATH_TEST_PUBLISHER }}
       IdentityPackagePublisherOverride: ${{ vars.SIGNPATH_TEST_PUBLISHER }}
 
     steps:

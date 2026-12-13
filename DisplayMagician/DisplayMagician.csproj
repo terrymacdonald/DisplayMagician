@@ -282,6 +282,27 @@
 		<ApplicationManifest>app.manifest</ApplicationManifest>
 	</PropertyGroup>
 
+	<Target Name="GenerateUpdatePublisherMetadata" BeforeTargets="CoreCompile">
+		<ItemGroup>
+			<_UpdatePublisherAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+				<_Parameter1>ProductionUpdatePublisher</_Parameter1>
+				<_Parameter2>$(ProductionUpdatePublisher)</_Parameter2>
+			</_UpdatePublisherAttribute>
+			<_UpdatePublisherAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+				<_Parameter1>NextProductionUpdatePublisher</_Parameter1>
+				<_Parameter2>$(NextProductionUpdatePublisher)</_Parameter2>
+			</_UpdatePublisherAttribute>
+			<_UpdatePublisherAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+				<_Parameter1>TestUpdatePublisher</_Parameter1>
+				<_Parameter2>$(TestUpdatePublisher)</_Parameter2>
+			</_UpdatePublisherAttribute>
+		</ItemGroup>
+		<WriteCodeFragment Language="C#" AssemblyAttributes="@(_UpdatePublisherAttribute)" OutputFile="$(IntermediateOutputPath)UpdatePublishers.g.cs">
+			<Output TaskParameter="OutputFile" ItemName="Compile" />
+			<Output TaskParameter="OutputFile" ItemName="FileWrites" />
+		</WriteCodeFragment>
+	</Target>
+
 	<Target Name="StageApplicationManifestPublisher" BeforeTargets="PrepareForBuild" Condition="'$(IdentityPackagePublisherOverride)' != ''">
 		<PropertyGroup>
 			<_StagedApplicationManifest>$(IntermediateOutputPath)app.publisher.manifest</_StagedApplicationManifest>

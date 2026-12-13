@@ -93,11 +93,11 @@ namespace DisplayMagician {
         private static bool _userOverrodeLogLevel = false; // Used to track if the user has overridden the log level via command line options
         private static readonly System.Net.Http.HttpClient AppHttpClient = new System.Net.Http.HttpClient();
         private static bool _packageIdentityWarningNeeded = false;
-        private static bool _autoUpdaterEventsRegistered = false;
-        private static bool _lastUpdateCheckWasAutomatic = true;
-        private static string _requestedMessageUpdateVersion;
-        private static string _requestedMessageUpdateChannel;
+
+
+
         private static bool _startupBackgroundTasksQueued = false;
+        private static bool _updatePresentationPending;
         private static SynchronizationContext _mainSynchronizationContext;
         private static MessageSyncService _messageSyncService;
         private static ClientSyncService _clientSyncService;
@@ -1163,10 +1163,7 @@ namespace DisplayMagician {
                 ProfileItem profileToUse = ProfileRepository.AllProfiles.Where(p => p.UUID.Equals(profileName)).First();
 
                 // We need to update the active profile if we've been run from a profile shortcut.
-                await Task.Run(ProfileRepository.UpdateActiveProfile);
-
-                // Only apply the profile if it is not already active
-                if (ProfileRepository.IsActiveProfile(profileToUse))
+                if (await Task.Run(() => ProfileRepository.RecheckIsActiveProfile(profileToUse)))
                 {
                     logger.Trace($"Program/RunProfile: Profile {profileToUse.Name} is already the active profile. Notifying user.");
                     new ToastContentBuilder()
@@ -1196,6 +1193,11 @@ namespace DisplayMagician {
                     {
                         MessageBox.Show(AppMainForm, "Another display operation is in progress. Wait for it to finish before starting a new one.", "Display Change In Progress", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         errLevel = ERRORLEVEL.ERROR_PROFILE_CHANGE_OCCURRING;
+                    }
+                    else if (result == ApplyProfileResult.RestoreFailed)
+                    {
+                        MessageBox.Show(AppMainForm, "The profile could not be applied and the original display settings could not be restored.", "Display Restore Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        errLevel = ERRORLEVEL.ERROR_APPLYING_PROFILE;
                     }
                     else if (result == ApplyProfileResult.Error)
                         errLevel = ERRORLEVEL.ERROR_APPLYING_PROFILE;
@@ -1730,7 +1732,7 @@ namespace DisplayMagician {
             RefreshMessageIndicators();
             if (syncResult.SelectedUpdate != null)
             {
-                ShowClientSyncUpdate(syncResult.SelectedUpdate, manual);
+                ShowClientSyncUpdate(syncResult.SelectedUpdate, syncResult.SelectedUpdateChannel, syncResult.UsesTestFeed);
             }
         }
 
@@ -2182,419 +2184,217 @@ namespace DisplayMagician {
             }
         }
 
+
         public static void CheckForUpdates(bool automatic = true, string requestedMessageUpdateVersion = null, string requestedMessageUpdateChannel = null)
         {
-            _lastUpdateCheckWasAutomatic = automatic;
-            _requestedMessageUpdateVersion = requestedMessageUpdateVersion;
-            _requestedMessageUpdateChannel = requestedMessageUpdateChannel;
-            logger.Info($"Program/CheckForUpdates: Starting {(automatic ? "automatic" : "manual")} combined client sync.");
-            Task.Run(() => RunClientSyncAndNotifyUserAsync(manual: !automatic));
-        }
-
-        private static void RegisterAutoUpdaterEvents()
-        {
-            if (_autoUpdaterEventsRegistered)
+            if (!string.IsNullOrWhiteSpace(requestedMessageUpdateVersion))
+            {
+                AppMainForm.BeginInvoke(async () => await CheckForAnnouncementUpdateAsync(AppMainForm, requestedMessageUpdateVersion, requestedMessageUpdateChannel));
                 return;
+            }
 
-            AutoUpdater.CheckForUpdateEvent += AutoUpdaterOnCheckForUpdateEvent;
-            AutoUpdater.ParseUpdateInfoEvent += AutoUpdaterOnParseUpdateInfoEvent;
-            _autoUpdaterEventsRegistered = true;
+            logger.Info($"Program/CheckForUpdates: Starting {(automatic ? "automatic" : "manual")} combined client sync.");
+            _ = Task.Run(() => RunClientSyncAndNotifyUserAsync(manual: !automatic));
         }
 
-        private static void AutoUpdaterOnParseUpdateInfoEvent(ParseUpdateInfoEventArgs args)
+        internal static async Task CheckForAnnouncementUpdateAsync(Form owner, string version, string channel)
         {
-            dynamic json = JsonConvert.DeserializeObject(args.RemoteData);
-            logger.Trace($"Program/AutoUpdaterOnParseUpdateInfoEvent: Received the following Update JSON file from {AutoUpdater.AppCastURL}: {args.RemoteData}");
+            bool installReserved = false;
+
             try
             {
-                bool usePrerelease = !string.IsNullOrWhiteSpace(_requestedMessageUpdateChannel)
-                    ? string.Equals(_requestedMessageUpdateChannel, "prerelease", StringComparison.OrdinalIgnoreCase)
-                    : Program.AppProgramSettings.UpgradeToPreReleases;
-                if (usePrerelease)
+                ClientSyncResult result = await EnsureClientSyncService().RunAsync(true, AppVersion, CancellationToken.None);
+                if (!result.Success)
                 {
-                    logger.Info($"Program/AutoUpdaterOnParseUpdateInfoEvent: Update feed contains stable version {json["stable"]["version"]} and prerelease version {json["prerelease"]["version"]}. Pre-release upgrades are enabled, so the prerelease version will be evaluated.");
-                    logger.Trace($"MainForm/AutoUpdaterOnParseUpdateInfoEvent: Trying to create an UpdateInfoEventArgs object from the Prerelease info in the received Update JSON file.");
-                    args.UpdateInfo = new UpdateInfoEventArgs
-                    {
-                        CurrentVersion = (string)json["prerelease"]["version"],
-                        ChangelogURL = (string)json["prerelease"]["changelog"],
-                        DownloadURL = (string)json["prerelease"]["url"],
-                        Mandatory = new Mandatory
-                        {
-                            Value = (bool)json["prerelease"]["mandatory"]["value"],
-                            UpdateMode = (Mode)(int)json["prerelease"]["mandatory"]["mode"],
-                            MinimumVersion = (string)json["prerelease"]["mandatory"]["minVersion"]
-                        },
-                        CheckSum = new CheckSum
-                        {
-                            Value = (string)json["prerelease"]["checksum"]["value"],
-                            HashingAlgorithm = (string)json["prerelease"]["checksum"]["hashingAlgorithm"]
-                        }
-                    };
-                    logger.Trace($"MainForm/AutoUpdaterOnParseUpdateInfoEvent: Trying to create an UpgradeExtraDetails object from the Prerelease extraDetails in the received Update JSON file.");
-                    AppUpgradeExtraDetails = new UpgradeExtraDetails
-                    {
-                        //PreleaseUpgrade = true,
-                        ManualUpgrade = (bool)json["prerelease"]["manualUpgrade"],
-                        UpdatesDisplayProfiles = (bool)json["prerelease"]["updatesDisplayProfiles"],
-                        UpdatesGameShortcuts = (bool)json["prerelease"]["updatesGameShortcuts"],
-                        UpdatesSettings = (bool)json["prerelease"]["updatesSettings"],
-                    };
+                    MessageBox.Show(owner, "DisplayMagician could not check for the requested update. Please try again later.",
+                        "Update Check Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
 
-                }
-                else
+                ClientSyncUpdate update = GetAnnouncementUpdate(result.AvailableUpdates, version, channel, AppVersion, AppProgramSettings.UpgradeToPreReleases);
+                if (update == null)
                 {
-                    logger.Info($"Program/AutoUpdaterOnParseUpdateInfoEvent: Update feed contains stable version {json["stable"]["version"]} and prerelease version {json["prerelease"]["version"]}. Pre-release upgrades are disabled, so the prerelease version will be skipped and the stable version evaluated.");
-                    logger.Trace($"MainForm/AutoUpdaterOnParseUpdateInfoEvent: Trying to create an UpdateInfoEventArgs object from the Stable info in the received Update JSON file.");
-                    args.UpdateInfo = new UpdateInfoEventArgs
-                    {
-                        CurrentVersion = (string)json["stable"]["version"],
-                        ChangelogURL = (string)json["stable"]["changelog"],
-                        DownloadURL = (string)json["stable"]["url"],
-                        Mandatory = new Mandatory
-                        {
-                            Value = (bool)json["stable"]["mandatory"]["value"],
-                            UpdateMode = (Mode)(int)json["stable"]["mandatory"]["mode"],
-                            MinimumVersion = (string)json["stable"]["mandatory"]["minVersion"]
-                        },
-                        CheckSum = new CheckSum
-                        {
-                            Value = (string)json["stable"]["checksum"]["value"],
-                            HashingAlgorithm = (string)json["stable"]["checksum"]["hashingAlgorithm"]
-                        }
-                    };
-                    logger.Trace($"MainForm/AutoUpdaterOnParseUpdateInfoEvent: Trying to create an UpgradeExtraDetails object from the Stable extraDetails in the received Update JSON file.");
-                    AppUpgradeExtraDetails = new UpgradeExtraDetails
-                    {
-                        //PreleaseUpgrade = false,
-                        ManualUpgrade = (bool)json["stable"]["manualUpgrade"],
-                        UpdatesDisplayProfiles = (bool)json["stable"]["updatesDisplayProfiles"],
-                        UpdatesGameShortcuts = (bool)json["stable"]["updatesGameShortcuts"],
-                        UpdatesSettings = (bool)json["stable"]["updatesSettings"],
-                    };
+                    MessageBox.Show(owner, "The release in this message is no longer available on its update channel.",
+                        "Update Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
                 }
+
+                if (owner.IsDisposed)
+                    return;
+                installReserved = AppBackgroundTaskSemaphoreSlim.Wait(0);
+                if (!installReserved)
+                {
+                    MessageBox.Show(owner, "Wait for the current shortcut or profile change to finish before installing an update.",
+                        "DisplayMagician Is Busy", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                if (InstallClientUpdate(owner, update, result.UsesTestFeed))
+                    ExitForUpdate();
             }
             catch (Exception ex)
             {
-                logger.Error(ex, $"Program/AutoUpdaterOnParseUpdateInfoEvent: Exception trying to create an UpdateInfoEventArgs object from the received Update JSON file.");
+                logger.Error(ex, $"Program/CheckForAnnouncementUpdateAsync: Update request for {channel} {version} failed.");
+                if (!owner.IsDisposed)
+                    MessageBox.Show(owner, "DisplayMagician could not install the requested update.", "Update Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                if (installReserved)
+                    AppBackgroundTaskSemaphoreSlim.Release();
             }
         }
 
-        private static void ShowClientSyncUpdate(ClientSyncUpdate update, bool automatic)
+        internal static ClientSyncUpdate GetAnnouncementUpdate(ClientSyncUpdates updates, string version, string channel, string installedVersion, bool allowPrereleases)
         {
-            if (!Version.TryParse(update.Version, out Version availableVersion) || !Version.TryParse(AppVersion, out Version installedVersion))
-            {
+            ClientSyncUpdate selected = null;
+            if (string.Equals(channel, "stable", StringComparison.OrdinalIgnoreCase))
+                selected = updates?.Stable;
+            else if (allowPrereleases && string.Equals(channel, "prerelease", StringComparison.OrdinalIgnoreCase))
+                selected = updates?.Prerelease;
+
+            return Version.TryParse(version, out Version requested)
+                && Version.TryParse(installedVersion, out Version installed)
+                && Version.TryParse(selected?.Version, out Version offered)
+                && offered == requested && offered > installed ? selected : null;
+        }
+
+        private static void ShowClientSyncUpdate(ClientSyncUpdate update, string channel, bool testFeed)
+        {
+            MainForm owner = AppMainForm;
+            if (owner == null || owner.IsDisposed || !owner.IsHandleCreated)
                 return;
-            }
 
-            bool isMandatoryUpdate = IsMandatoryUpdate(update.Mandatory, installedVersion);
-            if (!AppProgramSettings.UpgradeEnabled && !isMandatoryUpdate)
+            owner.BeginInvoke(async () =>
             {
-                return;
-            }
+                if (_updatePresentationPending || owner.IsDisposed || !Version.TryParse(update.Version, out Version available)
+                    || !Version.TryParse(AppVersion, out Version installed) || available <= installed)
+                    return;
 
-            _lastUpdateCheckWasAutomatic = automatic;
-            RegisterAutoUpdaterEvents();
-            AutoUpdater.RunUpdateAsAdmin = true;
-            AutoUpdater.HttpUserAgent = "DisplayMagician AutoUpdater";
-            AutoUpdater.RemindLaterTimeSpan = RemindLaterFormat.Days;
-            AutoUpdater.RemindLaterAt = 7;
-            AutoUpdater.InstalledVersion = installedVersion;
-            AppUpgradeExtraDetails = new UpgradeExtraDetails();
+                bool mandatory = IsMandatoryUpdate(update.Mandatory, installed);
+                if (!AppProgramSettings.UpgradeEnabled && !mandatory)
+                    return;
 
-            AutoUpdaterOnCheckForUpdateEvent(new UpdateInfoEventArgs
-            {
-                CurrentVersion = update.Version,
-                InstalledVersion = installedVersion,
-                DownloadURL = update.Url,
-                ChangelogURL = update.Changelog,
-                IsUpdateAvailable = availableVersion > installedVersion,
-                Mandatory = new Mandatory
+                _updatePresentationPending = true;
+                await AppBackgroundTaskSemaphoreSlim.WaitAsync();
+                try
                 {
-                    Value = update.Mandatory.Value,
-                    UpdateMode = (Mode)update.Mandatory.Mode,
-                    MinimumVersion = update.Mandatory.MinVersion
-                },
-                CheckSum = new CheckSum
+                    if (owner.IsDisposed || (!AppProgramSettings.UpgradeEnabled && !mandatory))
+                        return;
+
+                    if (mandatory && update.Mandatory.Mode == 2)
+                    {
+                        if (!InstallClientUpdate(owner, update, testFeed))
+                            MessageBox.Show(owner, "The required update could not be installed. DisplayMagician will now close.", "Update Required", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        ExitForUpdate();
+                        return;
+                    }
+
+                    using UpgradeForm upgrade = new UpgradeForm
+                    {
+                        ChangelogURL = update.Changelog,
+                        ReleaseHeading = $"DisplayMagician update {update.Version} is available",
+                        IsMandatoryUpdate = mandatory,
+                        StartPosition = FormStartPosition.CenterParent
+                    };
+
+                    LocalMessage announcement = GetStoredMessages().FirstOrDefault(message =>
+                        string.Equals(message.Kind, "releaseAnnouncement", StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(message.ReleaseVersion, update.Version, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(message.ReleaseChannel, channel, StringComparison.OrdinalIgnoreCase));
+                    if (announcement != null)
+                    {
+                        SetMessageReadState(new[] { announcement.Id }, true);
+                        RefreshMessageIndicators();
+                        try
+                        {
+                            upgrade.ReleaseNotesHtml = File.ReadAllText(Path.Combine(AppMessagesPath, announcement.MarkdownFileName));
+                            upgrade.ReleaseNotesFormat = announcement.Format;
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.Warn(ex, $"Program/ShowClientSyncUpdate: Could not read release notes for {channel} {update.Version}.");
+                        }
+                    }
+
+                    DialogResult result = upgrade.ShowDialog(owner);
+                    if (result == DialogResult.Yes || result == DialogResult.OK)
+                    {
+                        if (InstallClientUpdate(owner, update, testFeed))
+                            ExitForUpdate();
+                    }
+                    else if (result == DialogResult.Cancel && upgrade.Remind)
+                    {
+                        AutoUpdater.PersistenceProvider.SetSkippedVersion(null);
+                        AutoUpdater.PersistenceProvider.SetRemindLater(DateTime.UtcNow.AddDays(7));
+                        AppUpdateRemindLaterTimer?.Dispose();
+                        System.Timers.Timer reminder = new System.Timers.Timer(TimeSpan.FromDays(7).TotalMilliseconds) { AutoReset = false };
+                        AppUpdateRemindLaterTimer = reminder;
+                        reminder.Elapsed += (_, _) =>
+                        {
+                            AppUpdateRemindLaterTimer = null;
+                            reminder.Dispose();
+                            CheckForUpdates();
+                        };
+                        reminder.Start();
+                    }
+                    else if (mandatory)
+                    {
+                        ExitForUpdate();
+                    }
+                }
+                catch (Exception ex)
                 {
-                    Value = update.Checksum.Value,
-                    HashingAlgorithm = update.Checksum.HashingAlgorithm
+                    logger.Error(ex, $"Program/ShowClientSyncUpdate: Could not present update {channel} {update.Version}.");
+                }
+                finally
+                {
+                    _updatePresentationPending = false;
+                    AppBackgroundTaskSemaphoreSlim.Release();
                 }
             });
         }
 
-        private static void AutoUpdaterOnCheckForUpdateEvent(UpdateInfoEventArgs args)
+        private static bool InstallClientUpdate(Form owner, ClientSyncUpdate update, bool testFeed)
         {
-            // AutoUpdater.Net raises this event on a ThreadPool thread. The update dialog and
-            // its MainForm owner must be created on the WinForms UI thread.
-            if (AppMainForm != null && AppMainForm.IsHandleCreated && AppMainForm.InvokeRequired)
+            using CancellationTokenSource cancellation = new CancellationTokenSource();
+            using LoadingForm progress = new LoadingForm
             {
-                AppMainForm.BeginInvoke((System.Windows.Forms.MethodInvoker)(() => AutoUpdaterOnCheckForUpdateEvent(args)));
-                return;
-            }
-
-            string requestedMessageUpdateVersion = _requestedMessageUpdateVersion;
-            string requestedMessageUpdateChannel = _requestedMessageUpdateChannel;
-            _requestedMessageUpdateVersion = null;
-            _requestedMessageUpdateChannel = null;
-
-            if (args.Error == null)
+                Title = $"Installing DisplayMagician {update.Version}",
+                Description = "Downloading the installer and verifying its signature.",
+                StartPosition = FormStartPosition.CenterParent
+            };
+            bool launched = false;
+            Exception failure = null;
+            progress.FormClosed += (_, _) => cancellation.Cancel();
+            progress.Shown += async (_, _) =>
             {
-                if (args.IsUpdateAvailable)
+                try
                 {
-                    // Shut down the splash screen
-                    if (Program.AppProgramSettings.ShowSplashScreen && Program.AppSplashScreen != null && !Program.AppSplashScreen.Disposing && !Program.AppSplashScreen.IsDisposed)
-                        Program.AppSplashScreen.Invoke(new Action(() => Program.AppSplashScreen.Close()));
-
-                    logger.Info($"Program/AutoUpdaterOnCheckForUpdateEvent - There is an upgrade to version {args.CurrentVersion} available from {args.DownloadURL}. We're using version {args.InstalledVersion} at the moment.");
-
-                    string selectedUpdateChannel = !string.IsNullOrWhiteSpace(requestedMessageUpdateChannel)
-                        ? requestedMessageUpdateChannel
-                        : AppProgramSettings.UpgradeToPreReleases ? "prerelease" : "stable";
-                    bool shouldInstallRequestedMessageUpdate = !string.IsNullOrWhiteSpace(requestedMessageUpdateVersion)
-                        && string.Equals(requestedMessageUpdateChannel, selectedUpdateChannel, StringComparison.OrdinalIgnoreCase)
-                        && Version.TryParse(requestedMessageUpdateVersion, out Version requestedVersion)
-                        && Version.TryParse(args.CurrentVersion, out Version availableVersion)
-                        && availableVersion >= requestedVersion;
-                    if (shouldInstallRequestedMessageUpdate)
-                    {
-                        try
-                        {
-                            logger.Info($"Program/AutoUpdaterOnCheckForUpdateEvent - User requested installation from message version {requestedMessageUpdateVersion}; downloading available version {args.CurrentVersion}.");
-                            if (AutoUpdater.DownloadUpdate(args))
-                            {
-                                logger.Info($"Program/AutoUpdaterOnCheckForUpdateEvent - Download completed. Restarting to apply update version {args.CurrentVersion}.");
-                                Application.Exit();
-                            }
-                            else
-                            {
-                                logger.Warn($"Program/AutoUpdaterOnCheckForUpdateEvent - Update download for requested message version {requestedMessageUpdateVersion} did not complete.");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.Warn(ex, $"Program/AutoUpdaterOnCheckForUpdateEvent - Exception downloading requested message update version {requestedMessageUpdateVersion}.");
-                            MessageBox.Show(ex.Message, ex.GetType().ToString(), MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        }
-
-                        return;
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(requestedMessageUpdateVersion))
-                    {
-                        logger.Warn($"Program/AutoUpdaterOnCheckForUpdateEvent - The update available from the selected channel does not match requested message version {requestedMessageUpdateVersion}; not downloading it.");
-                        MessageBox.Show("The update referenced by this message is no longer available from the selected update channel.", "Update unavailable", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        return;
-                    }
-
-                    bool isMandatoryUpdate = IsMandatoryUpdate(args.Mandatory, args.InstalledVersion);
-                    bool isAutomaticMandatoryUpdate = isMandatoryUpdate && (int)args.Mandatory.UpdateMode == 2;
-                    if (isAutomaticMandatoryUpdate)
-                    {
-                        try
-                        {
-                            logger.Info($"Program/AutoUpdaterOnCheckForUpdateEvent - Automatically downloading mandatory update version {args.CurrentVersion}.");
-                            if (AutoUpdater.DownloadUpdate(args))
-                            {
-                                Application.Exit();
-                            }
-                            else
-                            {
-                                logger.Warn($"Program/AutoUpdaterOnCheckForUpdateEvent - Automatic download for mandatory update version {args.CurrentVersion} did not complete.");
-                                MessageBox.Show("DisplayMagician could not download the required update and will now close.", "Update required", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                                Application.Exit();
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.Warn(ex, $"Program/AutoUpdaterOnCheckForUpdateEvent - Automatic download for mandatory update version {args.CurrentVersion} failed.");
-                            MessageBox.Show("DisplayMagician could not download the required update and will now close.", "Update required", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                            Application.Exit();
-                        }
-
-                        return;
-                    }
-
-                    DialogResult dialogResult;
-                    UpgradeForm upgradeForm = new UpgradeForm();
-                    upgradeForm.ChangelogURL = args.ChangelogURL;
-                    upgradeForm.ReleaseHeading = $"DisplayMagician update {args.CurrentVersion} is available";
-                    upgradeForm.IsMandatoryUpdate = isMandatoryUpdate;
-
-                    string updateChannel = AppProgramSettings.UpgradeToPreReleases ? "prerelease" : "stable";
-                    LocalMessage releaseAnnouncement = GetStoredMessages().FirstOrDefault(m =>
-                        string.Equals(m.Kind, "releaseAnnouncement", StringComparison.OrdinalIgnoreCase)
-                        && string.Equals(m.ReleaseVersion, args.CurrentVersion, StringComparison.OrdinalIgnoreCase)
-                        && string.Equals(m.ReleaseChannel, updateChannel, StringComparison.OrdinalIgnoreCase));
-
-                    if (releaseAnnouncement != null)
-                    {
-                        SetMessageReadState(new[] { releaseAnnouncement.Id }, true);
-                        RefreshMessageIndicators();
-
-                        string releaseNotesPath = Path.Combine(AppMessagesPath, releaseAnnouncement.MarkdownFileName ?? string.Empty);
-                        try
-                        {
-                            if (File.Exists(releaseNotesPath))
-                            {
-                                upgradeForm.ReleaseNotesHtml = File.ReadAllText(releaseNotesPath);
-                                upgradeForm.ReleaseNotesFormat = releaseAnnouncement.Format;
-                            }
-                            else
-                            {
-                                logger.Warn($"Program/AutoUpdaterOnCheckForUpdateEvent: Release announcement content is missing for version {args.CurrentVersion} (messageId={releaseAnnouncement.Id}, fullPath={releaseNotesPath}). Showing the upgrade-form fallback text instead.");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.Warn(ex, $"Program/AutoUpdaterOnCheckForUpdateEvent: Failed to load release announcement content for version {args.CurrentVersion} (messageId={releaseAnnouncement.Id}). Showing the upgrade-form fallback text instead.");
-                        }
-                    }
-                    else
-                    {
-                        logger.Warn($"Program/AutoUpdaterOnCheckForUpdateEvent: No synchronized release announcement matched the available {updateChannel} update version {args.CurrentVersion}. Showing the upgrade-form fallback text instead.");
-                    }
-
-                    dialogResult = upgradeForm.ShowDialog(AppMainForm);
-
-                    if (dialogResult.Equals(DialogResult.Yes) || dialogResult.Equals(DialogResult.OK))
-                    {
-                        try
-                        {
-                            logger.Info($"Program/AutoUpdaterOnCheckForUpdateEvent - User accepted update from version {args.InstalledVersion} to {args.CurrentVersion}; downloading the update.");
-                            if (AutoUpdater.DownloadUpdate(args))
-                            {
-                                logger.Info($"Program/AutoUpdaterOnCheckForUpdateEvent - Download completed. Restarting to apply update from version {args.InstalledVersion} to {args.CurrentVersion}.");
-                                Application.Exit();
-                            }
-                            else
-                            {
-                                logger.Warn($"Program/AutoUpdaterOnCheckForUpdateEvent - Update download for version {args.CurrentVersion} did not complete, so DisplayMagician will remain on version {args.InstalledVersion}.");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.Warn(ex, $"Program/AutoUpdaterOnCheckForUpdateEvent - Exception during update download.");
-                            MessageBox.Show(ex.Message, ex.GetType().ToString(), MessageBoxButtons.OK,
-                                MessageBoxIcon.Error);
-                        }
-                    }
-                    else if (dialogResult.Equals(DialogResult.Cancel) && upgradeForm.Remind)
-                    {
-                        // The user wants us to remind them in 7 days
-                        // We need to set up a timer to do so (code adapted from AutoUpdater.net internal code)
-                        AutoUpdater.PersistenceProvider.SetSkippedVersion(null);
-
-                        DateTime remindLaterDateTime = DateTime.UtcNow;
-                        switch (AutoUpdater.RemindLaterTimeSpan)
-                        {
-                            case RemindLaterFormat.Days:
-                                remindLaterDateTime = DateTime.UtcNow + TimeSpan.FromDays(AutoUpdater.RemindLaterAt);
-                                break;
-                            case RemindLaterFormat.Hours:
-                                remindLaterDateTime = DateTime.UtcNow + TimeSpan.FromHours(AutoUpdater.RemindLaterAt);
-                                break;
-                            case RemindLaterFormat.Minutes:
-                                remindLaterDateTime = DateTime.UtcNow + TimeSpan.FromMinutes(AutoUpdater.RemindLaterAt);
-                                break;
-                        }
-
-                        AutoUpdater.PersistenceProvider.SetRemindLater(remindLaterDateTime);
-                        
-                        TimeSpan timeSpan = remindLaterDateTime - DateTime.UtcNow;
-
-                        var context = SynchronizationContext.Current;
-
-                        AppUpdateRemindLaterTimer = new System.Timers.Timer
-                        {
-                            Interval = Math.Max(1, timeSpan.TotalMilliseconds),
-                            AutoReset = false
-                        };
-
-                        AppUpdateRemindLaterTimer.Elapsed += delegate
-                        {
-                            AppUpdateRemindLaterTimer = null;
-                            if (context != null)
-                            {
-                                try
-                                {
-                                    context.Send(_ => CheckForUpdates(), null);
-                                }
-                                catch (InvalidAsynchronousStateException)
-                                {
-                                    CheckForUpdates();
-                                }
-                            }
-                            else
-                            {
-                                CheckForUpdates();
-                            }
-                        };
-
-                        AppUpdateRemindLaterTimer.Start();
-                        logger.Info($"Program/AutoUpdaterOnCheckForUpdateEvent - User deferred update from version {args.InstalledVersion} to {args.CurrentVersion}; DisplayMagician remains on version {args.InstalledVersion} until the next reminder.");
-                    }
-                    else if (isMandatoryUpdate)
-                    {
-                        logger.Warn($"Program/AutoUpdaterOnCheckForUpdateEvent - Mandatory update to version {args.CurrentVersion} was dismissed. DisplayMagician will close.");
-                        Application.Exit();
-                    }
-                    else
-                    {
-                        logger.Info($"Program/AutoUpdaterOnCheckForUpdateEvent - User skipped update from version {args.InstalledVersion} to {args.CurrentVersion}; DisplayMagician remains on version {args.InstalledVersion}.");
-                    }
+                    await UpdateInstaller.DownloadAndLaunchAsync(AppHttpClient, update, testFeed, cancellation.Token);
+                    launched = true;
                 }
-                else
+                catch (Exception ex)
                 {
-                    string updateChannel = AppProgramSettings.UpgradeToPreReleases ? "prerelease" : "stable";
-                    logger.Info($"Program/AutoUpdaterOnCheckForUpdateEvent: Update check completed. No {updateChannel} update is required; installed version {args.InstalledVersion} is current relative to available version {args.CurrentVersion}.");
-                    if (!string.IsNullOrWhiteSpace(requestedMessageUpdateVersion))
-                    {
-                        MessageBox.Show("This update is no longer available from the selected update channel.", "Update unavailable", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    }
+                    failure = ex;
+                    logger.Warn(ex, $"Program/InstallClientUpdate: Update {update.Version} was not installed.");
                 }
-            }
-            else
-            {
-                // Shut down the splash screen
-                if (Program.AppProgramSettings.ShowSplashScreen && Program.AppSplashScreen != null && !Program.AppSplashScreen.Disposing && !Program.AppSplashScreen.IsDisposed)
-                    Program.AppSplashScreen.Invoke(new Action(() => Program.AppSplashScreen.Close()));
-
-                if (args.Error is WebException)
+                finally
                 {
-                    logger.Warn(args.Error, $"Program/AutoUpdaterOnCheckForUpdateEvent - WebException - There was a problem reaching the update server.");
-                    if (_lastUpdateCheckWasAutomatic)
-                    {
-                        return;
-                    }
-
-                    MessageBox.Show(
-                        @"There is a problem reaching update server. Please check your internet connection and try again later.",
-                        @"Update Check Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    if (!progress.IsDisposed)
+                        progress.Close();
                 }
-                else
-                {
-                    logger.Warn(args.Error, $"Program/AutoUpdaterOnCheckForUpdateEvent - There was a problem performing the update: {args.Error.Message}");
-                    if (_lastUpdateCheckWasAutomatic)
-                    {
-                        return;
-                    }
+            };
 
-                    MessageBox.Show($"Program/AutoUpdaterOnCheckForUpdateEvent - There was a problem performing the update: {args.Error.Message}",
-                        args.Error.GetType().ToString(), MessageBoxButtons.OK,
-                        MessageBoxIcon.Error);
-                }
-            }
+            progress.ShowDialog(owner);
+            if (failure != null && !owner.IsDisposed)
+                MessageBox.Show(owner, failure.Message, "Update Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return launched;
         }
 
-        private static bool IsMandatoryUpdate(Mandatory mandatory, Version installedVersion)
+        private static void ExitForUpdate()
         {
-            if (mandatory == null || !mandatory.Value)
-            {
-                return false;
-            }
-
-            return !Version.TryParse(mandatory.MinimumVersion, out Version minimumVersion) || installedVersion < minimumVersion;
+            AppMainForm.AllowClose = true;
+            Application.Exit();
         }
 
         private static bool IsMandatoryUpdate(ClientSyncMandatory mandatory, Version installedVersion)

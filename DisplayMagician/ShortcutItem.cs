@@ -781,7 +781,7 @@ namespace DisplayMagician
             }
             set
             {
-                _overrideAudioSpeakerVolumeLevel = value;
+                _overrideAudioSpeakerVolumeLevel = Math.Clamp(value, 0, 100);
             }
         }
 
@@ -794,7 +794,7 @@ namespace DisplayMagician
             }
             set
             {
-                _overrideAudioMicrophoneVolumeLevel = value;
+                _overrideAudioMicrophoneVolumeLevel = Math.Clamp(value, 0, 100);
             }
         }
 

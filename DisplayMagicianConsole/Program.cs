@@ -265,7 +265,7 @@ namespace DisplayMagicianConsole
                     ApplyProfileResult result = Program.ApplyProfileTask(profileToUse);
                     if (result == ApplyProfileResult.Cancelled)
                         errLevel = ERRORLEVEL.CANCELED_BY_USER;
-                    else if (result == ApplyProfileResult.Error)
+                    else if (result != ApplyProfileResult.Successful)
                         errLevel = ERRORLEVEL.ERROR_APPLYING_PROFILE;
                 }
                 else
@@ -286,7 +286,7 @@ namespace DisplayMagicianConsole
                     ApplyProfileResult result = Program.ApplyProfileTask(profileToUse);
                     if (result == ApplyProfileResult.Cancelled)
                         errLevel = ERRORLEVEL.CANCELED_BY_USER;
-                    else if (result == ApplyProfileResult.Error)
+                    else if (result != ApplyProfileResult.Successful)
                         errLevel = ERRORLEVEL.ERROR_APPLYING_PROFILE;
                 }
                 else
@@ -438,6 +438,8 @@ namespace DisplayMagicianConsole
                 Program.AppBackgroundTaskSemaphoreSlim.Release();
             }
 
+            if (result == ApplyProfileResult.RestoreFailed)
+                Console.WriteLine("The profile could not be applied and the original display settings could not be restored.");
             if (result == ApplyProfileResult.Busy)
                 Console.WriteLine("A display operation is already in progress in this Windows session. Try again when it finishes.");
 

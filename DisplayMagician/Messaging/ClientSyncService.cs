@@ -16,6 +16,9 @@ namespace DisplayMagician.Messaging
         public bool WasDue { get; set; }
         public MessageSyncResult MessageResult { get; set; }
         public ClientSyncUpdate SelectedUpdate { get; set; }
+        public string SelectedUpdateChannel { get; set; }
+        public ClientSyncUpdates AvailableUpdates { get; set; }
+        public bool UsesTestFeed { get; set; }
         public string ErrorMessage { get; set; }
     }
 
@@ -87,14 +90,20 @@ namespace DisplayMagician.Messaging
                     return HandleFailure("Message content could not be processed.");
                 }
 
-                ClientSyncUpdate selectedUpdate = _settings.UpgradeToPreReleases ? document.Updates.Prerelease : document.Updates.Stable;
+                bool prerelease = _settings.UpgradeToPreReleases;
+                ClientSyncUpdate selectedUpdate = prerelease ? document.Updates.Prerelease : document.Updates.Stable;
                 ScheduleSuccess(DateTime.UtcNow);
                 if (!_settings.SaveSettings())
                 {
                     return HandleFailure("Client sync state could not be persisted.");
                 }
 
-                return new ClientSyncResult { Success = true, WasDue = true, MessageResult = messageResult, SelectedUpdate = selectedUpdate };
+                return new ClientSyncResult
+                {
+                    Success = true, WasDue = true, MessageResult = messageResult,
+                    SelectedUpdate = selectedUpdate, SelectedUpdateChannel = prerelease ? "prerelease" : "stable",
+                    AvailableUpdates = document.Updates, UsesTestFeed = _testMode
+                };
             }
             catch (Exception ex)
             {

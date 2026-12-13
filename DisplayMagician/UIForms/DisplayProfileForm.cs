@@ -131,6 +131,12 @@ namespace DisplayMagician.UIForms
                         return;
                     }
 
+                    if (result == ApplyProfileResult.RestoreFailed)
+                    {
+                        MessageBox.Show(this, "The profile could not be applied and the original display settings could not be restored.", "Display Restore Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        return;
+                    }
+
                     if (result == ApplyProfileResult.Busy)
                     {
                         MessageBox.Show(this, "Another display operation is in progress. Wait before starting a new one.",
@@ -150,7 +156,7 @@ namespace DisplayMagician.UIForms
             finally
             {
                 btn_apply.Enabled = true;
-                if (_selectedProfile != null && _selectedProfile.HasUsableSavedConfiguration(out _) && !ProfileRepository.IsActiveProfile(_selectedProfile))
+                if (_selectedProfile != null && _selectedProfile.HasUsableSavedConfiguration(out _) && !ProfileRepository.RecheckIsActiveProfile(_selectedProfile))
                     cms_profiles.Items[0].Enabled = true;
             }
         }

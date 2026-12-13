@@ -1,7 +1,10 @@
 ﻿using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using WindowsWallpaperWrapper;
 using WwwRect = WindowsWallpaperWrapper.Interop.RECT;
 
@@ -119,61 +122,113 @@ namespace DisplayMagicianShared
             return config;
         }
 
-        /// <summary>
-        /// Copies each monitor's wallpaper image into <paramref name="storePath"/>
-        /// using a deterministic filename derived from <paramref name="profileUUID"/>
-        /// and the monitor bounds hash, then updates
-        /// <see cref="MonitorWallpaperConfig.WallpaperFilePath"/> in-place to the
-        /// new destination. Safe to call multiple times (idempotent).
-        /// Only operates when <c>WallpaperSettings</c> is a
-        /// <see cref="PictureWallpaperConfig"/>.
-        /// </summary>
+
+        internal static WallpaperConfig Copy(WallpaperConfig config)
+        {
+            if (config == null)
+                return null;
+
+            JsonSerializerSettings settings = new JsonSerializerSettings
+            {
+                TypeNameHandling = TypeNameHandling.Auto,
+                SerializationBinder = DisplayMagicianSerializationBinder.Instance,
+            };
+            return JsonConvert.DeserializeObject<WallpaperConfig>(JsonConvert.SerializeObject(config, settings), settings);
+        }
+
+        public static bool Matches(WallpaperConfig requested, WallpaperConfig current)
+        {
+            if (requested?.WallpaperMode != Mode.Apply)
+                return true;
+
+            if (requested.WallpaperSettings == null || current?.WallpaperSettings == null)
+                return false;
+
+            if (requested.WallpaperSettings is not PictureWallpaperConfig wanted
+                || current.WallpaperSettings is not PictureWallpaperConfig active)
+                return requested.Equals(current);
+
+            JObject wantedProperties = JObject.FromObject(wanted);
+            JObject activeProperties = JObject.FromObject(active);
+            wantedProperties.Remove(nameof(PictureWallpaperConfig.MonitorWallpapers));
+            activeProperties.Remove(nameof(PictureWallpaperConfig.MonitorWallpapers));
+            if (!JToken.DeepEquals(wantedProperties, activeProperties) || wanted.MonitorWallpapers.Count != active.MonitorWallpapers.Count)
+                return false;
+
+            List<MonitorWallpaperConfig> remaining = new List<MonitorWallpaperConfig>(active.MonitorWallpapers);
+            foreach (MonitorWallpaperConfig monitor in wanted.MonitorWallpapers)
+            {
+                int match = remaining.FindIndex(candidate => MonitorMatches(monitor, candidate));
+                if (match < 0 || !ImageMatches(monitor.WallpaperFilePath, remaining[match].WallpaperFilePath))
+                    return false;
+                remaining.RemoveAt(match);
+            }
+            return true;
+        }
+
+        private static bool MonitorMatches(MonitorWallpaperConfig wanted, MonitorWallpaperConfig active)
+        {
+            if (!string.IsNullOrEmpty(wanted.MonitorHardwareId) && !string.IsNullOrEmpty(active.MonitorHardwareId))
+                return string.Equals(wanted.MonitorHardwareId, active.MonitorHardwareId, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(wanted.MonitorConnectorId, active.MonitorConnectorId, StringComparison.OrdinalIgnoreCase);
+            return wanted.MonitorBounds.Equals(active.MonitorBounds);
+        }
+
+        private static bool ImageMatches(string wanted, string current)
+        {
+            if (string.IsNullOrEmpty(wanted) || string.IsNullOrEmpty(current))
+                return string.IsNullOrEmpty(wanted) && string.IsNullOrEmpty(current);
+
+            try
+            {
+                using FileStream wantedFile = File.OpenRead(wanted);
+                if (string.Equals(Path.GetFullPath(wanted), Path.GetFullPath(current), StringComparison.OrdinalIgnoreCase))
+                    return true;
+                using FileStream currentFile = File.OpenRead(current);
+                return currentFile.Length == wantedFile.Length
+                    && SHA256.HashData(wantedFile).AsSpan().SequenceEqual(SHA256.HashData(currentFile));
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+            {
+                SharedLogger.logger.Warn(ex, $"Wallpaper/ImageMatches: Could not compare {wanted} with {current}.");
+                return false;
+            }
+        }
+
+        /// <summary>Stages immutable wallpaper copies before the profile JSON is committed.</summary>
         public static void SaveWallpaperFiles(WallpaperConfig config, string storePath, string profileUUID)
         {
             if (config?.WallpaperSettings is not PictureWallpaperConfig picture)
                 return;
+            if (!Guid.TryParse(profileUUID, out Guid profileId))
+                throw new InvalidDataException($"Invalid profile UUID {profileUUID}.");
 
-            if (!Directory.Exists(storePath))
-                Directory.CreateDirectory(storePath);
-
-            foreach (var mon in picture.MonitorWallpapers)
+            foreach (MonitorWallpaperConfig monitor in picture.MonitorWallpapers)
             {
-                if (string.IsNullOrEmpty(mon.WallpaperFilePath))
+                string source = monitor.WallpaperFilePath;
+                if (string.IsNullOrEmpty(source))
+                    continue;
+                if (IsManagedFile(storePath, source) && File.Exists(source))
                     continue;
 
-                string ext = Path.GetExtension(mon.WallpaperFilePath);
-                if (string.IsNullOrEmpty(ext)) ext = ".png";
-                string dest = Path.Combine(storePath, $"wallpaper-{profileUUID}-{MonitorBoundsHash(mon.MonitorBounds)}{ext}");
-
-                try
-                {
-                    if (string.Equals(Path.GetFullPath(mon.WallpaperFilePath), Path.GetFullPath(dest),
-                                      StringComparison.OrdinalIgnoreCase))
-                    {
-                        mon.WallpaperFilePath = dest;
-                        SharedLogger.logger.Trace($"Wallpaper/SaveWallpaperFiles: Wallpaper for monitor {mon.MonitorHardwareId}/{mon.MonitorConnectorId} already at destination, skipping copy.");
-                        continue;
-                    }
-                }
-                catch { /* invalid path — fall through */ }
-
-                if (!File.Exists(mon.WallpaperFilePath))
-                {
-                    SharedLogger.logger.Warn($"Wallpaper/SaveWallpaperFiles: Source file '{mon.WallpaperFilePath}' does not exist for monitor {mon.MonitorHardwareId}/{mon.MonitorConnectorId}, skipping.");
-                    continue;
-                }
-
-                try
-                {
-                    File.Copy(mon.WallpaperFilePath, dest, overwrite: true);
-                    mon.WallpaperFilePath = dest;
-                    SharedLogger.logger.Trace($"Wallpaper/SaveWallpaperFiles: Saved wallpaper for monitor {mon.MonitorHardwareId}/{mon.MonitorConnectorId} -> {dest}");
-                }
-                catch (Exception ex)
-                {
-                    SharedLogger.logger.Error(ex, $"Wallpaper/SaveWallpaperFiles: Exception copying wallpaper for monitor {mon.MonitorHardwareId}/{mon.MonitorConnectorId}: {ex.Message}");
-                }
+                Directory.CreateDirectory(storePath);
+                string extension = Path.GetExtension(source);
+                if (string.IsNullOrEmpty(extension))
+                    extension = ".png";
+                string destination = Path.Combine(storePath, $"wallpaper-{profileId:D}-{MonitorBoundsHash(monitor.MonitorBounds)}-{Guid.NewGuid():N}{extension}");
+                File.Copy(source, destination, overwrite: false);
+                monitor.WallpaperFilePath = destination;
             }
+        }
+
+        internal static bool IsManagedFile(string storePath, string fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName) || !Path.IsPathFullyQualified(fileName))
+                return false;
+
+            string fullPath = Path.GetFullPath(fileName);
+            return string.Equals(Path.GetDirectoryName(fullPath), Path.GetFullPath(storePath), StringComparison.OrdinalIgnoreCase)
+                && Regex.IsMatch(Path.GetFileName(fullPath), @"^wallpaper-[a-f0-9-]{32,36}-[a-f0-9]{8}(-[a-f0-9]{32})?\.[a-z0-9]+$", RegexOptions.IgnoreCase);
         }
 
         /// <summary>

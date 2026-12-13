@@ -30,7 +30,8 @@ namespace DisplayMagicianShared
         Successful,
         Cancelled,
         Error,
-        Busy
+        Busy,
+        RestoreFailed
     }
 
 
@@ -227,7 +228,7 @@ namespace DisplayMagicianShared
 
         public static bool AddProfile(ProfileItem profile)
         {
-            if (!(profile is ProfileItem) || !InitialiseRepository())
+            if (!(profile is ProfileItem) || !InitialiseRepository() || !profile.PreSave())
                 return false;
 
             SharedLogger.logger.Debug($"ProfileRepository/AddProfile: Adding profile {profile.Name} to our profile repository");
@@ -241,8 +242,6 @@ namespace DisplayMagicianShared
 
                 // Generate the Profile Icon ready to be used
                 SaveProfileIconToCache(profile);
-
-                profile.PreSave();
 
                 // Save the Profiles JSON as it's different
                 if (!SaveProfiles())
@@ -317,19 +316,7 @@ namespace DisplayMagicianShared
                     SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician can't delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename} as the parent folder isn't there.");
                 }
 
-                // attempt to delete all stored per-monitor wallpaper images
-                foreach (MonitorWallpaperConfig mon in ProfileToRemove.WallpaperConfiguration.MonitorWallpapers)
-                {
-                    try
-                    {
-                        if (!string.IsNullOrEmpty(mon.WallpaperFilePath) && File.Exists(mon.WallpaperFilePath))
-                            File.Delete(mon.WallpaperFilePath);
-                    }
-                    catch (Exception ex)
-                    {
-                        SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: Could not delete stored wallpaper file {mon.WallpaperFilePath}: {ex.Message}");
-                    }
-                }
+
 
             }
 
@@ -390,19 +377,7 @@ namespace DisplayMagicianShared
                     SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician can't delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename} as the parent folder isn't there.");
                 }
 
-                // attempt to delete all stored per-monitor wallpaper images
-                foreach (MonitorWallpaperConfig mon in ProfileToRemove.WallpaperConfiguration.MonitorWallpapers)
-                {
-                    try
-                    {
-                        if (!string.IsNullOrEmpty(mon.WallpaperFilePath) && File.Exists(mon.WallpaperFilePath))
-                            File.Delete(mon.WallpaperFilePath);
-                    }
-                    catch (Exception ex)
-                    {
-                        SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: Could not delete stored wallpaper file {mon.WallpaperFilePath}: {ex.Message}");
-                    }
-                }
+
 
             }
 
@@ -464,21 +439,7 @@ namespace DisplayMagicianShared
                     SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician can't delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename} as the parent folder isn't there.");
                 }
 
-                // attempt to delete the wallpaper files
-                foreach (MonitorWallpaperConfig mon in ProfileToRemove.WallpaperConfiguration.MonitorWallpapers)
-                {
-                    try
-                    {
-                        if (!string.IsNullOrEmpty(mon.WallpaperFilePath) && File.Exists(mon.WallpaperFilePath))
-                        {
-                            File.Delete(mon.WallpaperFilePath);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: Exception while deleting wallpaper file {mon.WallpaperFilePath} for profile {ProfileToRemove.Name}.");
-                    }
-                }
+
 
             }
 
@@ -768,7 +729,9 @@ namespace DisplayMagicianShared
 
             SharedLogger.logger.Trace($"ProfileRepository/RecheckIsActiveProfile: Refreshing the current display settings before checking whether profile {profile.Name} is active.");
             UpdateActiveProfile();
-            return IsActiveProfile(profile);
+            return IsActiveProfile(profile)
+                && (profile.WallpaperConfiguration?.WallpaperMode != Wallpaper.Mode.Apply
+                    || Wallpaper.Matches(profile.WallpaperConfiguration, Wallpaper.CaptureCurrentWallpaperConfig()));
         }
 
 
@@ -873,7 +836,6 @@ namespace DisplayMagicianShared
             profile.CopyTo(updated);
             if (!updated.CreateProfileFromCurrentDisplaySettings() || !updated.HasUsableSavedConfiguration(out _))
                 return false;
-            updated.PreSave();
             updated.CopyTo(profile);
             return true;
 
@@ -972,11 +934,35 @@ namespace DisplayMagicianShared
             try
             {
                 _allProfiles.Sort();
+                List<ProfileItem> previous = null;
+                if (File.Exists(_profileStorageJsonFullFileName))
+                {
+                    try
+                    {
+                        previous = ReadProfiles(File.ReadAllText(_profileStorageJsonFullFileName, Encoding.Unicode));
+                    }
+                    catch (Exception ex) when (ex is JsonException || ex is InvalidDataException)
+                    {
+                        SharedLogger.logger.Warn(ex, $"ProfileRepository/SaveProfiles: Could not compare the wallpaper settings in {_profileStorageJsonFullFileName}.");
+                    }
+                }
+                List<ProfileItem> staged = new List<ProfileItem>(_allProfiles.Count);
+                foreach (ProfileItem profile in _allProfiles)
+                {
+                    WallpaperConfig wallpaper = Wallpaper.Copy(profile.WallpaperConfiguration);
+                    if (wallpaper?.WallpaperMode == Wallpaper.Mode.Apply && !(previous?.Any(saved =>
+                        string.Equals(saved.UUID, profile.UUID, StringComparison.OrdinalIgnoreCase) && saved.WallpaperConfiguration == wallpaper) ?? false))
+                    {
+                        Wallpaper.SaveWallpaperFiles(wallpaper, ProfileItem.AppWallpaperPath, profile.UUID);
+                    }
+                    staged.Add(profile.WithWallpaper(wallpaper));
+                }
+
                 ProfileFile file = new ProfileFile
                 {
                     ProfileFileVersion = _profileFileVersion,
                     LastUpdated = DateTime.Now,
-                    Profiles = _allProfiles
+                    Profiles = staged
                 };
                 JsonSerializerSettings settings = new JsonSerializerSettings
                 {
@@ -988,12 +974,54 @@ namespace DisplayMagicianShared
                 };
                 string json = JsonConvert.SerializeObject(file, Formatting.Indented, settings);
                 AtomicFile.WriteAllText(_profileStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadProfiles(candidate));
+                for (int i = 0; i < staged.Count; i++)
+                    _allProfiles[i].WallpaperConfiguration = staged[i].WallpaperConfiguration;
+                PruneWallpaperFiles(staged);
                 return true;
             }
             catch (Exception ex)
             {
                 SharedLogger.logger.Error(ex, $"ProfileRepository/SaveProfiles: Could not save {_profileStorageJsonFullFileName}.");
                 return false;
+            }
+        }
+
+        private static void PruneWallpaperFiles(IEnumerable<ProfileItem> profiles)
+        {
+            string store = ProfileItem.AppWallpaperPath;
+            try
+            {
+                if (!Directory.Exists(store) || (File.GetAttributes(store) & FileAttributes.ReparsePoint) != 0
+                    || (File.GetAttributes(Path.GetDirectoryName(store)) & FileAttributes.ReparsePoint) != 0)
+                    return;
+
+                HashSet<string> referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                void CollectReferences(IEnumerable<ProfileItem> items)
+                {
+                    foreach (ProfileItem profile in items)
+                    {
+                        foreach (var monitor in profile.WallpaperConfiguration?.MonitorWallpapers ?? Enumerable.Empty<MonitorWallpaperConfig>())
+                        {
+                            if (Wallpaper.IsManagedFile(store, monitor.WallpaperFilePath))
+                                referenced.Add(Path.GetFullPath(monitor.WallpaperFilePath));
+                        }
+                    }
+                }
+
+                CollectReferences(profiles);
+                foreach (string backup in Directory.EnumerateFiles(AppProfileStoragePath, _profileStorageJsonFileName + "*.bak"))
+                    CollectReferences(ReadProfiles(File.ReadAllText(backup, Encoding.Unicode)));
+
+                foreach (string path in Directory.EnumerateFiles(store, "wallpaper-*"))
+                {
+                    if (Wallpaper.IsManagedFile(store, path) && !referenced.Contains(path)
+                        && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+                        File.Delete(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                SharedLogger.logger.Warn(ex, $"ProfileRepository/PruneWallpaperFiles: Could not safely clean up unused wallpaper files in {store}.");
             }
         }
 
@@ -1216,10 +1244,12 @@ namespace DisplayMagicianShared
 
             internal DisplayOperation(Mutex mutex) => _mutex = mutex;
 
-            public ApplyProfileResult Apply(ProfileItem profile, CancellationToken cancellationToken = default)
+            public ApplyProfileResult Apply(ProfileItem profile, CancellationToken cancellationToken = default) => Apply(profile, cancellationToken, true);
+
+            public ApplyProfileResult Apply(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                return ApplyProfileCore(profile, cancellationToken);
+                return ApplyProfileCore(profile, cancellationToken, applyLayout);
             }
 
             // Release on the thread that acquired the reservation, after all native work returns.
@@ -1257,112 +1287,106 @@ namespace DisplayMagicianShared
 
         public static ApplyProfileResult ApplyProfile(ProfileItem profile) => ApplyProfile(profile, CancellationToken.None);
 
+
         public static ApplyProfileResult ApplyProfile(ProfileItem profile, CancellationToken cancellationToken)
         {
             using DisplayOperation operation = TryBeginDisplayOperation();
-            return operation == null ? ApplyProfileResult.Busy : operation.Apply(profile, cancellationToken);
+            if (operation == null)
+                return ApplyProfileResult.Busy;
+            if (profile == null || !profile.HasUsableSavedConfiguration(out _))
+                return ApplyProfileResult.Error;
+
+            bool captureWallpaper = profile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
+            ProfileItem original = new ProfileItem();
+            if (!original.CreateProfileFromCurrentDisplaySettings(captureWallpaper)
+                || !original.HasUsableSavedConfiguration(out _)
+                || (captureWallpaper && original.WallpaperConfiguration?.WallpaperSettings == null))
+            {
+                SharedLogger.logger.Warn($"ProfileRepository/ApplyProfile: Could not capture the starting state for {profile.Name}.");
+                return ApplyProfileResult.Error;
+            }
+
+            bool changeLayout = !profile.Equals(original);
+            bool changeWallpaper = !Wallpaper.Matches(profile.WallpaperConfiguration, original.WallpaperConfiguration);
+            if (!changeLayout && !changeWallpaper)
+                return ApplyProfileResult.Successful;
+            if (cancellationToken.IsCancellationRequested)
+                return ApplyProfileResult.Cancelled;
+
+            ApplyProfileResult result = operation.Apply(profile, cancellationToken, changeLayout);
+            if (result == ApplyProfileResult.Successful)
+                return result;
+
+            SharedLogger.logger.Warn($"ProfileRepository/ApplyProfile: Restoring the starting configuration after applying {profile.Name} returned {result}.");
+            return operation.Apply(original, CancellationToken.None, changeLayout) == ApplyProfileResult.Successful
+                ? result
+                : ApplyProfileResult.RestoreFailed;
         }
 
-        private static ApplyProfileResult ApplyProfileCore(ProfileItem profile, CancellationToken cancellationToken)
+        private static ApplyProfileResult ApplyProfileCore(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout)
         {
-            SharedLogger.logger.Trace($"Program/ApplyProfile: Starting");
-            // We try to time the profile display swap
-            Stopwatch stopWatch = new Stopwatch();
-            ApplyProfileResult result = ApplyProfileResult.Error;
-
-            if (profile == null)
-            {
-                SharedLogger.logger.Debug($"ProfileRepository/ApplyProfile: The supplied profile is null! Can't be used.");
+            if (profile == null || !profile.HasUsableSavedConfiguration(out _))
                 return ApplyProfileResult.Error;
-            }
 
-            if (!profile.HasUsableSavedConfiguration(out string errorMessage))
-            {
-                SharedLogger.logger.Error($"ProfileRepository/ApplyProfile: The supplied profile '{profile.Name}' has invalid configuration data and cannot be applied. {errorMessage}");
-                return ApplyProfileResult.Error;
-            }
-
+            Stopwatch timer = Stopwatch.StartNew();
+            _userChangingProfiles = true;
             try
             {
-                // We start the timer just before we attempt the display change
-                stopWatch.Start();
-
-                // We also set the variable that the user is changing profiles
-                _userChangingProfiles = true;
-
-                // We try to use this profile. We apply the profiles the number of times that the user The profiles have checking logic in them
-                for (int i = Math.Max(1, profile.ApplyProfileCount); i > 0; i--)
+                if (applyLayout)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (!(profile.SetActive()))
+                    bool applied = false;
+                    for (int attempt = Math.Max(1, profile.ApplyProfileCount); attempt > 0; attempt--)
                     {
-                        SharedLogger.logger.Error($"ProfileRepository/ApplyProfile: Error applying the {profile.Name} Profile!");
-                        result = ApplyProfileResult.Error;
-                    }
-                    else
-                    {
-                        SharedLogger.logger.Trace($"ProfileRepository/ApplyProfile: Successfully applied the  {profile.Name} Profile!");
-                        result = ApplyProfileResult.Successful;
-                    }
-
-                    if (i > 1 && profile.ApplyProfileDelay > 0 && profile.ApplyProfileDelay <= 1000)
-                    {
-                        // we have more than one profile attempt to go, so delay the requested amount, converting seconds to milliseconds.
-                        // Note - usiong THread.Sleep instead of Task.Delay, as this is not a UI thread and we want to delay this thread.
-                        if (cancellationToken.WaitHandle.WaitOne(profile.ApplyProfileDelay * 1000))
+                        cancellationToken.ThrowIfCancellationRequested();
+                        applied = profile.SetActive();
+                        if (attempt > 1 && profile.ApplyProfileDelay > 0 && profile.ApplyProfileDelay <= 1000
+                            && cancellationToken.WaitHandle.WaitOne(profile.ApplyProfileDelay * 1000))
                             cancellationToken.ThrowIfCancellationRequested();
                     }
+
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!applied)
+                        return ApplyProfileResult.Error;
+
+                    bool verified = false;
+                    for (int check = 0; check < 3 && !verified; check++)
+                    {
+                        if (check > 0 && cancellationToken.WaitHandle.WaitOne(250))
+                            cancellationToken.ThrowIfCancellationRequested();
+                        ProfileItem actual = new ProfileItem();
+                        verified = actual.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false) && profile.Equals(actual);
+                    }
+                    if (!verified)
+                    {
+                        SharedLogger.logger.Warn($"ProfileRepository/ApplyProfileCore: The active display layout could not be verified for {profile.Name}.");
+                        return ApplyProfileResult.Error;
+                    }
                 }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                if (profile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply
+                    && !Wallpaper.Matches(profile.WallpaperConfiguration, Wallpaper.CaptureCurrentWallpaperConfig())
+                    && !Wallpaper.Apply(profile.WallpaperConfiguration))
+                    return ApplyProfileResult.Error;
+
+                cancellationToken.ThrowIfCancellationRequested();
+                UpdateActiveProfile();
+                return ApplyProfileResult.Successful;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                result = ApplyProfileResult.Cancelled;
+                return ApplyProfileResult.Cancelled;
             }
             catch (Exception ex)
             {
-                SharedLogger.logger.Error(ex, $"ProfileRepository/ApplyProfile: Failed to complete changing the Windows Display layout");
-                result = ApplyProfileResult.Error;
+                SharedLogger.logger.Error(ex, $"ProfileRepository/ApplyProfileCore: Failed to apply {profile.Name}.");
+                return ApplyProfileResult.Error;
             }
             finally
             {
-                TimeSpan ts;
-                string resultString = "failed";
-                try
-                {
-                    // If the applying path info worked, then we attempt to set the desktop background if needed
-                    if (result == ApplyProfileResult.Successful && profile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply)
-                    {
-                        if (Wallpaper.Apply(profile.WallpaperConfiguration))
-                        {
-                            SharedLogger.logger.Trace($"Program/ApplyProfile: We attempted to apply the desktop wallpaper configuration for profile {profile.Name}, and it worked!");
-                        }
-                        else
-                        {
-                            result = ApplyProfileResult.Error;
-                            SharedLogger.logger.Warn($"Program/ApplyProfile: We attempted to apply the desktop wallpaper configuration for profile {profile.Name}, and it failed :(");
-                        }
-                    }
-                    // We stop the stop watch
-                    stopWatch.Stop();
-                    // Pause for a bit to let things settle
-                    Thread.Sleep(200);
-                    // Get the elapsed time as a TimeSpan value.
-                    ts = stopWatch.Elapsed;
-                    if (result == ApplyProfileResult.Successful)
-                    {
-                        resultString = "was successful";
-                        ProfileRepository.UpdateActiveProfile();
-
-                    }
-                    // Display the TimeSpan time and result.
-                }
-                finally
-                {
-                    _userChangingProfiles = false;
-                }
-                SharedLogger.logger.Debug($"ProfileRepository/ApplyProfile: Display change attempt took {ts.Minutes}:{ts.Seconds}.{ts.Milliseconds} and {resultString}.");
+                _userChangingProfiles = false;
+                SharedLogger.logger.Debug($"ProfileRepository/ApplyProfileCore: Attempt for {profile.Name} took {timer.Elapsed}.");
             }
-            return result;
         }
 
         #endregion

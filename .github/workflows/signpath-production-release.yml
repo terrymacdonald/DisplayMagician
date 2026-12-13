@@ -24,6 +24,8 @@ jobs:
       SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
       SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
       SIGNPATH_POLICY_SLUG: release-signing
+      NextProductionUpdatePublisher: ${{ vars.SIGNPATH_NEXT_RELEASE_PUBLISHER }}
+      ProductionUpdatePublisher: ${{ vars.SIGNPATH_RELEASE_PUBLISHER }}
       IdentityPackagePublisherOverride: ${{ vars.SIGNPATH_RELEASE_PUBLISHER }}
 
     steps:

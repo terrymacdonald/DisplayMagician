@@ -45,10 +45,6 @@ namespace DisplayMagician.UIForms
         List<StopProgram> _stopPrograms = new List<StopProgram>();
         private AudioProfileItem _audioProfileToUse = null;
         private ShortcutItem _shortcutToEdit = null;
-        private bool _overrideAudioSpeakerVolume = false;
-        private bool _overrideAudioMicrophoneVolume = false;
-        private int _overrideAudioSpeakerVolumeLevel = 50;
-        private int _overrideAudioMicrophoneVolumeLevel = 50;
         private Game _selectedGame = null;
         private App _selectedApp = null;
         private string _selectedAppId = "";
@@ -384,10 +380,10 @@ namespace DisplayMagician.UIForms
                         _selectedImage,
                         _availableImages,
                         _audioProfileToUse,
-                        _overrideAudioSpeakerVolume,
-                        _overrideAudioSpeakerVolumeLevel,
-                        _overrideAudioMicrophoneVolume,
-                        _overrideAudioMicrophoneVolumeLevel,
+                        cb_override_speaker_volume.Checked,
+                        (int)nud_speaker_volume.Value,
+                        cb_override_microphone_volume.Checked,
+                        (int)nud_microphone_volume.Value,
                         _startPrograms,
                         _afterPrograms,
                         _stopPrograms,
@@ -440,10 +436,10 @@ namespace DisplayMagician.UIForms
                         _selectedImage,
                         _availableImages,
                         _audioProfileToUse,
-                        _overrideAudioSpeakerVolume,
-                        _overrideAudioSpeakerVolumeLevel,
-                        _overrideAudioMicrophoneVolume,
-                        _overrideAudioMicrophoneVolumeLevel,
+                        cb_override_speaker_volume.Checked,
+                        (int)nud_speaker_volume.Value,
+                        cb_override_microphone_volume.Checked,
+                        (int)nud_microphone_volume.Value,
                         _startPrograms,
                         _afterPrograms,
                         _stopPrograms,
@@ -503,10 +499,10 @@ namespace DisplayMagician.UIForms
                         _availableImages,
                         _appToUse.AppToUse.AppLibraryType,
                         _audioProfileToUse,
-                        _overrideAudioSpeakerVolume,
-                        _overrideAudioSpeakerVolumeLevel,
-                        _overrideAudioMicrophoneVolume,
-                        _overrideAudioMicrophoneVolumeLevel,
+                        cb_override_speaker_volume.Checked,
+                        (int)nud_speaker_volume.Value,
+                        cb_override_microphone_volume.Checked,
+                        (int)nud_microphone_volume.Value,
                         _startPrograms,
                         _afterPrograms,
                         _stopPrograms,
@@ -529,10 +525,10 @@ namespace DisplayMagician.UIForms
                         _displayPermanence,
                         _audioPermanence,
                         _audioProfileToUse,
-                        _overrideAudioSpeakerVolume,
-                        _overrideAudioSpeakerVolumeLevel,
-                        _overrideAudioMicrophoneVolume,
-                        _overrideAudioMicrophoneVolumeLevel,
+                        cb_override_speaker_volume.Checked,
+                        (int)nud_speaker_volume.Value,
+                        cb_override_microphone_volume.Checked,
+                        (int)nud_microphone_volume.Value,
                         _startPrograms,
                         _afterPrograms,
                         _stopPrograms,

@@ -676,19 +676,22 @@ namespace DisplayMagicianShared
             profile.ProfileTightestBitmap = ProfileTightestBitmap;
             profile.ProfileDisplayIdentifiers = ProfileDisplayIdentifiers;
             profile._screens = _screens;
-            profile.WallpaperConfiguration = WallpaperConfiguration;
+            profile.WallpaperConfiguration = Wallpaper.Copy(WallpaperConfiguration);
             profile.ApplyProfileCount = ApplyProfileCount;
             profile.ApplyProfileDelay = ApplyProfileDelay;
             profile.ForceExplorerRestart = ForceExplorerRestart;
             return true;
         }
 
+        internal ProfileItem WithWallpaper(WallpaperConfig configuration)
+        {
+            ProfileItem copy = (ProfileItem)MemberwiseClone();
+            copy.WallpaperConfiguration = configuration;
+            return copy;
+        }
+
         public virtual bool PreSave()
         {
-            // Persist captured wallpaper images to the app store (deferred from capture time)
-            if (WallpaperConfiguration.WallpaperMode == Wallpaper.Mode.Apply)
-                Wallpaper.SaveWallpaperFiles(WallpaperConfiguration, AppWallpaperPath, UUID);
-
             // Return if it is valid and we should continue
             return HasUsableSavedConfiguration(out _);
         }
@@ -1185,7 +1188,7 @@ namespace DisplayMagicianShared
                     SharedLogger.logger.Info($"ProfileItem/SetActive: ProfileItem successfully applied your display profile contained within {Name}.");
                 }
             
-                return true;
+                return !errorApplyingSomething;
             }
             catch (Exception ex)
             {

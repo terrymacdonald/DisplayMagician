@@ -10,6 +10,13 @@ Production releases are submitted to SignPath.io for code signing after the buil
 
 Production signing requests require manual approval before SignPath will sign the release.
 
+## In-app update verification
+
+DisplayMagician verifies the installer hash, Windows Authenticode trust, publisher, and file version before requesting elevation.
+Production builds embed the publisher from SIGNPATH_RELEASE_PUBLISHER. Test builds can verify the publisher from SIGNPATH_TEST_PUBLISHER on the test feed.
+
+A certificate renewal that retains the same trusted subject requires no publisher change. For a subject change, set SIGNPATH_NEXT_RELEASE_PUBLISHER to the new subject and publish a transition release signed by the current publisher. Once clients have received that release, switch SIGNPATH_RELEASE_PUBLISHER and retire the transitional publisher setting.
+
 ## Team roles
 
 ### Authors / Committers

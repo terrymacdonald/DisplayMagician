@@ -408,7 +408,7 @@ namespace DisplayMagician.UIForms
             nud_speaker_volume.Enabled = false;
             nud_speaker_volume.Location = new System.Drawing.Point(240, 507);
             nud_speaker_volume.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
-            nud_speaker_volume.Maximum = new decimal(new int[] { 1440, 0, 0, 0 });
+            nud_speaker_volume.Maximum = new decimal(new int[] { 100, 0, 0, 0 });
             nud_speaker_volume.Name = "nud_speaker_volume";
             nud_speaker_volume.Size = new System.Drawing.Size(50, 26);
             nud_speaker_volume.TabIndex = 9;
@@ -432,7 +432,7 @@ namespace DisplayMagician.UIForms
             nud_microphone_volume.Enabled = false;
             nud_microphone_volume.Location = new System.Drawing.Point(600, 507);
             nud_microphone_volume.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
-            nud_microphone_volume.Maximum = new decimal(new int[] { 1440, 0, 0, 0 });
+            nud_microphone_volume.Maximum = new decimal(new int[] { 100, 0, 0, 0 });
             nud_microphone_volume.Name = "nud_microphone_volume";
             nud_microphone_volume.Size = new System.Drawing.Size(50, 26);
             nud_microphone_volume.TabIndex = 11;
