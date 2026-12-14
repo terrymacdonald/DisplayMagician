@@ -416,8 +416,12 @@ namespace DisplayMagicianShared
         /// <param name="delayInMs">Delay in milliseconds to wait after applying the profile.</param>
         /// <param name="missingDeviceNames">Any audio device names that did not become available before timeout.</param>
         /// <returns>true if profile applied and all devices became available; false if devices were still missing at timeout or if an exception occurs.</returns>
-        public bool TrySetActive(int timeoutInMs, int delayInMs, out List<string> missingDeviceNames)
+        public bool TrySetActive(int timeoutInMs, int delayInMs, out List<string> missingDeviceNames) =>
+            TrySetActive(timeoutInMs, delayInMs, out missingDeviceNames, out _);
+
+        public bool TrySetActive(int timeoutInMs, int delayInMs, out List<string> missingDeviceNames, out Func<bool> restoreEndpointSettings)
         {
+            restoreEndpointSettings = null;
             missingDeviceNames = new List<string>();
             if (!AudioProfileRepository.CanAccessAudioSettings || WindowsAudioConfig == null)
             {
@@ -428,7 +432,7 @@ namespace DisplayMagicianShared
             try
             {
                 using WindowsAudioController controller = new WindowsAudioController();
-                return TryApplyAudioProfile(controller, WindowsAudioConfig, Name, timeoutInMs, delayInMs, out missingDeviceNames);
+                return TryApplyAudioProfile(controller, WindowsAudioConfig, Name, timeoutInMs, delayInMs, out missingDeviceNames, out restoreEndpointSettings);
             }
             catch (Exception ex)
             {
@@ -438,8 +442,9 @@ namespace DisplayMagicianShared
         }
 
         private static bool TryApplyAudioProfile(IWindowsAudioController controller, AudioProfile settings, string name,
-            int timeoutInMs, int delayInMs, out List<string> missingDeviceNames)
+            int timeoutInMs, int delayInMs, out List<string> missingDeviceNames, out Func<bool> restoreEndpointSettings)
         {
+            restoreEndpointSettings = null;
             var endpoints = new List<WindowsAudioWrapper.Models.AudioEndpointReference>();
             if (settings.Playback?.IsPlaybackEnabled == true)
                 endpoints.AddRange(new[] { settings.Playback.MultimediaDevice, settings.Playback.ConsoleDevice, settings.Playback.CommunicationsDevice });
@@ -486,6 +491,9 @@ namespace DisplayMagicianShared
                 return false;
             }
 
+            AudioEndpointRollback endpointRollback = AudioEndpointRollback.Capture(controller, settings);
+            restoreEndpointSettings = endpointRollback.Restore;
+
             try
             {
                 if (controller.ApplyProfile(settings)?.Successful == true)
@@ -499,6 +507,25 @@ namespace DisplayMagicianShared
             {
                 SharedLogger.logger.Warn(ex, $"AudioProfileItem/TrySetActive: An error interrupted the application of {name}.");
             }
+
+            if (endpointRollback.Restore())
+                restoreEndpointSettings = null;
+
+            // Endpoint settings are restored from their own snapshots. Reapply only the original defaults and visibility.
+            original.Playback.IsVolumeEnabled = false;
+            original.Playback.IsMuteEnabled = false;
+            original.Playback.IsFormatEnabled = false;
+            original.Playback.IsSpeakerConfigurationEnabled = false;
+            original.Playback.IsAudioEnhancementsEnabled = false;
+            original.Playback.IsChannelVolumeEnabled = false;
+            original.Recording.IsVolumeEnabled = false;
+            original.Recording.IsMuteEnabled = false;
+            original.Recording.IsFormatEnabled = false;
+            original.Recording.IsAudioEnhancementsEnabled = false;
+            original.Recording.IsChannelVolumeEnabled = false;
+            foreach (var endpoint in new[] { original.Playback.MultimediaDevice, original.Playback.ConsoleDevice, original.Playback.CommunicationsDevice,
+                original.Recording.MultimediaDevice, original.Recording.ConsoleDevice, original.Recording.CommunicationsDevice })
+                endpoint?.ApoFxProperties?.Clear();
 
             try
             {

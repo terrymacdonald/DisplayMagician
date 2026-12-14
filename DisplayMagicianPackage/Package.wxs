@@ -23,8 +23,12 @@
 		<WixVariable Id="WixUIDialogBmp" Value="WixUIDialogBmp.png" />
 		<WixVariable Id="WixUILicenseRtf" Value="EULA_en-us.rtf" />
 		
-		<!-- A full uninstall must stop the app before its files and per-user data are removed. -->
-		<util:CloseApplication Id="CloseDisplayMagician" Condition='REMOVE~="ALL"' RebootPrompt="no" Target="DisplayMagician.exe" TerminateProcess="0" />
+		<!-- Check before a major upgrade can invoke the previous MSI or a full uninstall can remove files. -->
+		<util:CloseApplication Id="CloseDisplayMagician" Condition='WIX_UPGRADE_DETECTED OR REMOVE~="ALL" OR (Installed AND &amp;Main=2)'
+			Target="DisplayMagician.exe" RebootPrompt="no" PromptToContinue="yes" Property="DisplayMagicianStillRunning"
+			Description="Exit DisplayMagician from its system tray menu, wait for any active shortcut to finish restoring its settings, then select Retry." />
+		<CustomAction Id="RequireDisplayMagicianExit"
+			Error="Exit DisplayMagician from its system tray menu, wait for its settings to be restored, and run setup again." />
 		
 		<!-- Use DisplayMagician's WixUI_InstallDir variant so uninstall can optionally clean user data -->
 		<Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
@@ -45,6 +49,9 @@
 		</UI>
 
 		<InstallExecuteSequence>
+			<Custom Action="override Wix4CloseApplications_$(sys.BUILDARCHSHORT)" Before="RequireDisplayMagicianExit" />
+			<Custom Action="RequireDisplayMagicianExit" Before="InstallValidate" Condition="DisplayMagicianStillRunning" />
+
 			<!-- Register sparse MSIX after files are copied (install/upgrade only) -->
 			<Custom Action="SetRegisterIdentityPkgCommand" After="InstallFiles" Condition="NOT Installed OR REINSTALL" />
 			<Custom Action="RegisterIdentityPkg" After="SetRegisterIdentityPkgCommand" Condition="NOT Installed OR REINSTALL" />

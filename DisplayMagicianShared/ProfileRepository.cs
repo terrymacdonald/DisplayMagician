@@ -209,7 +209,9 @@ namespace DisplayMagicianShared
 
         #region Class Methods
         //public static bool InitialiseRepository(FORCED_VIDEO_MODE forcedVideoMode = FORCED_VIDEO_MODE.DETECT)
-        public static bool InitialiseRepository()
+        public static bool InitialiseRepository() => InitialiseRepository(interactiveRecovery: true);
+
+        public static bool InitialiseRepository(bool interactiveRecovery)
         {
             /*if (!SetVideoCardMode(forcedVideoMode))
             {
@@ -218,7 +220,7 @@ namespace DisplayMagicianShared
 
             if (!_profilesLoaded)
             {
-                if (!LoadProfiles())
+                if (!LoadProfiles(interactiveRecovery))
                 {
                     return false;
                 }
@@ -765,7 +767,7 @@ namespace DisplayMagicianShared
         }
 
 
-        private static bool LoadProfiles()
+        private static bool LoadProfiles(bool interactiveRecovery = true)
         {
             SharedLogger.logger.Debug($"ProfileRepository/LoadProfiles: Loading profiles from {_profileStorageJsonFullFileName} into the Profile Repository");
 
@@ -794,7 +796,7 @@ namespace DisplayMagicianShared
             try
             {
                 List<ProfileItem> profiles = AtomicFile.ReadWithBackup(_profileStorageJsonFullFileName, Encoding.Unicode, ReadProfiles,
-                    backup => MessageBox.Show(Form.ActiveForm, $"The Display Profiles file could not be loaded. Restore the validated backup at\n\n{backup}?",
+                    backup => interactiveRecovery && MessageBox.Show(Form.ActiveForm, $"The Display Profiles file could not be loaded. Restore the validated backup at\n\n{backup}?",
                         "Display Profiles Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes);
                 if (profiles != null)
                 {
@@ -810,8 +812,11 @@ namespace DisplayMagicianShared
             {
                 _profilesLoadFailed = true;
                 SharedLogger.logger.Error(ex, $"ProfileRepository/LoadProfiles: Could not load {_profileStorageJsonFullFileName}.");
-                MessageBox.Show(Form.ActiveForm, $"The Display Profiles could not be loaded from\n\n{_profileStorageJsonFullFileName}\n\nThe file has been preserved. Restore a backup and restart DisplayMagician to edit profiles.",
-                    "Error Loading Display Profiles", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (interactiveRecovery)
+                {
+                    MessageBox.Show(Form.ActiveForm, $"The Display Profiles could not be loaded from\n\n{_profileStorageJsonFullFileName}\n\nThe file has been preserved. Restore a backup and restart DisplayMagician to edit profiles.",
+                        "Error Loading Display Profiles", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
                 return false;
             }
             finally

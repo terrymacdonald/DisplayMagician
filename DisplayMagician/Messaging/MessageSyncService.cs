@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -11,25 +10,16 @@ using System.Threading.Tasks;
 using DisplayMagicianShared;
 using DisplayMagicianShared.Windows;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace DisplayMagician.Messaging
 {
     public sealed class MessageSyncService
     {
-        private sealed class DownloadedMessageBody
-        {
-            public DownloadedMessageBody(byte[] bytes, string content)
-            {
-                Bytes = bytes;
-                Content = content;
-            }
-
-            public byte[] Bytes { get; }
-            public string Content { get; }
-        }
-
         private const int CurrentSchemaVersion = 1;
         private const int MaxStoredMessages = 50;
+        private const int MaximumTextBytes = 1024 * 1024;
+        internal const int MaximumImageBytes = 16 * 1024 * 1024;
         private static readonly TimeSpan DailyInterval = TimeSpan.FromHours(24);
         private static readonly HashSet<string> SupportedFormats = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -37,7 +27,6 @@ namespace DisplayMagician.Messaging
             "md",
             "markdown"
         };
-        private static readonly Regex MessageMediaUrlPattern = new Regex(@"(?<url>(?:https?://[^\s\""'<>\)\]]+)?/messages/media/(?<id>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}))", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private readonly HttpClient _httpClient;
         private readonly NLog.Logger _logger;
@@ -59,11 +48,11 @@ namespace DisplayMagician.Messaging
         {
             try
             {
-                Directory.CreateDirectory(_messagesFolderPath);
-                if (!File.Exists(_storePath))
+                lock (_storeLock)
                 {
-                    SaveStore(new MessageStoreDocument());
-                    _logger.Info($"MessageSyncService/EnsureStorage: Created new message index store at {_storePath}.");
+                    Directory.CreateDirectory(_messagesFolderPath);
+                    if (!File.Exists(_storePath) && !File.Exists(_storePath + ".bak"))
+                        SaveStore(new MessageStoreDocument());
                 }
             }
             catch (Exception ex)
@@ -130,13 +119,8 @@ namespace DisplayMagician.Messaging
 
         public async Task<MessageSyncResult> SyncMessagesAsync(string appVersion, CancellationToken cancellationToken, MessageManifestDocument suppliedManifest = null, Uri suppliedManifestUri = null, bool authoritativeSnapshot = false)
         {
-            MessageStoreDocument store;
-            lock (_storeLock)
-            {
-                store = LoadStore();
-                store.LastAttemptCheckUtc = DateTime.UtcNow;
-                SaveStore(store);
-            }
+            MessageStoreDocument store = LoadStore();
+            store.LastAttemptCheckUtc = DateTime.UtcNow;
 
             _logger.Trace($"MessageSyncService/SyncMessagesAsync: Starting sync (manifestUrl={_manifestUrl}, appVersion={appVersion}, existingMessages={store.Messages.Count}).");
 
@@ -160,111 +144,27 @@ namespace DisplayMagician.Messaging
             bool hasDeferredMessages = manifest.HasDeferredEntries;
             List<string> pendingBodyDeletes = new List<string>();
 
-            if (authoritativeSnapshot && !manifest.HasDeferredEntries)
-            {
-                HashSet<string> snapshotIds = new HashSet<string>(
-                    (manifest.Messages ?? new List<MessageManifestEntry>())
-                        .Where(entry => entry != null && Guid.TryParse(entry.Id, out _))
-                        .Select(entry => entry.Id),
-                    StringComparer.OrdinalIgnoreCase);
-
-                foreach (LocalMessage localMessage in store.Messages.Where(message => !snapshotIds.Contains(message.Id)).ToList())
-                {
-                    store.Messages.Remove(localMessage);
-                    pendingBodyDeletes.Add(localMessage.MarkdownFileName);
-                    _logger.Info($"MessageSyncService/SyncMessagesAsync: Removed message id={localMessage.Id} because it is absent from the authoritative client sync snapshot.");
-                }
-            }
-
+            List<(MessageManifestEntry Entry, string Format)> eligible = new List<(MessageManifestEntry, string)>();
             foreach (MessageManifestEntry entry in manifest.Messages ?? new List<MessageManifestEntry>())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-
                 if (!TryValidateEntry(entry, seenIds))
                 {
+                    hasDeferredMessages = true;
                     continue;
                 }
 
-                // Process retraction and message deletion directly in metadata flow
-                if (entry.Status != null && entry.Status.Equals("deleted", StringComparison.OrdinalIgnoreCase))
-                {
-                    LocalMessage localToRemove = store.Messages.FirstOrDefault(m => m.Id.Equals(entry.Id, StringComparison.OrdinalIgnoreCase));
-                    if (localToRemove != null)
-                    {
-                        store.Messages.Remove(localToRemove);
-                        pendingBodyDeletes.Add(localToRemove.MarkdownFileName);
-                        _logger.Info($"MessageSyncService/SyncMessagesAsync: Retracted and deleted message id={entry.Id} based on manifest tombstone.");
-                    }
-                    continue;
-                }
-
-                // Explicit testing of message format for future compatibility
-                string format = entry.Format;
-                if (string.IsNullOrWhiteSpace(format))
-                {
-                    string urlToCheck = entry.Url;
-                    if (!string.IsNullOrWhiteSpace(urlToCheck))
-                    {
-                        if (urlToCheck.EndsWith(".html", StringComparison.OrdinalIgnoreCase) || urlToCheck.EndsWith(".htm", StringComparison.OrdinalIgnoreCase))
-                        {
-                            format = "html";
-                        }
-                        else
-                        {
-                            format = "md";
-                        }
-                    }
-                    else
-                    {
-                        format = "md";
-                    }
-                }
-                format = format.ToLowerInvariant();
+                bool deleted = string.Equals(entry.Status, "deleted", StringComparison.OrdinalIgnoreCase);
+                string format = entry.Format?.Trim().ToLowerInvariant();
+                if (string.IsNullOrEmpty(format))
+                    format = entry.Url?.EndsWith(".htm", StringComparison.OrdinalIgnoreCase) == true
+                        || entry.Url?.EndsWith(".html", StringComparison.OrdinalIgnoreCase) == true ? "html" : "md";
                 if (format == "markdown")
-                {
                     format = "md";
-                }
 
-                if (!SupportedFormats.Contains(format))
+                if (deleted || !SupportedFormats.Contains(format) || !IsEligibleForClient(entry, appVersion, currentVendorIds))
                 {
-                    _logger.Warn($"MessageSyncService/SyncMessagesAsync: Skipping message id={entry.Id} due to unsupported format '{format}'. Supported formats are (html, md, markdown).");
-                    continue;
-                }
-
-                string messageKind = GetMessageKind(entry);
-
-                LocalMessage existing = store.Messages.FirstOrDefault(m => m.Id.Equals(entry.Id, StringComparison.OrdinalIgnoreCase));
-                if (existing != null)
-                {
-                    // Check if the local content matches the manifest before skipping a download.
-                    string checkPath = Path.Combine(_messagesFolderPath, existing.MarkdownFileName);
-                    if (File.Exists(checkPath) && string.Equals(existing.Sha256?.Trim(), entry.Sha256?.Trim(), StringComparison.OrdinalIgnoreCase)
-                        && await IsFileHashValidAsync(checkPath, entry.Sha256, cancellationToken).ConfigureAwait(false))
-                    {
-                        try
-                        {
-                            if (!await SyncDeclaredMessageMediaAsync(manifestUri, entry.Media, cancellationToken).ConfigureAwait(false))
-                            {
-                                hasDeferredMessages = true;
-                                continue;
-                            }
-
-                            UpdateLocalMessageMetadata(existing, entry, format, messageKind);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.Warn(ex, $"MessageSyncService/SyncMessagesAsync: Failed to backfill media for existing message id={entry.Id}.");
-                            hasDeferredMessages = true;
-                        }
-
-                        _logger.Trace($"MessageSyncService/SyncMessagesAsync: Skipping existing valid message id={entry.Id}.");
-                        continue;
-                    }
-
-                }
-
-                if (!IsEligibleForClient(entry, appVersion, currentVendorIds))
-                {
+                    LocalMessage existing = store.Messages.FirstOrDefault(m => string.Equals(m.Id, entry.Id, StringComparison.OrdinalIgnoreCase));
                     if (existing != null)
                     {
                         store.Messages.Remove(existing);
@@ -273,66 +173,80 @@ namespace DisplayMagician.Messaging
                     continue;
                 }
 
+                eligible.Add((entry, format));
+            }
+
+            bool completeSnapshot = authoritativeSnapshot && !hasDeferredMessages;
+            var orderedEntries = eligible.OrderByDescending(item => item.Entry.PublishedUtc ?? item.Entry.StartUtc ?? DateTime.MinValue)
+                .ThenBy(item => item.Entry.Id, StringComparer.OrdinalIgnoreCase);
+            List<(MessageManifestEntry Entry, string Format)> selected;
+            if (completeSnapshot)
+            {
+                selected = orderedEntries.Take(MaxStoredMessages).ToList();
+                HashSet<string> eligibleIds = eligible.Select(item => item.Entry.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (LocalMessage message in store.Messages.Where(message => !eligibleIds.Contains(message.Id)).ToList())
+                {
+                    store.Messages.Remove(message);
+                    pendingBodyDeletes.Add(message.MarkdownFileName);
+                }
+            }
+            else
+            {
+                // A partial manifest cannot displace messages it may have omitted.
+                HashSet<string> storedIds = store.Messages.Select(message => message.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                selected = orderedEntries.Where(item => storedIds.Contains(item.Entry.Id))
+                    .Concat(orderedEntries.Where(item => !storedIds.Contains(item.Entry.Id)).Take(Math.Max(0, MaxStoredMessages - store.Messages.Count)))
+                    .ToList();
+            }
+
+            foreach ((MessageManifestEntry entry, string format) in selected)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string messageKind = GetMessageKind(entry);
+
+                LocalMessage existing = store.Messages.FirstOrDefault(m => m.Id.Equals(entry.Id, StringComparison.OrdinalIgnoreCase));
                 string targetUrl = entry.Url;
-                DownloadedMessageBody downloadedBody = await DownloadMarkdownAsync(manifestUri, targetUrl, cancellationToken).ConfigureAwait(false);
-                string content = downloadedBody?.Content;
-
-                // Compute and verify hash if provided in manifest
-                bool isHashValid = true;
-                if (downloadedBody != null && !string.IsNullOrWhiteSpace(entry.Sha256))
-                {
-                    try
-                    {
-                        string computedHash = ComputeSha256(downloadedBody.Bytes);
-                        if (!computedHash.Equals(entry.Sha256.Trim(), StringComparison.OrdinalIgnoreCase))
-                        {
-                            isHashValid = false;
-                            _logger.Warn($"MessageSyncService/SyncMessagesAsync: Hash mismatch for message id={entry.Id}. Expected: '{entry.Sha256}', Computed: '{computedHash}'.");
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.Warn(ex, $"MessageSyncService/SyncMessagesAsync: Exception while calculating SHA-256 for message id={entry.Id}.");
-                        isHashValid = false;
-                    }
-                }
-
-                if (content == null || !isHashValid)
-                {
-                    hasDeferredMessages = true;
-                    continue;
-                }
-
                 string safeFileName = BuildSafeFileName($"{entry.Id}-{entry.Sha256}", format);
                 string fullPath = Path.Combine(_messagesFolderPath, safeFileName);
-                string temporaryPath = fullPath + ".tmp";
                 try
                 {
-                    await File.WriteAllBytesAsync(temporaryPath, downloadedBody.Bytes, cancellationToken).ConfigureAwait(false);
+                    bool cached = await IsFileHashValidAsync(fullPath, entry.Sha256, MaximumTextBytes, cancellationToken).ConfigureAwait(false);
+                    if (!cached && existing != null && !string.Equals(existing.MarkdownFileName, safeFileName, StringComparison.OrdinalIgnoreCase)
+                        && await IsFileHashValidAsync(Path.Combine(_messagesFolderPath, existing.MarkdownFileName), entry.Sha256, MaximumTextBytes, cancellationToken).ConfigureAwait(false))
+                    {
+                        cached = true;
+                        safeFileName = existing.MarkdownFileName;
+                    }
+
+                    byte[] downloadedBody = null;
+                    if (!cached)
+                    {
+                        downloadedBody = await DownloadMarkdownAsync(manifestUri, targetUrl, cancellationToken).ConfigureAwait(false);
+                        if (downloadedBody == null)
+                        {
+                            hasDeferredMessages = true;
+                            continue;
+                        }
+                        if (!string.IsNullOrWhiteSpace(entry.Sha256)
+                            && !string.Equals(ComputeSha256(downloadedBody), entry.Sha256.Trim(), StringComparison.OrdinalIgnoreCase))
+                        {
+                            _logger.Warn($"MessageSyncService/SyncMessagesAsync: Body hash verification failed for message id={entry.Id}.");
+                            hasDeferredMessages = true;
+                            continue;
+                        }
+                    }
+
                     if (!await SyncDeclaredMessageMediaAsync(manifestUri, entry.Media, cancellationToken).ConfigureAwait(false))
                     {
-                        File.Delete(temporaryPath);
                         hasDeferredMessages = true;
                         continue;
                     }
-
-                    File.Copy(temporaryPath, fullPath, true);
-                    File.Delete(temporaryPath);
+                    if (downloadedBody != null)
+                        await WriteCachedFileAsync(fullPath, downloadedBody, cancellationToken).ConfigureAwait(false);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
-                    _logger.Warn(ex, $"MessageSyncService/SyncMessagesAsync: Failed to write message file (messageId={entry.Id}, markdownPath={fullPath}, sourceUrl={targetUrl}).");
-                    try
-                    {
-                        if (File.Exists(temporaryPath))
-                        {
-                            File.Delete(temporaryPath);
-                        }
-                    }
-                    catch (Exception cleanupException)
-                    {
-                        _logger.Warn(cleanupException, $"MessageSyncService/SyncMessagesAsync: Failed to remove temporary message file (messageId={entry.Id}, temporaryPath={temporaryPath}).");
-                    }
+                    _logger.Warn(ex, $"MessageSyncService/SyncMessagesAsync: Failed to cache message id={entry.Id}, path={fullPath}.");
                     hasDeferredMessages = true;
                     continue;
                 }
@@ -376,7 +290,17 @@ namespace DisplayMagician.Messaging
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            PruneToMaxMessages(store, pendingBodyDeletes);
+            if (completeSnapshot && store.Messages.Count > MaxStoredMessages)
+            {
+                // Keep a cached older message until a newer replacement has successfully arrived.
+                var priority = orderedEntries.Select((item, index) => (item.Entry.Id, Index: index))
+                    .ToDictionary(item => item.Id, item => item.Index, StringComparer.OrdinalIgnoreCase);
+                foreach (LocalMessage message in store.Messages.OrderBy(message => priority[message.Id]).Skip(MaxStoredMessages).ToList())
+                {
+                    store.Messages.Remove(message);
+                    pendingBodyDeletes.Add(message.MarkdownFileName);
+                }
+            }
             if (!hasDeferredMessages)
                 store.LastSuccessfulCheckUtc = DateTime.UtcNow;
 
@@ -402,10 +326,14 @@ namespace DisplayMagician.Messaging
                 }
             }
 
-            foreach (string markdownFileName in pendingBodyDeletes.Distinct(StringComparer.OrdinalIgnoreCase))
+            HashSet<string> retainedBodies = store.Messages.Select(message => message.MarkdownFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (string markdownFileName in pendingBodyDeletes.Distinct(StringComparer.OrdinalIgnoreCase).Where(name => !retainedBodies.Contains(name)))
             {
                 TryDeleteMarkdownFile(markdownFileName);
             }
+
+            if (completeSnapshot && !hasDeferredMessages)
+                PruneUnusedMedia(selected.SelectMany(item => item.Entry.Media ?? new List<MessageManifestMedia>()));
 
             _logger.Info($"MessageSyncService/SyncMessagesAsync: Sync finished (newMessages={newMessages}, totalMessages={store.Messages.Count}, unread={store.Messages.Count(m => !m.IsRead)}).");
 
@@ -422,14 +350,16 @@ namespace DisplayMagician.Messaging
         {
             try
             {
-                using HttpResponseMessage response = await _httpClient.GetAsync(_manifestUrl, cancellationToken).ConfigureAwait(false);
+                using CancellationTokenSource deadline = CreateDownloadDeadline(cancellationToken);
+                using HttpResponseMessage response = await _httpClient.GetAsync(_manifestUrl, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
                     _logger.Warn($"MessageSyncService/DownloadManifestAsync: Manifest request failed (url={_manifestUrl}, statusCode={(int)response.StatusCode}, reason={response.ReasonPhrase}).");
                     return null;
                 }
 
-                string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                byte[] bytes = await ReadBoundedContentAsync(response.Content, MaximumTextBytes, deadline.Token).ConfigureAwait(false);
+                string json = DecodeMessageBody(bytes, response.Content.Headers.ContentType?.CharSet).TrimStart('\uFEFF');
                 if (string.IsNullOrWhiteSpace(json))
                 {
                     _logger.Warn($"MessageSyncService/DownloadManifestAsync: Manifest at {_manifestUrl} was empty.");
@@ -438,14 +368,14 @@ namespace DisplayMagician.Messaging
 
                 return JsonConvert.DeserializeObject<MessageManifestDocument>(json);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 _logger.Warn(ex, $"MessageSyncService/DownloadManifestAsync: Could not fetch or parse manifest (url={_manifestUrl}).");
                 return null;
             }
         }
 
-        private async Task<DownloadedMessageBody> DownloadMarkdownAsync(Uri manifestUri, string markdownUrl, CancellationToken cancellationToken)
+        private async Task<byte[]> DownloadMarkdownAsync(Uri manifestUri, string markdownUrl, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(markdownUrl))
             {
@@ -459,14 +389,15 @@ namespace DisplayMagician.Messaging
                     ? absolute
                     : new Uri(manifestUri, markdownUrl);
 
-                using HttpResponseMessage response = await _httpClient.GetAsync(resolved, cancellationToken).ConfigureAwait(false);
+                using CancellationTokenSource deadline = CreateDownloadDeadline(cancellationToken);
+                using HttpResponseMessage response = await _httpClient.GetAsync(resolved, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
                     _logger.Warn($"MessageSyncService/DownloadMarkdownAsync: Markdown request failed (manifestUrl={manifestUri}, sourceMarkdownUrl={markdownUrl}, resolvedUrl={resolved}, statusCode={(int)response.StatusCode}, reason={response.ReasonPhrase}).");
                     return null;
                 }
 
-                byte[] bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+                byte[] bytes = await ReadBoundedContentAsync(response.Content, MaximumTextBytes, deadline.Token).ConfigureAwait(false);
                 string markdown = DecodeMessageBody(bytes, response.Content.Headers.ContentType?.CharSet);
                 if (string.IsNullOrWhiteSpace(markdown))
                 {
@@ -474,9 +405,9 @@ namespace DisplayMagician.Messaging
                     return null;
                 }
 
-                return new DownloadedMessageBody(bytes, markdown);
+                return bytes;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 _logger.Warn(ex, $"MessageSyncService/DownloadMarkdownAsync: Failed to fetch markdown (manifestUrl={manifestUri}, sourceMarkdownUrl={markdownUrl}).");
                 return null;
@@ -583,56 +514,6 @@ namespace DisplayMagician.Messaging
             return true;
         }
 
-        private async Task SyncMessageMediaAsync(Uri manifestUri, string content, CancellationToken cancellationToken)
-        {
-            if (string.IsNullOrWhiteSpace(content))
-            {
-                return;
-            }
-
-            string mediaFolderPath = Path.Combine(_messagesFolderPath, "media");
-            Directory.CreateDirectory(mediaFolderPath);
-            foreach (Match match in MessageMediaUrlPattern.Matches(content))
-            {
-                string mediaId = match.Groups["id"].Value;
-                if (Directory.EnumerateFiles(mediaFolderPath, mediaId + ".*").Any())
-                {
-                    continue;
-                }
-
-                try
-                {
-                    string mediaUrl = match.Groups["url"].Value;
-                    Uri mediaUri = Uri.TryCreate(mediaUrl, UriKind.Absolute, out Uri absolute)
-                        ? absolute
-                        : new Uri(manifestUri, mediaUrl);
-                    using HttpResponseMessage response = await _httpClient.GetAsync(mediaUri, cancellationToken).ConfigureAwait(false);
-                    if (!response.IsSuccessStatusCode)
-                    {
-                        _logger.Warn($"MessageSyncService/SyncMessageMediaAsync: Media request failed (mediaUrl={mediaUri}, statusCode={(int)response.StatusCode}, reason={response.ReasonPhrase}).");
-                        continue;
-                    }
-
-                    string extension = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() switch
-                    {
-                        "image/jpeg" => ".jpg",
-                        "image/gif" => ".gif",
-                        "image/webp" => ".webp",
-                        "image/svg+xml" => ".svg",
-                        _ => ".png",
-                    };
-                    byte[] mediaBytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-                    string mediaFilePath = Path.Combine(mediaFolderPath, mediaId + extension);
-                    await File.WriteAllBytesAsync(mediaFilePath, mediaBytes, cancellationToken).ConfigureAwait(false);
-                    _logger.Trace($"MessageSyncService/SyncMessageMediaAsync: Stored media locally (mediaUrl={mediaUri}, mediaPath={mediaFilePath}).");
-                }
-                catch (Exception ex)
-                {
-                    _logger.Warn(ex, $"MessageSyncService/SyncMessageMediaAsync: Failed to download media id={mediaId}.");
-                }
-            }
-        }
-
         private async Task<bool> SyncDeclaredMessageMediaAsync(Uri manifestUri, IEnumerable<MessageManifestMedia> mediaEntries, CancellationToken cancellationToken)
         {
             if (mediaEntries == null)
@@ -651,7 +532,7 @@ namespace DisplayMagician.Messaging
                 }
 
                 string mediaFilePath = Path.Combine(mediaFolderPath, media.Sha256.ToLowerInvariant() + extension);
-                if (File.Exists(mediaFilePath) && await IsFileHashValidAsync(mediaFilePath, media.Sha256, cancellationToken).ConfigureAwait(false))
+                if (File.Exists(mediaFilePath) && await IsFileHashValidAsync(mediaFilePath, media.Sha256, MaximumImageBytes, cancellationToken).ConfigureAwait(false))
                 {
                     continue;
                 }
@@ -659,26 +540,24 @@ namespace DisplayMagician.Messaging
                 Uri mediaUri = Uri.TryCreate(media.Url, UriKind.Absolute, out Uri absolute) ? absolute : new Uri(manifestUri, media.Url);
                 try
                 {
-                    using HttpResponseMessage response = await _httpClient.GetAsync(mediaUri, cancellationToken).ConfigureAwait(false);
+                    using CancellationTokenSource deadline = CreateDownloadDeadline(cancellationToken);
+                    using HttpResponseMessage response = await _httpClient.GetAsync(mediaUri, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
                     if (!response.IsSuccessStatusCode)
                     {
                         _logger.Warn($"MessageSyncService/SyncDeclaredMessageMediaAsync: Media request failed (statusCode={(int)response.StatusCode}).");
                         return false;
                     }
 
-                    byte[] mediaBytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+                    byte[] mediaBytes = await ReadBoundedContentAsync(response.Content, MaximumImageBytes, deadline.Token).ConfigureAwait(false);
                     if (!string.Equals(ComputeSha256(mediaBytes), media.Sha256, StringComparison.OrdinalIgnoreCase))
                     {
                         _logger.Warn("MessageSyncService/SyncDeclaredMessageMediaAsync: Static media hash verification failed.");
                         return false;
                     }
 
-                    string temporaryPath = mediaFilePath + ".tmp";
-                    await File.WriteAllBytesAsync(temporaryPath, mediaBytes, cancellationToken).ConfigureAwait(false);
-                    File.Copy(temporaryPath, mediaFilePath, true);
-                    File.Delete(temporaryPath);
+                    await WriteCachedFileAsync(mediaFilePath, mediaBytes, cancellationToken).ConfigureAwait(false);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
                     _logger.Warn(ex, "MessageSyncService/SyncDeclaredMessageMediaAsync: Failed to download static media.");
                     return false;
@@ -725,10 +604,60 @@ namespace DisplayMagician.Messaging
             return BitConverter.ToString(sha256.ComputeHash(bytes)).Replace("-", string.Empty).ToLowerInvariant();
         }
 
-        private static async Task<bool> IsFileHashValidAsync(string filePath, string expectedHash, CancellationToken cancellationToken)
+        private static async Task<bool> IsFileHashValidAsync(string filePath, string expectedHash, int maximumBytes, CancellationToken cancellationToken)
         {
-            byte[] bytes = await File.ReadAllBytesAsync(filePath, cancellationToken).ConfigureAwait(false);
-            return string.Equals(ComputeSha256(bytes), expectedHash, StringComparison.OrdinalIgnoreCase);
+            if (!IsSha256(expectedHash?.Trim()) || !File.Exists(filePath))
+                return false;
+
+            using FileStream stream = File.OpenRead(filePath);
+            if (stream.Length == 0 || stream.Length > maximumBytes)
+                return false;
+
+            using System.Security.Cryptography.SHA256 sha256 = System.Security.Cryptography.SHA256.Create();
+            byte[] hash = await sha256.ComputeHashAsync(stream, cancellationToken).ConfigureAwait(false);
+            return string.Equals(Convert.ToHexString(hash), expectedHash.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static CancellationTokenSource CreateDownloadDeadline(CancellationToken cancellationToken)
+        {
+            CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(30));
+            return deadline;
+        }
+
+        internal static async Task<byte[]> ReadBoundedContentAsync(HttpContent content, int maximumBytes, CancellationToken cancellationToken)
+        {
+            if (content.Headers.ContentLength > maximumBytes)
+                throw new InvalidDataException($"Message download exceeds the {maximumBytes}-byte limit.");
+
+            using Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using MemoryStream result = new MemoryStream();
+            byte[] buffer = new byte[8192];
+            while (true)
+            {
+                int count = Math.Min(buffer.Length, maximumBytes + 1 - (int)result.Length);
+                int read = await stream.ReadAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                    return result.ToArray();
+                if (result.Length + read > maximumBytes)
+                    throw new InvalidDataException($"Message download exceeds the {maximumBytes}-byte limit.");
+                result.Write(buffer, 0, read);
+            }
+        }
+
+        private static async Task WriteCachedFileAsync(string path, byte[] bytes, CancellationToken cancellationToken)
+        {
+            string temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                await File.WriteAllBytesAsync(temporaryPath, bytes, cancellationToken).ConfigureAwait(false);
+                File.Move(temporaryPath, path, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath))
+                    File.Delete(temporaryPath);
+            }
         }
 
         private string GetMessageKind(MessageManifestEntry entry)
@@ -830,34 +759,35 @@ namespace DisplayMagician.Messaging
             return vendorIds;
         }
 
-        private void PruneToMaxMessages(MessageStoreDocument store, ICollection<string> pendingBodyDeletes)
+        private void PruneUnusedMedia(IEnumerable<MessageManifestMedia> media)
         {
-            if (store.Messages.Count <= MaxStoredMessages)
+            HashSet<string> retainedMedia = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (MessageManifestMedia item in media)
             {
-                return;
+                if (IsSha256(item?.Sha256) && TryGetMediaExtension(item.ContentType, out string extension))
+                    retainedMedia.Add(item.Sha256 + extension);
             }
 
-            List<LocalMessage> ordered = store.Messages
-                .OrderBy(m => m.ReceivedUtc)
-                .ThenBy(m => m.PublishedUtc ?? DateTime.MaxValue)
-                .ToList();
-
-            while (ordered.Count > MaxStoredMessages)
+            string folder = Path.Combine(_messagesFolderPath, "media");
+            try
             {
-                LocalMessage toRemove = ordered[0];
-                ordered.RemoveAt(0);
-                pendingBodyDeletes.Add(toRemove.MarkdownFileName);
-            }
+                if (!Directory.Exists(folder) || (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0
+                    || (File.GetAttributes(_messagesFolderPath) & FileAttributes.ReparsePoint) != 0)
+                    return;
 
-            int removedCount = store.Messages.Count - ordered.Count;
-            if (removedCount > 0)
+                foreach (string path in Directory.EnumerateFiles(folder))
+                {
+                    string name = Path.GetFileName(path);
+                    if (IsSha256(Path.GetFileNameWithoutExtension(name))
+                        && (Path.GetExtension(name).ToLowerInvariant() is ".png" or ".jpg" or ".gif" or ".webp")
+                        && !retainedMedia.Contains(name) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+                        File.Delete(path);
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                _logger.Info($"MessageSyncService/PruneToMaxMessages: Pruned {removedCount} old message(s) to enforce max={MaxStoredMessages}.");
+                _logger.Warn(ex, $"MessageSyncService/PruneUnusedMedia: Could not prune cached media in {folder}.");
             }
-
-            store.Messages = ordered
-                .OrderByDescending(m => m.ReceivedUtc)
-                .ToList();
         }
 
         private void TryDeleteMarkdownFile(string markdownFileName)
@@ -887,20 +817,8 @@ namespace DisplayMagician.Messaging
             {
                 try
                 {
-                    Directory.CreateDirectory(_messagesFolderPath);
-                    if (!File.Exists(_storePath))
-                    {
-                        return new MessageStoreDocument();
-                    }
-
-                    string json = File.ReadAllText(_storePath);
-                    if (string.IsNullOrWhiteSpace(json))
-                    {
-                        return new MessageStoreDocument();
-                    }
-
-                    MessageStoreDocument store = JsonConvert.DeserializeObject<MessageStoreDocument>(json);
-                    return store ?? new MessageStoreDocument();
+                    return AtomicFile.ReadWithBackup(_storePath, Encoding.UTF8, ReadStore, _ => true)
+                        ?? new MessageStoreDocument();
                 }
                 catch (Exception ex)
                 {
@@ -908,6 +826,20 @@ namespace DisplayMagician.Messaging
                     return new MessageStoreDocument();
                 }
             }
+        }
+
+        private static MessageStoreDocument ReadStore(string json)
+        {
+            JObject document = JObject.Parse(json);
+            MessageStoreDocument store = document.ToObject<MessageStoreDocument>();
+            if (store?.SchemaVersion > CurrentSchemaVersion)
+                throw new NotSupportedException($"Message index schema {store.SchemaVersion} is newer than supported schema {CurrentSchemaVersion}.");
+            if (store == null || document.GetValue("messages", StringComparison.OrdinalIgnoreCase) is not JArray
+                || store.Messages == null || store.Messages.Any(message => message == null || !Guid.TryParse(message.Id, out _)
+                    || string.IsNullOrWhiteSpace(message.MarkdownFileName) || Path.GetFileName(message.MarkdownFileName) != message.MarkdownFileName
+                    || Path.GetExtension(message.MarkdownFileName).ToLowerInvariant() is not (".md" or ".html" or ".htm")))
+                throw new InvalidDataException("The message index contains invalid message records.");
+            return store;
         }
 
         private bool SaveStore(MessageStoreDocument store)
@@ -918,7 +850,7 @@ namespace DisplayMagician.Messaging
                 {
                     Directory.CreateDirectory(_messagesFolderPath);
                     string json = JsonConvert.SerializeObject(store, Formatting.Indented);
-                    AtomicFile.WriteAllText(_storePath, json, Encoding.UTF8);
+                    AtomicFile.WriteAllText(_storePath, json, Encoding.UTF8, data => ReadStore(data));
                     return true;
                 }
                 catch (Exception ex)

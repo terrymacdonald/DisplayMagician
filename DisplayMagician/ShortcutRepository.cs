@@ -642,6 +642,7 @@ namespace DisplayMagician
             AudioProfileItem rollbackAudioProfile = null;
             bool restoreDisplay = false;
             bool restoreAudio = false;
+            Func<bool> restoreAudioEndpoints = null;
             bool cleanupComplete = false;
 
             // Run pre-game start/stop programs in UI Priority order (interleaved)
@@ -824,6 +825,11 @@ namespace DisplayMagician
                 {
                     ReleaseMonitoringResources();
                 }
+
+                // Audio endpoints supplied by HDMI or DisplayPort may disappear during display rollback.
+                if (restoreAudioEndpoints != null && !restoreAudioEndpoints())
+                    failures.Add("Settings on one or more audio devices used by the shortcut could not be restored.");
+                restoreAudioEndpoints = null;
 
                 if (restoreDisplay)
                 {
@@ -1189,19 +1195,23 @@ namespace DisplayMagician
                 while (!cancelToken.IsCancellationRequested)
                 {
                     restoreAudio = true;
-                    bool applied = targetAudio.TrySetActive(timeout, 500, out List<string> missingAudioDeviceNames);
+                    bool applied = targetAudio.TrySetActive(timeout, 500, out List<string> missingAudioDeviceNames, out restoreAudioEndpoints);
                     if (cancelToken.IsCancellationRequested)
                         return RunShortcutResult.Cancelled;
                     if (applied)
                     {
                         restoreAudio = shortcutToUse.AudioPermanence == ShortcutPermanence.Temporary;
+                        if (!restoreAudio)
+                            restoreAudioEndpoints = null;
                         break;
                     }
 
                     AudioApplyFailureAction action = AskAudioApplyFailureAction(missingAudioDeviceNames);
-                    if (action == AudioApplyFailureAction.Retry)
+                    if (restoreAudioEndpoints != null && restoreAudioEndpoints())
+                        restoreAudioEndpoints = null;
+                    if (action == AudioApplyFailureAction.Retry && restoreAudioEndpoints == null)
                         continue;
-                    if (action == AudioApplyFailureAction.Cancel)
+                    if (action == AudioApplyFailureAction.Cancel || action == AudioApplyFailureAction.Retry)
                         return RunShortcutResult.Cancelled;
 
                     if (RestoreOriginalAudioProfile(out _))

@@ -320,7 +320,7 @@ namespace DisplayMagicianShared.Windows
 
         private bool _initialised = false;
         private WINDOWS_DISPLAY_CONFIG? _activeDisplayConfig;
-        public List<string> _allConnectedDisplayIdentifiers;
+        public List<string> _allConnectedDisplayIdentifiers = new List<string>();
 
         // To detect redundant calls
         private bool _disposed = false;
@@ -333,11 +333,6 @@ namespace DisplayMagicianShared.Windows
             SharedLogger.logger.Trace("WinLibrary/WinLibrary: Intialising Windows CCD library interface");
             _initialised = true;
 
-            // Set the DPI awareness for the process this thread is running within so that the DPI calls return the right values at the right times
-            CCDImport.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT.DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED);
-
-            _activeDisplayConfig = GetActiveConfig();
-            _allConnectedDisplayIdentifiers = GetAllConnectedDisplayIdentifiers();
         }
 
         ~WinLibrary()
@@ -384,11 +379,9 @@ namespace DisplayMagicianShared.Windows
         {
             get
             {
-                if (_activeDisplayConfig == null)
-                {
-                    _activeDisplayConfig = default(WINDOWS_DISPLAY_CONFIG);
-                }
-                return _activeDisplayConfig.Value;
+                if (!_activeDisplayConfig.HasValue)
+                    UpdateActiveConfig();
+                return _activeDisplayConfig ?? CreateDefaultConfig();
             }
         }
 
@@ -396,7 +389,7 @@ namespace DisplayMagicianShared.Windows
         {
             get
             {
-                return _activeDisplayConfig.Value.DisplayIdentifiers;
+                return ActiveDisplayConfig.DisplayIdentifiers;
             }
         }
 
@@ -745,8 +738,11 @@ namespace DisplayMagicianShared.Windows
             SharedLogger.logger.Trace($"WinLibrary/UpdateActiveConfig: Updating the currently active config");
             try
             {
-                _activeDisplayConfig = GetActiveConfig();
-                _allConnectedDisplayIdentifiers = GetAllConnectedDisplayIdentifiers();
+                if (!_activeDisplayConfig.HasValue)
+                    CCDImport.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT.DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED);
+                WINDOWS_DISPLAY_CONFIG activeConfig = GetActiveConfig();
+                GetAllConnectedDisplayIdentifiers();
+                _activeDisplayConfig = activeConfig;
             }
             catch (Exception ex)
             {
@@ -852,41 +848,29 @@ namespace DisplayMagicianShared.Windows
             // First of all generate the current displayIdentifiers
             windowsDisplayConfig.DisplayIdentifiers = GetCurrentDisplayIdentifiers();
 
-            // Next, extract the UID entries for the displays as that's what the Path IDs are normally supposed to be
-            // This is how we know the actual target id's ofd the monitors currently connected
-            Regex rx = new Regex(@"UID(?<uid>\d+)#", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-            HashSet<uint> physicalTargetIdsAvailable = new HashSet<uint>();
-            foreach (string displayIdentifier in windowsDisplayConfig.DisplayIdentifiers)
-            {
-                MatchCollection mc = rx.Matches(displayIdentifier);
-                if (mc.Count > 0)
-                {
-                    physicalTargetIdsAvailable.Add(UInt32.Parse(mc[0].Groups["uid"].Value));
-                }
-            }
+            Array.Resize(ref paths, (int)pathCount);
+            Array.Resize(ref modes, (int)modeCount);
+            windowsDisplayConfig.DisplayAdapters = GetAllAdapterIDs(out DISPLAYCONFIG_PATH_INFO[] availablePaths);
 
-            // Now cycle through the paths and grab the state information we need
-            // and map the adapter name to adapter id
-            // and populate the display source information
+            bool activeOnly = (selector & QDC.QDC_ONLY_ACTIVE_PATHS) != 0;
+            bool allPaths = (selector & QDC.QDC_ALL_PATHS) != 0;
+            if (activeOnly)
+                RepairCloneTargetIds(paths, modes, availablePaths);
 
             // Set the DPI awareness for the process this thread is running within so that the DPI calls return the right values
             CCDImport.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-            List<uint> targetPathIdsToChange = new List<uint>();
-            List<uint> targetModeIdsToChange = new List<uint>();
-            List<uint> targetIdsFound = new List<uint>();
-            List<uint> replacementIds = new List<uint>();
-            bool isClonedProfile = false;
+            HashSet<(ulong AdapterId, uint SourceId)> activeSources = new HashSet<(ulong, uint)>();
             for (int i = 0; i < paths.Length; i++)
             {
 
-                if (selector == QDC.QDC_ONLY_ACTIVE_PATHS && paths[i].TargetInfo.TargetInUse == false)
+                if (activeOnly && !paths[i].TargetInfo.TargetInUse)
                 {
                     SharedLogger.logger.Trace($"WinLibrary/GetWindowsDisplayConfig: Skipping display target {paths[i].TargetInfo.Id} as we only want displays currently in use");
                     continue;
                 }
 
-                if (selector == QDC.QDC_ALL_PATHS && paths[i].TargetInfo.TargetAvailable == false)
+                if (allPaths && !paths[i].TargetInfo.TargetAvailable)
                 {
                     SharedLogger.logger.Trace($"WinLibrary/GetWindowsDisplayConfig: Skipping display target {paths[i].TargetInfo.Id} as we want all available displays and this one isn't available");
                     continue;
@@ -897,19 +881,9 @@ namespace DisplayMagicianShared.Windows
                 bool gotAdvancedColorInfo = false;
                 bool gotSdrWhiteLevel = false;
 
-                // Figure out if this path has a physical targetId, and if it doesn't store it
-                if (physicalTargetIdsAvailable.Contains(paths[i].TargetInfo.Id))
-                {
-                    targetIdsFound.Add(paths[i].TargetInfo.Id);
-                }
-                else
-                {
-                    // Add to the list of physical path target ids we need to patch later
-                    targetPathIdsToChange.Add(paths[i].TargetInfo.Id);
-                }
-
-                // Track if this display is a cloned path
-                bool isClonedPath = false;
+                bool isClonedPath = (paths[i].Flags & DISPLAYCONFIG_PATH_FLAGS.DISPLAYCONFIG_PATH_ACTIVE) != 0
+                    && !activeSources.Add((paths[i].SourceInfo.AdapterId.Value, paths[i].SourceInfo.Id));
+                windowsDisplayConfig.IsCloned |= isClonedPath;
 
                 // Get the Windows Scaling DPI per display
                 DPIScalingInfo sourceDPIScalingInfo = GetDPISettings(paths[i].SourceInfo.AdapterId, paths[i].SourceInfo.Id, paths[i].TargetInfo.Id);
@@ -941,33 +915,20 @@ namespace DisplayMagicianShared.Windows
                 if (err == WIN32STATUS.ERROR_SUCCESS)
                 {
 
-                    //gotSourceDeviceName = true;
-                    // Store it for later
-                    if (windowsDisplayConfig.DisplaySources.ContainsKey(sourceInfo.ViewGdiDeviceName))
+                    if (!windowsDisplayConfig.DisplaySources.TryGetValue(sourceInfo.ViewGdiDeviceName, out List<DISPLAY_SOURCE> sources))
                     {
-                        // We already have at least one display using this source, so we need to add the other cloned display to the existing list
-                        DISPLAY_SOURCE ds = new DISPLAY_SOURCE();
-                        ds.AdapterId = paths[i].SourceInfo.AdapterId;
-                        ds.SourceId = paths[i].SourceInfo.Id;
-                        ds.TargetId = paths[i].TargetInfo.Id;
-                        ds.SourceDPIScalingInfo = sourceDPIScalingInfo;
-                        windowsDisplayConfig.DisplaySources[sourceInfo.ViewGdiDeviceName].Add(ds);
-                        isClonedPath = true;
-                        isClonedProfile = true;
-                        windowsDisplayConfig.IsCloned = true;
-                    }
-                    else
-                    {
-                        // This is the first display to use this source
-                        List<DISPLAY_SOURCE> sources = new List<DISPLAY_SOURCE>();
-                        DISPLAY_SOURCE ds = new DISPLAY_SOURCE();
-                        ds.AdapterId = paths[i].SourceInfo.AdapterId;
-                        ds.SourceId = paths[i].SourceInfo.Id;
-                        ds.TargetId = paths[i].TargetInfo.Id;
-                        ds.SourceDPIScalingInfo = sourceDPIScalingInfo;
-                        sources.Add(ds);
+                        sources = new List<DISPLAY_SOURCE>();
                         windowsDisplayConfig.DisplaySources.Add(sourceInfo.ViewGdiDeviceName, sources);
                     }
+
+                    sources.Add(new DISPLAY_SOURCE
+                    {
+                        AdapterId = paths[i].SourceInfo.AdapterId,
+                        SourceId = paths[i].SourceInfo.Id,
+                        TargetId = paths[i].TargetInfo.Id,
+                        SourceDPIScalingInfo = sourceDPIScalingInfo,
+                        DevicePath = GetTargetDevicePath(paths[i].TargetInfo)
+                    });
 
                     SharedLogger.logger.Trace($"WinLibrary/GetWindowsDisplayConfig: Found Display Source {sourceInfo.ViewGdiDeviceName} for source {paths[i].SourceInfo.Id}.");
                 }
@@ -1096,106 +1057,6 @@ namespace DisplayMagicianShared.Windows
             // Set the DPI awareness for the process this thread is running within so that the DPI calls return the right values
             CCDImport.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT.DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED);
 
-            // Get all the DisplayAdapters currently in the system
-            // This will be used for windows to translate the adapter details beween reboots
-            windowsDisplayConfig.DisplayAdapters = GetAllAdapterIDs();
-
-            // Go through the list of physicalTargetIdsAvailable
-            // ignore the ones that were found
-            // if one was not found, then
-            // go through the modes
-            // patch the target
-            if (isClonedProfile)
-            {
-                // Figure out which available displays are unused (in path priority order)
-                foreach (var physicalTargetId in physicalTargetIdsAvailable)
-                {
-                    if (!targetIdsFound.Contains(physicalTargetId))
-                    {
-                        // this is a candidate physical target id to use as a replacement
-                        replacementIds.Add(physicalTargetId);
-                    }
-                }
-
-                // Now go through and figure out a mapping of old target id to new replacement id
-                Dictionary<uint, uint> targetIdMap = new Dictionary<uint, uint>();
-                for (int i = 0; i < targetPathIdsToChange.Count; i++)
-                {
-                    uint targetPathId = targetPathIdsToChange[i];
-                    if (i < replacementIds.Count)
-                    {
-                        targetIdMap[targetPathId] = replacementIds[i];
-                    }
-                }
-
-
-                // Now we need to go through the list of paths again and patch the 'cloned' displays with a real display ID so the config works
-                for (int i = 0; i < paths.Length; i++)
-                {
-                    if (targetIdMap.ContainsKey(paths[i].TargetInfo.Id))
-                    {
-                        // Patch the cloned ids with a real working one!
-                        paths[i].TargetInfo.Id = targetIdMap[paths[i].TargetInfo.Id];
-                    }
-                }
-
-                // And then we need to go through the list of modes again and patch the 'cloned' displays with a real display ID so the display layout is right in cloned displays
-                for (int i = 0; i < modes.Length; i++)
-                {
-                    // We only change the ids that match in InfoType for target displays
-                    if (modes[i].InfoType == DISPLAYCONFIG_MODE_INFO_TYPE.DISPLAYCONFIG_MODE_INFO_TYPE_TARGET && targetIdMap.ContainsKey(modes[i].Id))
-                    {
-                        // Patch the cloned ids with a real working one!
-                        modes[i].Id = targetIdMap[modes[i].Id];
-                    }
-                }
-
-                // And then we need to go through the list of display sources and patch the 'cloned' displays with a real display ID so the display layout is right in cloned displays
-                for (int i = 0; i < windowsDisplayConfig.DisplaySources.Count; i++)
-                {
-                    string key = windowsDisplayConfig.DisplaySources.ElementAt(i).Key;
-                    DISPLAY_SOURCE[] dsList = windowsDisplayConfig.DisplaySources.ElementAt(i).Value.ToArray();
-                    for (int j = 0; j < dsList.Length; j++)
-                    {
-                        // We only change the ids that match in InfoType for target displays
-                        if (targetIdMap.ContainsKey(dsList[j].TargetId))
-                        {
-                            // Patch the cloned ids with a real working one!
-                            dsList[j].TargetId = targetIdMap[dsList[j].TargetId];
-
-                        }
-                    }
-                    windowsDisplayConfig.DisplaySources[key] = dsList.ToList();
-                }
-            }
-
-            // Now we need to find the DevicePaths for the DisplaySources (as at this point the cloned display sources have been corrected)
-            for (int i = 0; i < windowsDisplayConfig.DisplaySources.Count; i++)
-            {
-                string key = windowsDisplayConfig.DisplaySources.ElementAt(i).Key;
-                DISPLAY_SOURCE[] dsList = windowsDisplayConfig.DisplaySources.ElementAt(i).Value.ToArray();
-                for (int j = 0; j < dsList.Length; j++)
-                {
-                    // get display target name
-                    var targetInfo = new DISPLAYCONFIG_TARGET_DEVICE_NAME();
-                    targetInfo.Header.Type = DISPLAYCONFIG_DEVICE_INFO_TYPE.DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
-                    targetInfo.Header.Size = (uint)Marshal.SizeOf<DISPLAYCONFIG_TARGET_DEVICE_NAME>();
-                    targetInfo.Header.AdapterId = dsList[j].AdapterId;
-                    targetInfo.Header.Id = dsList[j].TargetId;
-                    err = CCDImport.DisplayConfigGetDeviceInfo(ref targetInfo);
-                    if (err == WIN32STATUS.ERROR_SUCCESS)
-                    {
-                        SharedLogger.logger.Trace($"WinLibrary/GetWindowsDisplayConfig: Successfully got the target info from {dsList[j].TargetId}.");
-                        dsList[j].DevicePath = targetInfo.MonitorDevicePath;
-                    }
-                    else
-                    {
-                        SharedLogger.logger.Warn($"WinLibrary/GetWindowsDisplayConfig: WARNING - DisplayConfigGetDeviceInfo returned WIN32STATUS {err} when trying to get the target info for display #{dsList[j].TargetId}");
-                    }
-                }
-                windowsDisplayConfig.DisplaySources[key] = dsList.ToList();
-            }
-
             // Record the taskbar locations for each display
             SharedLogger.logger.Trace($"WinLibrary/SetActiveConfig: Recording the taskbar locations for each display");
             windowsDisplayConfig.TaskbarPositions = TaskbarHelper.GetTaskbarPositions();
@@ -1206,6 +1067,72 @@ namespace DisplayMagicianShared.Windows
             windowsDisplayConfig.GdiDisplaySettings = GetGdiDisplaySettings();
 
             return windowsDisplayConfig;
+        }
+
+        private static string GetTargetDevicePath(DISPLAYCONFIG_PATH_TARGET_INFO target)
+        {
+            DISPLAYCONFIG_TARGET_DEVICE_NAME targetName = new DISPLAYCONFIG_TARGET_DEVICE_NAME();
+            targetName.Header.Type = DISPLAYCONFIG_DEVICE_INFO_TYPE.DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+            targetName.Header.Size = (uint)Marshal.SizeOf<DISPLAYCONFIG_TARGET_DEVICE_NAME>();
+            targetName.Header.AdapterId = target.AdapterId;
+            targetName.Header.Id = target.Id;
+
+            WIN32STATUS result = CCDImport.DisplayConfigGetDeviceInfo(ref targetName);
+            if (result == WIN32STATUS.ERROR_SUCCESS)
+                return targetName.MonitorDevicePath ?? string.Empty;
+
+            SharedLogger.logger.Warn($"WinLibrary/GetTargetDevicePath: Could not get the device path for adapter {target.AdapterId.Value}, target {target.Id} ({result}).");
+            return string.Empty;
+        }
+
+        private static void RepairCloneTargetIds(DISPLAYCONFIG_PATH_INFO[] paths, DISPLAYCONFIG_MODE_INFO[] modes, DISPLAYCONFIG_PATH_INFO[] availablePaths)
+        {
+            var cloneGroups = paths.Where(path => path.TargetInfo.TargetInUse)
+                .GroupBy(path => (path.SourceInfo.AdapterId.Value, path.SourceInfo.Id))
+                .Where(group => group.Count() > 1);
+            var occupied = paths.GroupBy(path => (path.TargetInfo.AdapterId.Value, path.TargetInfo.Id))
+                .ToDictionary(group => group.Key, group => group.Count());
+            var available = availablePaths.Where(path => path.TargetInfo.TargetAvailable)
+                .GroupBy(path => (path.TargetInfo.AdapterId.Value, path.TargetInfo.Id))
+                .ToDictionary(group => group.Key, group => group.First().TargetInfo);
+            var candidates = new Dictionary<(ulong Adapter, uint Id), (ulong Adapter, uint Id)>();
+
+            foreach (DISPLAYCONFIG_PATH_INFO path in cloneGroups.SelectMany(group => group))
+            {
+                var original = (path.TargetInfo.AdapterId.Value, path.TargetInfo.Id);
+                if (occupied[original] != 1)
+                    continue;
+
+                string devicePath = GetTargetDevicePath(path.TargetInfo);
+                Match uid = Regex.Match(devicePath, @"UID(?<uid>\d+)#", RegexOptions.IgnoreCase);
+                if (!uid.Success || !uint.TryParse(uid.Groups["uid"].Value, out uint physicalId) || physicalId == path.TargetInfo.Id)
+                    continue;
+
+                var physical = (path.TargetInfo.AdapterId.Value, physicalId);
+                if (!occupied.ContainsKey(physical) && available.TryGetValue(physical, out DISPLAYCONFIG_PATH_TARGET_INFO target)
+                    && string.Equals(devicePath, GetTargetDevicePath(target), StringComparison.OrdinalIgnoreCase))
+                {
+                    candidates.Add(original, physical);
+                }
+                else
+                {
+                    SharedLogger.logger.Debug($"WinLibrary/RepairCloneTargetIds: Keeping target {original.Id} on adapter {original.Value}; reported monitor UID {physicalId} could not be matched to an unused target.");
+                }
+            }
+
+            var replacements = candidates.GroupBy(candidate => candidate.Value).Where(group => group.Count() == 1)
+                .Select(group => group.Single()).ToDictionary(candidate => candidate.Key, candidate => candidate.Value.Id);
+            for (int i = 0; i < paths.Length; i++)
+            {
+                if (replacements.TryGetValue((paths[i].TargetInfo.AdapterId.Value, paths[i].TargetInfo.Id), out uint id))
+                    paths[i].TargetInfo.Id = id;
+            }
+            for (int i = 0; i < modes.Length; i++)
+            {
+                if (modes[i].InfoType == DISPLAYCONFIG_MODE_INFO_TYPE.DISPLAYCONFIG_MODE_INFO_TYPE_TARGET
+                    && replacements.TryGetValue((modes[i].AdapterId.Value, modes[i].Id), out uint id))
+                    modes[i].Id = id;
+            }
         }
 
         public Dictionary<string, GDI_DISPLAY_SETTING> GetGdiDisplaySettings()
@@ -2276,7 +2203,10 @@ namespace DisplayMagicianShared.Windows
 
             // CHeck that we have all the displayConfig DisplayIdentifiers we need available now
             //if (currentAllIds.Intersect(displayConfig.DisplayIdentifiers).Count() == displayConfig.DisplayIdentifiers.Count)
-            if (displayConfig.DisplayIdentifiers.All(value => _allConnectedDisplayIdentifiers.Contains(value)))
+            if (!_activeDisplayConfig.HasValue && !UpdateActiveConfig())
+                return false;
+
+            if (displayConfig.DisplayIdentifiers.All(_allConnectedDisplayIdentifiers.Contains))
             {
                 SharedLogger.logger.Trace($"WinLibrary/IsPossibleConfig: Success! THe Windows display configuration is possible to be used now");
                 return true;

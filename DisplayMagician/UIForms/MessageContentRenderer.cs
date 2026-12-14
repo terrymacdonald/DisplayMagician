@@ -13,7 +13,6 @@ namespace DisplayMagician.UIForms
     internal static class MessageContentRenderer
     {
         private const string MediaHost = "displaymagician-message-media.invalid";
-        private const int MaximumImageBytes = 16 * 1024 * 1024;
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
         private static readonly Regex PublishedImage = new Regex(
             @"(?<![\w:/.-])(?:https://sync\.displaymagician\.com)?/sync/media/(?<hash>[a-f0-9]{64})\.(?<extension>png|jpe?g|gif|webp)(?![\w/?#])",
@@ -108,7 +107,7 @@ namespace DisplayMagician.UIForms
             {
                 using FileStream file = File.OpenRead(path);
                 long length = file.Length;
-                if (length <= 0 || length > MaximumImageBytes)
+                if (length <= 0 || length > DisplayMagician.Messaging.MessageSyncService.MaximumImageBytes)
                 {
                     logger.Warn($"MessageContentRenderer/ReadVerifiedImage: Cached image {path} exceeds the renderer size limit or is empty.");
                     return default;

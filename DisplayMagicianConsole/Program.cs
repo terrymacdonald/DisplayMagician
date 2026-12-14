@@ -41,14 +41,11 @@ namespace DisplayMagicianConsole
         static int Main(string[] args)
         {
 
-            // Initialise the Profiles Repository
-            ProfileRepository.InitialiseRepository();
-
             // Set up the command line processing
             var app = new CommandLineApplication
             {
                 AllowArgumentSeparator = true,
-                UnrecognizedArgumentHandling = UnrecognizedArgumentHandling.StopParsingAndCollect,
+                UnrecognizedArgumentHandling = UnrecognizedArgumentHandling.Throw,
             };
 
             app.Description = "DisplayMagician is an open source tool for automatically configuring your displays and sound for a game or application" + Environment.NewLine + "from a single Windows Shortcut. DisplayMagicianConsole is the command line component of DisplayMagician.";
@@ -69,8 +66,7 @@ namespace DisplayMagicianConsole
             app.Command(DisplayMagicianStartupAction.ChangeProfile.ToString(), (runProfileCmd) =>
             {
                 
-                var argumentProfile = runProfileCmd.Argument("\"Profile_UUID\"|\"Name\"", $"(required) The UUID or the Name of the profile to use from those stored in the profile JSON file {ProfileRepository.ProfileStorageFileName}.").IsRequired();
-                argumentProfile.Validators.Add(new ProfileMustExistValidator());
+                var argumentProfile = runProfileCmd.Argument("\"Profile_UUID\"|\"Name\"", "(required) The UUID or name of a saved display profile.").IsRequired();
 
                 //description and help text of the command.
                 runProfileCmd.Description = "Use this command to change to a display profile of your choosing.";
@@ -190,7 +186,7 @@ namespace DisplayMagicianConsole
             }
             catch (CommandParsingException ex)
             {
-                Console.WriteLine($"Program/Main exception: ERROR - Didn't recognise the supplied commandline options: - {ex.Message}: {ex.StackTrace} - {ex.InnerException}");
+                Console.Error.WriteLine(ex.Message);
                 return (int)ERRORLEVEL.ERROR_UNKNOWN_COMMAND;
             }
             catch (Exception ex)
@@ -205,8 +201,20 @@ namespace DisplayMagicianConsole
 
         }
 
+        private static bool InitialiseProfiles()
+        {
+            if (ProfileRepository.InitialiseRepository(interactiveRecovery: false))
+                return true;
+
+            Console.Error.WriteLine($"Could not load the display profiles from {ProfileRepository.ProfileStorageFileName}. Restore a valid backup and try again.");
+            return false;
+        }
+
         public static ERRORLEVEL CurrentProfile()
         {
+            if (!InitialiseProfiles())
+                return ERRORLEVEL.ERROR_EXCEPTION;
+
             if (verboseMode) Console.WriteLine($"Program/CurrentProfile: Finding the current profile in use");
 
             // Lookup the profile
@@ -247,6 +255,9 @@ namespace DisplayMagicianConsole
 
         public static ERRORLEVEL RunProfile(string profileUUID)
         {
+            if (!InitialiseProfiles())
+                return ERRORLEVEL.ERROR_EXCEPTION;
+
             //Console.WriteLine($"Program/RunProfile: Running profile {profileName}");
             ERRORLEVEL errLevel = ERRORLEVEL.OK;
 
@@ -300,6 +311,9 @@ namespace DisplayMagicianConsole
 
         public static ERRORLEVEL AllProfiles()
         {
+            if (!InitialiseProfiles())
+                return ERRORLEVEL.ERROR_EXCEPTION;
+
             if (verboseMode) Console.WriteLine($"Program/AllProfiles: Getting all saved profile");
 
             ERRORLEVEL errLevel = ERRORLEVEL.OK;
@@ -331,6 +345,9 @@ namespace DisplayMagicianConsole
 
         public static ERRORLEVEL CreateProfile(string name, bool force)
         {
+            if (!InitialiseProfiles())
+                return ERRORLEVEL.ERROR_EXCEPTION;
+
             if (verboseMode) Console.WriteLine($"Program/CreateProfile: Attempting to create a new display profile named \"{name}\"");
 
             ERRORLEVEL errLevel = ERRORLEVEL.OK;

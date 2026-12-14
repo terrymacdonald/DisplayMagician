@@ -182,24 +182,8 @@ namespace DisplayMagician.Messaging
                 return null;
             }
 
-            using Stream stream = await response.Content.ReadAsStreamAsync(downloadToken).ConfigureAwait(false);
-            using MemoryStream document = new MemoryStream();
-            byte[] buffer = new byte[8192];
-            while (true)
-            {
-                int bytesToRead = Math.Min(buffer.Length, MaximumDocumentBytes + 1 - (int)document.Length);
-                int bytesRead = await stream.ReadAsync(buffer.AsMemory(0, bytesToRead), downloadToken).ConfigureAwait(false);
-                if (bytesRead == 0)
-                    break;
-                if (document.Length + bytesRead > MaximumDocumentBytes)
-                    return null;
-
-                document.Write(buffer, 0, bytesRead);
-            }
-
-            return document.Length == 0
-                ? null
-                : JObject.Parse(Encoding.UTF8.GetString(document.GetBuffer(), 0, (int)document.Length));
+            byte[] document = await MessageSyncService.ReadBoundedContentAsync(response.Content, MaximumDocumentBytes, downloadToken).ConfigureAwait(false);
+            return document.Length == 0 ? null : JObject.Parse(Encoding.UTF8.GetString(document));
         }
 
         private bool TryValidateDocument(ClientSyncDocument document, out string error)
