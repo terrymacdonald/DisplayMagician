@@ -647,7 +647,7 @@ namespace DisplayMagician
 
             // Run pre-game start/stop programs in UI Priority order (interleaved)
             List<(int Priority, List<Process> Processes, ProcessTreeMonitor Monitor)> startedProgramsForCleanup = new List<(int Priority, List<Process> Processes, ProcessTreeMonitor Monitor)>();
-            List<(int Priority, LocalApp Application)> startedUwpProgramsForCleanup = new List<(int Priority, LocalApp Application)>();
+            List<(int Priority, Func<bool> Close)> startedUwpProgramsForCleanup = new List<(int Priority, Func<bool> Close)>();
             List<StopProgram> stopProgramsToRestart = new List<StopProgram>();
             List<Process> monitoredProcessHandles = new List<Process>();
             List<Action> monitorCleanupActions = new List<Action>();
@@ -756,11 +756,11 @@ namespace DisplayMagician
                     {
                         logger.Debug($"ShortcutRepository/RunShortcut: We started {startedProgramsForCleanup.Count} executable program(s), {startedUwpProgramsForCleanup.Count} UWP program(s), and stopped {stopProgramsToRestart.Count} program(s) before the main executable or game — now performing post-game cleanup in the same order");
 
-                        var postGameActions = new List<(int Priority, bool IsRestart, List<Process> ToStop, StopProgram ToRestart, ProcessTreeMonitor Monitor, LocalApp UwpApplication)>();
+                        var postGameActions = new List<(int Priority, bool IsRestart, List<Process> ToStop, StopProgram ToRestart, ProcessTreeMonitor Monitor, Func<bool> CloseUwpInstance)>();
                         foreach (var entry in startedProgramsForCleanup)
                             postGameActions.Add((entry.Priority, false, entry.Processes, default, entry.Monitor, null));
                         foreach (var entry in startedUwpProgramsForCleanup)
-                            postGameActions.Add((entry.Priority, false, null, default, null, entry.Application));
+                            postGameActions.Add((entry.Priority, false, null, default, null, entry.Close));
                         foreach (StopProgram sp in stopProgramsToRestart)
                             postGameActions.Add((sp.Priority, true, null, sp, null, null));
                         if (gameFinished)
@@ -796,10 +796,10 @@ namespace DisplayMagician
                             {
                                 try
                                 {
-                                    if (action.UwpApplication != null)
+                                    if (action.CloseUwpInstance != null)
                                     {
-                                        if (!action.UwpApplication.Stop())
-                                            logger.Warn($"ShortcutRepository/RunShortcut: UWP start program '{action.UwpApplication.Name}' could not be stopped during post-game cleanup.");
+                                        if (!action.CloseUwpInstance())
+                                            logger.Warn("ShortcutRepository/RunShortcut: A UWP start program could not be stopped during post-game cleanup.");
                                     }
                                     else if (!StopStartedProgram(action.ToStop, action.Monitor))
                                     {
@@ -1303,15 +1303,16 @@ namespace DisplayMagician
                         if (!String.IsNullOrWhiteSpace(processToStart.ApplicationId))
                         {
                             LocalApp uwpApp = AppLibrary.GetAnyAppById(processToStart.ApplicationId) as LocalApp;
-                            if (processToStart.DontStartIfAlreadyRunning && uwpApp != null && uwpApp.IsRunning)
+                            bool skipped = false;
+                            Func<bool> closeUwpInstance = null;
+                            bool startedUwpApp = uwpApp != null && uwpApp.StartForShortcut(processToStart.DontStartIfAlreadyRunning,
+                                processToStart.CloseOnFinish, out skipped, out closeUwpInstance);
+                            if (skipped)
                             {
-                                logger.Info($"ShortcutRepository/RunShortcut: UWP start program '{uwpApp.Name}' is already running, so it will not be launched or stopped by this shortcut.");
+                                logger.Info($"ShortcutRepository/RunShortcut: UWP start program '{uwpApp.Name}' is already running.");
                                 continue;
                             }
 
-                            List<Process> launchedProcesses;
-                            bool startedUwpApp = uwpApp != null && uwpApp.LocalAppType == InstalledAppType.UWP &&
-                                uwpApp.Start(out launchedProcesses, processToStart.Arguments, processToStart.ProcessPriority, 10, processToStart.RunAsAdministrator);
                             if (!startedUwpApp)
                             {
                                 if (!AskToContinue($"The UWP start program '{processToStart.ApplicationName}' could not be launched. Do you want to continue running the shortcut?", "UWP Start Program Failed"))
@@ -1321,8 +1322,8 @@ namespace DisplayMagician
                             }
                             else
                             {
-                                if (processToStart.CloseOnFinish)
-                                    startedUwpProgramsForCleanup.Add((processToStart.Priority, uwpApp));
+                                if (closeUwpInstance != null)
+                                    startedUwpProgramsForCleanup.Add((processToStart.Priority, closeUwpInstance));
 
                                 if (!String.IsNullOrWhiteSpace(processToStart.Arguments) ||
                                     processToStart.ProcessPriority != ProcessPriority.Normal ||
@@ -1337,29 +1338,31 @@ namespace DisplayMagician
                             }
                             continue;
                         }
-                        // If required, check whether a process is started already
                         if (processToStart.DontStartIfAlreadyRunning)
                         {
-                            logger.Trace($"ShortcutRepository/RunShortcut: User wants us to only start {processToStart.Executable} if there are no other instances already running");
-                            logger.Trace($"ShortcutRepository/RunShortcut: Checking if process {processToStart.Executable} is already running");
-                            Process[] alreadyRunningProcesses = System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(processToStart.Executable));
-                            if (alreadyRunningProcesses.Length > 0)
+                            List<Process> running = ProcessUtils.GetRunningConfiguredProcesses(processToStart.Executable);
+                            try
                             {
-                                logger.Info($"ShortcutRepository/RunShortcut: Process {processToStart.Executable} is already running, so we won't start a new one, and we won't stop it later");
-
-                                try
+                                if (running.Count > 0)
                                 {
-                                    foreach (Process runningProcess in alreadyRunningProcesses)
+                                    logger.Info($"ShortcutRepository/RunShortcut: {processToStart.Executable} is already running in this Windows session.");
+                                    foreach (Process process in running)
                                     {
-                                        logger.Trace($"ShortcutRepository/RunShortcut: Setting priority of already running process {processToStart.Executable} to {processToStart.ProcessPriority.ToString("G")}");
-                                        runningProcess.PriorityClass = TranslatePriorityClassToClass(processToStart.ProcessPriority);
+                                        try
+                                        {
+                                            process.PriorityClass = TranslatePriorityClassToClass(processToStart.ProcessPriority);
+                                        }
+                                        catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
+                                        {
+                                            logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not set priority for {processToStart.Executable}, PID {process.Id}.");
+                                        }
                                     }
+                                    continue;
                                 }
-                                catch (Exception ex)
-                                {
-                                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Exception setting priority of already running process {processToStart.Executable} to {processToStart.ProcessPriority.ToString("G")}");
-                                }
-                                continue;
+                            }
+                            finally
+                            {
+                                ProcessUtils.DisposeProcesses(running);
                             }
                         }
 
@@ -1404,21 +1407,18 @@ namespace DisplayMagician
                             }
                             else
                             {
-                                // Find out if there are already other similarly named processes running
-                                Process[] alreadyRunningProcesses = System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(processToStart.Executable));
-                                if (alreadyRunningProcesses.Length == 0)
+                                List<Process> running = ProcessUtils.GetRunningConfiguredProcesses(processToStart.Executable);
+                                int runningCount = running.Count;
+                                ProcessUtils.DisposeProcesses(running);
+                                if (runningCount == 0)
                                 {
-                                    logger.Warn($"ShortcutRepository/RunShortcut: Couldn't start {processToStart.Executable}, and there were no other instances of it previously running either. It is possible that the program requires user interaction, or that there is a problem with it. Please try running '{processToStart.Executable}' yourself to see if it actually works.");
+                                    logger.Warn($"ShortcutRepository/RunShortcut: No process was launched for {processToStart.Executable} and no matching instance is running in this session.");
                                     startFailed = true;
                                     failReason = "The application did not launch a process and no running instances were found.";
                                 }
-                                else if (alreadyRunningProcesses.Length == 1)
-                                {
-                                    logger.Info($"ShortcutRepository/RunShortcut: There is already one other instance of {processToStart.Executable} running, and the additional instance we tried to start didn't start. It is likely that the application we tried to start is a 'single instance' application, meaning that any additional {processToStart.Executable} we try to start will simply pass their command line parameters to the single instance and then will shut themselves down. This is expected behaviour for these types of executables.");
-                                }
                                 else
                                 {
-                                    logger.Info($"ShortcutRepository/RunShortcut: There are already {alreadyRunningProcesses.Length} instances of {processToStart.Executable} already running, and the latest instance we tried to start didn't start.");
+                                    logger.Info($"ShortcutRepository/RunShortcut: Launch of {processToStart.Executable} returned no process; found {runningCount} verified running instance(s).");
                                 }
                             }
                         }
@@ -2714,8 +2714,7 @@ namespace DisplayMagician
                             if (stopProg.DontStartIfAlreadyRunning)
                             {
                                 logger.Info($"ShortcutRepository/RunShortcut: Checking if Stop Program {stopProg.Executable} is already running");
-                                Process[] alreadyRunningProcesses = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(stopProg.Executable));
-                                if (alreadyRunningProcesses.Length > 0)
+                                if (ProcessUtils.IsConfiguredProgramRunning(stopProg.Executable))
                                 {
                                     logger.Info($"ShortcutRepository/RunShortcut: Process {stopProg.Executable} is already running, so we won't start a new one");
                                 }

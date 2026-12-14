@@ -368,50 +368,28 @@ namespace DisplayMagicianConsole
                 return ERRORLEVEL.ERROR_EXCEPTION;
             }
 
-            // Step 2 — block if the current display settings are already saved under any existing profile
-            // (equality is based on display config only, not name or UUID)
-            ProfileItem settingsMatch = ProfileRepository.AllProfiles.FirstOrDefault(p => p.Equals(newProfile));
-            if (settingsMatch != null)
+            newProfile.Name = name;
+            if (verboseMode) Console.WriteLine($"Program/CreateProfile: Saving profile \"{name}\" to the profile repository.");
+            CreateDisplayProfileResult result = ProfileRepository.CreateProfile(newProfile, force, out ProfileItem conflict);
+            if (result == CreateDisplayProfileResult.DuplicateLayout)
             {
                 if (parseableMode)
-                {
-                    Console.WriteLine($"DUPLICATE_SETTINGS|{settingsMatch.Name}|{settingsMatch.UUID}");
-                }
+                    Console.WriteLine($"DUPLICATE_SETTINGS|{conflict.Name}|{conflict.UUID}");
                 else
-                {
-                    Console.WriteLine($"Program/CreateProfile: ERROR - The current display settings are already saved as profile \"{settingsMatch.Name}\" (UUID: \"{settingsMatch.UUID}\"). Cannot create a duplicate profile with the same display settings.");
-                }
+                    Console.WriteLine($"Program/CreateProfile: ERROR - The current display settings are already saved as profile \"{conflict.Name}\" (UUID: \"{conflict.UUID}\").");
                 return ERRORLEVEL.ERROR_PROFILE_SETTINGS_ALREADY_EXIST;
             }
-
-            // Step 3 — assign the user-supplied name
-            newProfile.Name = name;
-
-            // Step 4 — check for a name conflict with a different profile
-            ProfileItem nameMatch = ProfileRepository.AllProfiles.FirstOrDefault(p => p.Name.Equals(name));
-            if (nameMatch != null)
+            if (result == CreateDisplayProfileResult.DuplicateName)
             {
-                if (!force)
-                {
-                    if (parseableMode)
-                    {
-                        Console.WriteLine($"NAME_TAKEN|{nameMatch.Name}|{nameMatch.UUID}");
-                    }
-                    else
-                    {
-                        Console.WriteLine($"Program/CreateProfile: ERROR - A profile named \"{name}\" already exists (UUID: \"{nameMatch.UUID}\"). Use the -force option to replace it with the current display settings.");
-                    }
-                    return ERRORLEVEL.ERROR_PROFILE_NAME_TAKEN;
-                }
-
+                if (parseableMode)
+                    Console.WriteLine($"NAME_TAKEN|{conflict.Name}|{conflict.UUID}");
+                else
+                    Console.WriteLine($"Program/CreateProfile: ERROR - A profile named \"{name}\" already exists (UUID: \"{conflict.UUID}\"). Use -force to replace a uniquely named profile.");
+                return ERRORLEVEL.ERROR_PROFILE_NAME_TAKEN;
             }
-
-            // Persist the replacement as a single update so existing shortcuts keep its profile UUID.
-            if (verboseMode) Console.WriteLine($"Program/CreateProfile: Saving profile \"{name}\" to the profile repository.");
-            bool saved = nameMatch == null ? ProfileRepository.AddProfile(newProfile) : ProfileRepository.ReplaceProfile(nameMatch, newProfile);
-            if (!saved)
+            if (result != CreateDisplayProfileResult.Saved)
             {
-                Console.WriteLine($"Program/CreateProfile: ERROR - The profile \"{name}\" could not be saved to the profile repository.");
+                Console.Error.WriteLine($"Program/CreateProfile: ERROR - The profile \"{name}\" could not be saved to the profile repository.");
                 return ERRORLEVEL.ERROR_CREATING_PROFILE;
             }
 

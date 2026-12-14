@@ -604,6 +604,7 @@ namespace DisplayMagician
 
             private static bool RetireLegacyDisplayProfiles()
             {
+                using IDisposable profileStorageLock = ProfileRepository.AcquireProfileStorageLock();
                 bool retired = false;
                 string path = Path.Combine(Program.AppDataPath, "Profiles", "DisplayProfiles.json");
                 foreach (string file in new[] { path, path + ".bak" })

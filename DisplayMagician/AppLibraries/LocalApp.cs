@@ -13,6 +13,7 @@ using Windows.ApplicationModel.Core;
 using Windows.System.Diagnostics;
 using System.Threading.Tasks;
 using System.Threading;
+using System.Runtime.InteropServices;
 
 namespace DisplayMagician.AppLibraries
 {
@@ -178,42 +179,7 @@ namespace DisplayMagician.AppLibraries
                 // Check if it is an installed program app
                 if (LocalAppType == InstalledAppType.InstalledProgram)
                 {
-                    int numAppProcesses = 0;
-                    List<Process> appProcesses = Process.GetProcessesByName(_LocalAppProcessName).ToList();
-                    try
-                    {
-                        foreach (Process AppProcess in appProcesses)
-                        {
-                            try
-                            {
-                                if (AppProcess.ProcessName.Equals(_LocalAppProcessName))
-                                    numAppProcesses++;
-                            }
-                            catch (Exception ex)
-                            {
-                                logger.Debug(ex, $"LocalApp/IsRunning: Accessing Process.ProcessName caused exception. Trying AppProcess.MainModule.FileName instead");
-                                string filePath = null;
-                                try
-                                {
-                                    filePath = AppProcess.MainModule.FileName;
-                                }
-                                catch (Exception ex2)
-                                {
-                                    logger.Debug(ex2, $"LocalApp/IsRunning: Accessing AppProcess.MainModule.FileName also caused exception. Assuming it is a matching App process.");
-                                }
-                                if (filePath == null)
-                                    numAppProcesses++;
-                                else if (filePath.StartsWith(_LocalAppExePath))
-                                    numAppProcesses++;
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        ProcessUtils.DisposeProcesses(appProcesses);
-                    }
-
-                    return numAppProcesses > 0;
+                    return ProcessUtils.IsConfiguredProgramRunning(_LocalAppExePath);
                 }
                 else if (LocalAppType == InstalledAppType.UWP)
                 {
@@ -496,6 +462,207 @@ namespace DisplayMagician.AppLibraries
                 return false;
             }
         }        
+
+        internal bool StartForShortcut(bool skipIfRunning, bool closeOnFinish, out bool skipped, out Func<bool> closeStartedInstance)
+        {
+            skipped = false;
+            closeStartedInstance = null;
+            if (LocalAppType != InstalledAppType.UWP || !Program.AppHasPackageIdentity)
+                return false;
+
+            try
+            {
+                using Process current = Process.GetCurrentProcess();
+                int sessionId = current.SessionId;
+                List<AppResourceGroupInfo> before = null;
+                if (skipIfRunning || closeOnFinish)
+                {
+                    using CancellationTokenSource deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                    try
+                    {
+                        DiagnosticAccessStatus access = AppDiagnosticInfo.RequestAccessAsync().AsTask(deadline.Token).GetAwaiter().GetResult();
+                        if (access == DiagnosticAccessStatus.Allowed)
+                            before = GetUwpResourceGroupsAsync(_LocalAppId, deadline.Token).GetAwaiter().GetResult();
+
+                        if (skipIfRunning && before != null && before.SelectMany(group => group.GetProcessDiagnosticInfos())
+                            .Any(info => IsUwpProcessInSession(info.ProcessId, sessionId)))
+                        {
+                            skipped = true;
+                            return true;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        before = null;
+                        logger.Warn(ex, $"LocalApp/StartForShortcut: Could not inspect instances of {Name} before launch.");
+                    }
+                }
+
+                if (!closeOnFinish || before == null)
+                {
+                    if (closeOnFinish)
+                        logger.Info($"LocalApp/StartForShortcut: {Name} will stay open because its existing instances could not be verified.");
+                    return LaunchUwpFromAppList();
+                }
+
+                DateTime activationStarted = DateTime.UtcNow;
+                uint pid;
+                try
+                {
+                    IApplicationActivationManager activation = (IApplicationActivationManager)new ApplicationActivationManager();
+                    try
+                    {
+                        const uint noErrorUi = 2;
+                        Marshal.ThrowExceptionForHR(activation.ActivateApplication(_LocalAppId, null, noErrorUi, out pid));
+                    }
+                    finally
+                    {
+                        Marshal.ReleaseComObject(activation);
+                    }
+                }
+                catch (COMException ex)
+                {
+                    logger.Warn(ex, $"LocalApp/StartForShortcut: Could not get an activation PID for {Name}. Launching without automatic cleanup.");
+                    return LaunchUwpFromAppList();
+                }
+
+                try
+                {
+                    using Process process = Process.GetProcessById(checked((int)pid));
+                    _ = process.SafeHandle;
+                    DateTime started = process.StartTime.ToUniversalTime();
+                    if (process.HasExited || process.SessionId != sessionId || started < activationStarted)
+                    {
+                        logger.Info($"LocalApp/StartForShortcut: Activation reused an existing instance of {Name} or the activated process already exited.");
+                        return true;
+                    }
+
+                    var existingIds = before.Select(group => group.InstanceId).ToHashSet();
+                    using CancellationTokenSource deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                    while (!process.HasExited && !deadline.IsCancellationRequested)
+                    {
+                        List<AppResourceGroupInfo> groups = GetUwpResourceGroupsAsync(_LocalAppId, deadline.Token).GetAwaiter().GetResult();
+                        List<AppResourceGroupInfo> matches = groups.Where(group => !group.IsShared && !existingIds.Contains(group.InstanceId)
+                            && group.GetProcessDiagnosticInfos().Any(info => info.ProcessId == pid)).ToList();
+                        if (matches.Count == 1)
+                        {
+                            var instanceId = matches[0].InstanceId;
+                            closeStartedInstance = () => StopShortcutUwpInstanceAsync((int)pid, started,
+                                group => group.InstanceId == instanceId).GetAwaiter().GetResult();
+                            return true;
+                        }
+                        if (matches.Count > 1)
+                            break;
+                        deadline.Token.WaitHandle.WaitOne(100);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, $"LocalApp/StartForShortcut: Could not verify ownership of {Name}, activation PID {pid}.");
+                }
+
+                logger.Info($"LocalApp/StartForShortcut: {Name} will stay open because its newly started instance could not be identified.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, $"LocalApp/StartForShortcut: Could not launch {Name}.");
+                return false;
+            }
+        }
+
+        private static bool IsUwpProcessInSession(uint processId, int sessionId)
+        {
+            try
+            {
+                using Process process = Process.GetProcessById(checked((int)processId));
+                return !process.HasExited && process.SessionId == sessionId;
+            }
+            catch (ArgumentException)
+            {
+                // The process exited after Windows collected its diagnostics.
+                return false;
+            }
+            catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException || ex is OverflowException)
+            {
+                logger.Debug(ex, $"LocalApp/IsUwpProcessInSession: Could not verify Windows session for PID {processId}.");
+                return false;
+            }
+        }
+
+        private bool LaunchUwpFromAppList()
+        {
+            AppListEntry entry = InstalledProgram.GetUWPAppListEntryByAUMID(_LocalAppId);
+            return entry != null && entry.LaunchAsync().AsTask().GetAwaiter().GetResult();
+        }
+
+        private static async Task<List<AppResourceGroupInfo>> GetUwpResourceGroupsAsync(string aumid, CancellationToken cancellationToken)
+        {
+            IList<AppDiagnosticInfo> infos = await AppDiagnosticInfo.RequestInfoForAppAsync(aumid).AsTask(cancellationToken).ConfigureAwait(false);
+            return infos.SelectMany(info => info.GetResourceGroups()).ToList();
+        }
+
+        private async Task<bool> StopShortcutUwpInstanceAsync(int pid, DateTime started, Func<AppResourceGroupInfo, bool> matchesInstance)
+        {
+            try
+            {
+                Process opened;
+                try
+                {
+                    opened = Process.GetProcessById(pid);
+                }
+                catch (ArgumentException)
+                {
+                    // Windows no longer has a process for this identifier.
+                    return true;
+                }
+
+                using Process process = opened;
+                if (process.HasExited)
+                    return true;
+                _ = process.SafeHandle;
+                if (process.StartTime.ToUniversalTime() != started)
+                    return true;
+
+                using CancellationTokenSource deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                List<AppResourceGroupInfo> groups = await GetUwpResourceGroupsAsync(_LocalAppId, deadline.Token).ConfigureAwait(false);
+                List<AppResourceGroupInfo> matches = groups.Where(group => !group.IsShared && matchesInstance(group)
+                    && group.GetProcessDiagnosticInfos().Any(info => info.ProcessId == (uint)pid)).ToList();
+                if (process.HasExited)
+                    return true;
+                if (matches.Count != 1)
+                {
+                    logger.Warn($"LocalApp/StopShortcutUwpInstanceAsync: Could not verify the original instance of {Name} with PID {pid}.");
+                    return false;
+                }
+
+                AppExecutionStateChangeResult result = await matches[0].StartTerminateAsync().AsTask(deadline.Token).ConfigureAwait(false);
+                if (result.ExtendedError != null)
+                    throw result.ExtendedError;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, $"LocalApp/StopShortcutUwpInstanceAsync: Could not finish cleanup of {Name} with PID {pid}.");
+                return false;
+            }
+        }
+
+        [ComImport]
+        [Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
+        private class ApplicationActivationManager
+        {
+        }
+
+        [ComImport]
+        [Guid("2E941141-7F97-4756-BA1D-9DECDE894A3D")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IApplicationActivationManager
+        {
+            [PreserveSig]
+            int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string aumid,
+                [MarshalAs(UnmanagedType.LPWStr)] string arguments, uint options, out uint processId);
+        }
 
         public override bool Stop()
         {

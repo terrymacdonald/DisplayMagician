@@ -13,6 +13,8 @@ using DisplayMagicianShared.NVIDIA;
 using DisplayMagicianShared.Windows;
 using System.Runtime.Serialization;
 using Newtonsoft.Json.Linq;
+using Newtonsoft.Json.Serialization;
+using System.Reflection;
 using WindowsWallpaperWrapper;
 using System.Windows.Forms;
 using System.Threading;
@@ -58,6 +60,14 @@ namespace DisplayMagicianShared
         public static bool operator !=(ProfileFile lhs, ProfileFile rhs) => !(lhs == rhs);
     }
 
+    public enum CreateDisplayProfileResult
+    {
+        Saved,
+        DuplicateLayout,
+        DuplicateName,
+        Failed
+    }
+
     public static class ProfileRepository
     {
         #region Class Variables
@@ -65,6 +75,7 @@ namespace DisplayMagicianShared
         private static List<ProfileItem> _allProfiles = new List<ProfileItem>();
         private static bool _profilesLoaded = false;
         private static bool _profilesLoadFailed;
+        private static string _loadedProfileJson;
         private static ProfileItem _currentProfile;
         private static List<string> _connectedDisplayIdentifiers = new List<string>();
 
@@ -230,56 +241,67 @@ namespace DisplayMagicianShared
         }
 
 
-        public static bool AddProfile(ProfileItem profile)
+        public static bool AddProfile(ProfileItem profile) =>
+            CreateProfile(profile, replaceExistingName: false, out _) == CreateDisplayProfileResult.Saved;
+
+        public static CreateDisplayProfileResult CreateProfile(ProfileItem profile, bool replaceExistingName, out ProfileItem conflictingProfile)
         {
-            if (!(profile is ProfileItem) || !InitialiseRepository() || !profile.PreSave())
-                return false;
+            ProfileItem conflict = null;
+            CreateDisplayProfileResult result = CreateDisplayProfileResult.Failed;
+            conflictingProfile = null;
+            if (profile == null || string.IsNullOrWhiteSpace(profile.Name) || !profile.PreSave())
+                return result;
 
-            SharedLogger.logger.Debug($"ProfileRepository/AddProfile: Adding profile {profile.Name} to our profile repository");
-
-            // Doublecheck if it already exists
-            // Because then we just update the one that already exists
-            if (!ContainsProfile(profile))
+            bool saved = CommitProfiles(profiles =>
             {
-                // Add the Profile to the list of Profiles
-                _allProfiles.Add(profile);
-
-                // Generate the Profile Icon ready to be used
-                SaveProfileIconToCache(profile);
-
-                // Save the Profiles JSON as it's different
-                if (!SaveProfiles())
+                conflict = profiles.FirstOrDefault(existing => existing.Equals(profile));
+                if (conflict != null)
                 {
-                    _allProfiles.RemoveAll(saved => ReferenceEquals(saved, profile));
+                    result = CreateDisplayProfileResult.DuplicateLayout;
                     return false;
                 }
-            }
 
-            // Refresh the profiles to see whats valid
-            RefreshDisplayDetectionState();
+                List<ProfileItem> nameMatches = profiles.Where(existing => string.Equals(existing.Name, profile.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (nameMatches.Count > 1 || (nameMatches.Count == 1 && !replaceExistingName))
+                {
+                    conflict = nameMatches[0];
+                    result = CreateDisplayProfileResult.DuplicateName;
+                    return false;
+                }
 
+                if (nameMatches.Count == 1)
+                    return ReplaceProfileInList(profiles, nameMatches[0].UUID, profile);
 
-            //Doublecheck it's been added
-            if (ContainsProfile(profile))
-            {
+                if (profiles.Any(existing => string.Equals(existing.UUID, profile.UUID, StringComparison.OrdinalIgnoreCase)))
+                    return false;
+                profiles.Add(profile);
                 return true;
-            }
-            else
-                return false;
+            }, () => SaveProfileIconToCache(profile));
 
+            conflictingProfile = conflict;
+            return saved ? CreateDisplayProfileResult.Saved : result;
         }
-
 
         public static bool ReplaceProfile(ProfileItem existing, ProfileItem replacement)
         {
-            if (existing == null || replacement == null || !InitialiseRepository() || !replacement.PreSave())
+            if (existing == null || replacement == null || !replacement.PreSave())
                 return false;
 
-            int index = _allProfiles.FindIndex(profile => string.Equals(profile.UUID, existing.UUID, StringComparison.OrdinalIgnoreCase));
-            if (index < 0)
+            if (!CommitProfiles(profiles => ReplaceProfileInList(profiles, existing.UUID, replacement), () => SaveProfileIconToCache(replacement)))
                 return false;
 
-            ProfileItem original = _allProfiles[index];
+            UpdateActiveProfile();
+            return true;
+        }
+
+        private static bool ReplaceProfileInList(List<ProfileItem> profiles, string uuid, ProfileItem replacement)
+        {
+            List<ProfileItem> matches = profiles.Where(profile => string.Equals(profile.UUID, uuid, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (matches.Count != 1 || profiles.Any(profile => !ReferenceEquals(profile, matches[0])
+                && string.Equals(profile.Name, replacement.Name, StringComparison.OrdinalIgnoreCase)))
+                return false;
+
+            ProfileItem original = matches[0];
             replacement.UUID = original.UUID;
             replacement.ApplyProfileCount = original.ApplyProfileCount;
             replacement.ApplyProfileDelay = original.ApplyProfileDelay;
@@ -288,210 +310,39 @@ namespace DisplayMagicianShared
                 replacement.WallpaperConfiguration = Wallpaper.Copy(original.WallpaperConfiguration);
             replacement.WallpaperConfiguration.WallpaperMode = original.WallpaperConfiguration.WallpaperMode;
             replacement.SavedProfileIconCacheFilename = Path.Combine(AppProfileStoragePath, $"profile-{original.UUID}.ico");
-            _allProfiles[index] = replacement;
-            if (!SaveProfiles())
-            {
-                _allProfiles.RemoveAll(profile => ReferenceEquals(profile, replacement));
-                _allProfiles.Add(original);
-                _allProfiles.Sort();
-                return false;
-            }
-
-            try
-            {
-                SaveProfileIconToCache(replacement);
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                SharedLogger.logger.Warn(ex, $"ProfileRepository/ReplaceProfile: The profile {replacement.Name} was saved, but its icon could not be refreshed.");
-            }
-            RefreshDisplayDetectionState();
-            UpdateActiveProfile();
+            profiles[profiles.FindIndex(profile => ReferenceEquals(profile, original))] = replacement;
             return true;
         }
 
-        public static bool RemoveProfile(ProfileItem profile)
+        public static bool RemoveProfile(ProfileItem profile) => profile != null
+            && RemoveProfileWhere(item => string.Equals(item.UUID, profile.UUID, StringComparison.OrdinalIgnoreCase));
+
+        public static bool RemoveProfile(string profileName) => !string.IsNullOrWhiteSpace(profileName)
+            && RemoveProfileWhere(item => string.Equals(item.Name, profileName, StringComparison.Ordinal));
+
+        public static bool RemoveProfile(uint profileId) => profileId != 0
+            && RemoveProfileWhere(item => string.Equals(item.UUID, profileId.ToString(), StringComparison.Ordinal));
+
+        private static bool RemoveProfileWhere(Predicate<ProfileItem> matches)
         {
-            if (!InitialiseRepository())
-                return false;
-            if (!(profile is ProfileItem))
-                return false;
-
-            SharedLogger.logger.Debug($"ProfileRepository/RemoveProfile: Removing profile {profile.Name} if it exists in our profile repository");
-
-            // Remove the Profile Icons from the Cache
-            List<ProfileItem> ProfilesToRemove = _allProfiles.FindAll(item => item.UUID.Equals(profile.UUID));
-            if (ProfilesToRemove.Count != 1)
-                return false;
-            _allProfiles.RemoveAll(item => item.UUID.Equals(profile.UUID));
-            if (!SaveProfiles())
+            ProfileItem removed = null;
+            bool saved = CommitProfiles(profiles =>
             {
-                _allProfiles.AddRange(ProfilesToRemove);
-                _allProfiles.Sort();
-                return false;
-            }
-
-            foreach (ProfileItem ProfileToRemove in ProfilesToRemove)
+                List<ProfileItem> found = profiles.FindAll(matches);
+                if (found.Count != 1)
+                    return false;
+                removed = found[0];
+                profiles.RemoveAll(matches);
+                return true;
+            }, () =>
             {
-                // Attempt to delete the icon
-
-                try
-                {
-                    if (File.Exists(ProfileToRemove.SavedProfileIconCacheFilename))
-                    {
-                        File.Delete(ProfileToRemove.SavedProfileIconCacheFilename);
-                    }
-
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician doesn't have permissions to delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename}.");
-                }
-                catch (ArgumentException ex)
-                {
-                    SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician can't delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename} due to an invalid argument.");
-                }
-                catch (PathTooLongException ex)
-                {
-                    SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician can't delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename} as the path is too long.");
-                }
-                catch (DirectoryNotFoundException ex)
-                {
-                    SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician can't delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename} as the parent folder isn't there.");
-                }
-
-
-
-            }
-
-            RefreshDisplayDetectionState();
-            UpdateActiveProfile();
-            return true;
+                if (File.Exists(removed.SavedProfileIconCacheFilename))
+                    File.Delete(removed.SavedProfileIconCacheFilename);
+            });
+            if (saved)
+                UpdateActiveProfile();
+            return saved;
         }
-
-
-        public static bool RemoveProfile(string profileName)
-        {
-            if (!InitialiseRepository())
-                return false;
-
-            if (String.IsNullOrWhiteSpace(profileName))
-                return false;
-
-            SharedLogger.logger.Debug($"ProfileRepository/RemoveProfile2: Removing profile {profileName} if it exists in our profile repository");
-
-            // Remove the Profile Icons from the Cache
-            List<ProfileItem> ProfilesToRemove = _allProfiles.FindAll(item => item.Name.Equals(profileName));
-            if (ProfilesToRemove.Count != 1)
-                return false;
-            _allProfiles.RemoveAll(item => item.Name.Equals(profileName));
-            if (!SaveProfiles())
-            {
-                _allProfiles.AddRange(ProfilesToRemove);
-                _allProfiles.Sort();
-                return false;
-            }
-
-            foreach (ProfileItem ProfileToRemove in ProfilesToRemove)
-            {
-                // Attempt to delete the icon
-
-                try
-                {
-                    if (File.Exists(ProfileToRemove.SavedProfileIconCacheFilename))
-                    {
-                        File.Delete(ProfileToRemove.SavedProfileIconCacheFilename);
-                    }
-
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician doesn't have permissions to delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename}.");
-                }
-                catch (ArgumentException ex)
-                {
-                    SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician can't delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename} due to an invalid argument.");
-                }
-                catch (PathTooLongException ex)
-                {
-                    SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician can't delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename} as the path is too long.");
-                }
-                catch (DirectoryNotFoundException ex)
-                {
-                    SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician can't delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename} as the parent folder isn't there.");
-                }
-
-
-
-            }
-
-            RefreshDisplayDetectionState();
-            UpdateActiveProfile();
-            return true;
-
-        }
-
-        public static bool RemoveProfile(uint profileId)
-        {
-            if (!InitialiseRepository())
-                return false;
-            if (profileId == 0)
-                return false;
-
-            SharedLogger.logger.Debug($"ProfileRepository/RemoveProfile3: Removing profile wih profileId {profileId} if it exists in our profile repository");
-
-            string profileIdStr = profileId.ToString();
-
-            // Remove the Profile Icons from the Cache
-            List<ProfileItem> ProfilesToRemove = _allProfiles.FindAll(item => item.UUID.Equals(profileIdStr));
-            if (ProfilesToRemove.Count != 1)
-                return false;
-            _allProfiles.RemoveAll(item => item.UUID.Equals(profileIdStr));
-            if (!SaveProfiles())
-            {
-                _allProfiles.AddRange(ProfilesToRemove);
-                _allProfiles.Sort();
-                return false;
-            }
-
-            foreach (ProfileItem ProfileToRemove in ProfilesToRemove)
-            {
-                // Attempt to delete the icon
-
-                try
-                {
-                    if (File.Exists(ProfileToRemove.SavedProfileIconCacheFilename))
-                    {
-                        File.Delete(ProfileToRemove.SavedProfileIconCacheFilename);
-                    }
-
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician doesn't have permissions to delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename}.");
-                }
-                catch (ArgumentException ex)
-                {
-                    SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician can't delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename} due to an invalid argument.");
-                }
-                catch (PathTooLongException ex)
-                {
-                    SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician can't delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename} as the path is too long.");
-                }
-                catch (DirectoryNotFoundException ex)
-                {
-                    SharedLogger.logger.Error(ex, $"ProfileRepository/RemoveProfile: DisplayMagician can't delete the cached Profile Icon {ProfileToRemove.SavedProfileIconCacheFilename} as the parent folder isn't there.");
-                }
-
-
-
-            }
-
-            RefreshDisplayDetectionState();
-            UpdateActiveProfile();
-            return true;
-        }
-
 
         public static bool ContainsProfile(ProfileItem profile)
         {
@@ -647,46 +498,49 @@ namespace DisplayMagicianShared
 
         public static bool RenameProfile(ProfileItem profile, string renamedName)
         {
-            if (!(profile is ProfileItem))
-            {
-                SharedLogger.logger.Error($"ProfileRepository/RenameProfile: Profile to rename was empty or only whitespace");
+            if (profile == null || !IsValidFilename(renamedName))
                 return false;
-            }
 
-
-            SharedLogger.logger.Debug($"ProfileRepository/RenameProfile: Attempting to rename profile {profile.Name} to {renamedName}");
-
-            if (!IsValidFilename(renamedName))
+            string name = GetValidFilename(renamedName);
+            ProfileItem renamed = null;
+            bool saved = CommitProfiles(profiles =>
             {
-                SharedLogger.logger.Error($"ProfileRepository/RenameProfile: The name the user wanted to renamed to profile to is not a valid filename");
+                List<ProfileItem> matches = profiles.Where(item => string.Equals(item.UUID, profile.UUID, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (matches.Count != 1 || profiles.Any(item => !ReferenceEquals(item, matches[0])
+                    && string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase)))
+                    return false;
+
+                renamed = matches[0];
+                renamed.Name = name;
+                return true;
+            });
+            if (saved)
+                renamed.CopyTo(profile);
+            return saved;
+        }
+
+        public static bool UpdateSavedProfile(ProfileItem original, ProfileItem updated)
+        {
+            if (original == null || updated == null || !string.Equals(original.UUID, updated.UUID, StringComparison.OrdinalIgnoreCase) || !updated.PreSave())
                 return false;
-            }
 
-            string oldProfileName = profile.Name;
-            profile.Name = GetValidFilename(renamedName);
-
-            RefreshDisplayDetectionState();
-
-            // If it's been added to the list of AllProfiles
-            // then we also need to reproduce the Icons
-            if (ContainsProfile(profile))
+            return CommitProfiles(profiles =>
             {
-                // Save the Profiles JSON as it's different now
-                if (!SaveProfiles())
+                List<int> matches = Enumerable.Range(0, profiles.Count)
+                    .Where(index => string.Equals(profiles[index].UUID, original.UUID, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (matches.Count != 1)
+                    return false;
+
+                JsonSerializer serializer = JsonSerializer.Create(ProfileWriteSettings());
+                if (!JToken.DeepEquals(JObject.FromObject(profiles[matches[0]], serializer), JObject.FromObject(original, serializer)))
                 {
-                    profile.Name = oldProfileName;
-                    _allProfiles.Sort();
+                    SharedLogger.logger.Warn($"ProfileRepository/UpdateSavedProfile: {original.Name} ({original.UUID}) changed on disk before the edit was saved.");
                     return false;
                 }
-                SharedLogger.logger.Debug($"ProfileRepository/RenameProfile: The profile was successfully renamed from {oldProfileName} to {renamedName}");
+
+                profiles[matches[0]] = updated;
                 return true;
-            }
-            else
-            {
-                profile.Name = oldProfileName;
-                SharedLogger.logger.Debug($"ProfileRepository/RenameProfile: The profile was not renamed from {oldProfileName} to {renamedName}");
-                return false;
-            }
+            });
         }
 
         public static void UpdateActiveProfile() => TryUpdateActiveProfile();
@@ -772,41 +626,33 @@ namespace DisplayMagicianShared
             SharedLogger.logger.Debug($"ProfileRepository/LoadProfiles: Loading profiles from {_profileStorageJsonFullFileName} into the Profile Repository");
 
             _profilesLoaded = false;
-
-            // Figure out if we need to upgrade the shortcuts file
-            if (!File.Exists(_profileStorageJsonFullFileName) && !File.Exists(_profileStorageJsonFullFileName + ".bak")
-                && Utils.OldFileVersionsExist(AppProfileStoragePath, "DisplayProfiles_*.json"))
-            {
-                SharedLogger.logger.Debug($"ProfileRepository/LoadProfiles: Upgrading the older profiles file to the latest version.");
-                if (!Utils.UpgradeOldFileVersions(AppProfileStoragePath, "DisplayProfiles_*.json", _profileStorageJsonFileName))
-                {
-                    SharedLogger.logger.Error($"ProfileRepository/LoadProfiles: Error upgrading the older profiles file to the latest version.");
-                }
-                else
-                {
-                    SharedLogger.logger.Trace($"ProfileRepository/LoadProfiles: Upgraded the older profiles file to the latest version.");
-                }
-            }
-            else
-            {
-                SharedLogger.logger.Debug($"ProfileRepository/LoadProfiles: No need to upgrade the older profiles file to the latest version.");
-            }
-
+            bool retryLoad = false;
 
             try
             {
+                using IDisposable storageLock = AcquireProfileStorageLock();
+                if (!File.Exists(_profileStorageJsonFullFileName) && !File.Exists(_profileStorageJsonFullFileName + ".bak")
+                    && Utils.OldFileVersionsExist(AppProfileStoragePath, "DisplayProfiles_*.json")
+                    && !Utils.UpgradeOldFileVersions(AppProfileStoragePath, "DisplayProfiles_*.json", _profileStorageJsonFileName))
+                    SharedLogger.logger.Error("ProfileRepository/LoadProfiles: Could not upgrade the older profiles file.");
+
                 List<ProfileItem> profiles = AtomicFile.ReadWithBackup(_profileStorageJsonFullFileName, Encoding.Unicode, ReadProfiles,
                     backup => interactiveRecovery && MessageBox.Show(Form.ActiveForm, $"The Display Profiles file could not be loaded. Restore the validated backup at\n\n{backup}?",
                         "Display Profiles Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes);
-                if (profiles != null)
-                {
-                    foreach (ProfileItem profile in profiles)
-                        DisplayConfigurationNormalizer.Normalize(profile);
-                }
                 _allProfiles = profiles ?? new List<ProfileItem>();
+                foreach (ProfileItem profile in _allProfiles)
+                    DisplayConfigurationNormalizer.Normalize(profile);
                 _allProfiles.Sort();
+                _loadedProfileJson = profiles == null ? null : File.ReadAllText(_profileStorageJsonFullFileName, Encoding.Unicode);
                 _profilesLoadFailed = false;
                 return true;
+            }
+            catch (TimeoutException ex)
+            {
+                retryLoad = true;
+                _profilesLoadFailed = true;
+                SharedLogger.logger.Warn(ex, $"ProfileRepository/LoadProfiles: The profile file is busy at {_profileStorageJsonFullFileName}.");
+                return false;
             }
             catch (Exception ex)
             {
@@ -821,8 +667,24 @@ namespace DisplayMagicianShared
             }
             finally
             {
-                _profilesLoaded = true;
+                _profilesLoaded = !retryLoad;
                 RefreshDisplayDetectionState();
+            }
+        }
+
+        private sealed class ProfileReadContractResolver : DefaultContractResolver
+        {
+            internal static readonly ProfileReadContractResolver Instance = new ProfileReadContractResolver();
+
+            protected override JsonProperty CreateProperty(MemberInfo member, MemberSerialization memberSerialization)
+            {
+                JsonProperty property = base.CreateProperty(member, memberSerialization);
+                // The saved bitmap converter replaces these values. Reading an existing value here would
+                // render an icon from a profile that Json.NET is still in the middle of populating.
+                if (member.DeclaringType == typeof(ProfileItem)
+                    && member.Name is nameof(ProfileItem.ProfileBitmap) or nameof(ProfileItem.ProfileTightestBitmap))
+                    property.Readable = false;
+                return property;
             }
         }
 
@@ -830,6 +692,7 @@ namespace DisplayMagicianShared
         {
             JsonSerializerSettings settings = new JsonSerializerSettings
             {
+                ContractResolver = ProfileReadContractResolver.Instance,
                 MissingMemberHandling = MissingMemberHandling.Ignore,
                 NullValueHandling = NullValueHandling.Ignore,
                 DefaultValueHandling = DefaultValueHandling.Populate,
@@ -945,35 +808,79 @@ namespace DisplayMagicianShared
             return json;
         }*/
 
-        public static bool SaveProfiles()
+        public static IDisposable AcquireProfileStorageLock()
         {
-            if ((!_profilesLoaded && !LoadProfiles()) || _profilesLoadFailed)
+            Directory.CreateDirectory(AppProfileStoragePath);
+            string path = _profileStorageJsonFullFileName + ".lock";
+            Stopwatch wait = Stopwatch.StartNew();
+            while (true)
+            {
+                try
+                {
+                    // Every session uses the lock next to the same file. Windows releases the handle if a process exits.
+                    return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                }
+                catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 33)
+                {
+                    if (wait.Elapsed >= TimeSpan.FromSeconds(5))
+                        throw new TimeoutException($"Timed out waiting to access the display profiles at {_profileStorageJsonFullFileName}.", ex);
+                    Thread.Sleep(50);
+                }
+            }
+        }
+
+        public static bool SaveProfiles() => CommitProfiles(profiles =>
+        {
+            profiles.Clear();
+            profiles.AddRange(_allProfiles);
+            return true;
+        }, requireLoadedVersion: true);
+
+        private static bool CommitProfiles(Func<List<ProfileItem>, bool> change, Action updateIcon = null, bool requireLoadedVersion = false)
+        {
+            if (!InitialiseRepository())
                 return false;
 
             try
             {
-                _allProfiles.Sort();
-                List<ProfileItem> previous = null;
-                if (File.Exists(_profileStorageJsonFullFileName))
+                using IDisposable storageLock = AcquireProfileStorageLock();
+                string existingJson;
+                try
                 {
-                    try
-                    {
-                        previous = ReadProfiles(File.ReadAllText(_profileStorageJsonFullFileName, Encoding.Unicode));
-                    }
-                    catch (Exception ex) when (ex is JsonException || ex is InvalidDataException)
-                    {
-                        SharedLogger.logger.Warn(ex, $"ProfileRepository/SaveProfiles: Could not compare the wallpaper settings in {_profileStorageJsonFullFileName}.");
-                    }
+                    existingJson = File.ReadAllText(_profileStorageJsonFullFileName, Encoding.Unicode);
                 }
-                List<ProfileItem> staged = new List<ProfileItem>(_allProfiles.Count);
-                foreach (ProfileItem profile in _allProfiles)
+                catch (FileNotFoundException) when (!File.Exists(_profileStorageJsonFullFileName + ".bak"))
                 {
+                    existingJson = null;
+                }
+                if (requireLoadedVersion && !string.Equals(_loadedProfileJson, existingJson, StringComparison.Ordinal))
+                {
+                    SharedLogger.logger.Warn("ProfileRepository/CommitProfiles: The profiles changed on disk after they were loaded.");
+                    return false;
+                }
+
+                List<ProfileItem> latest = existingJson == null ? new List<ProfileItem>() : ReadProfiles(existingJson);
+                foreach (ProfileItem profile in latest)
+                    DisplayConfigurationNormalizer.Normalize(profile);
+
+                var previousWallpapers = latest.ToLookup(profile => profile.UUID, profile => Wallpaper.Copy(profile.WallpaperConfiguration),
+                    StringComparer.OrdinalIgnoreCase);
+                if (!change(latest))
+                {
+                    latest.Sort();
+                    _allProfiles = latest;
+                    _loadedProfileJson = existingJson;
+                    return false;
+                }
+
+                latest.Sort();
+                List<ProfileItem> staged = new List<ProfileItem>(latest.Count);
+                foreach (ProfileItem profile in latest)
+                {
+                    string uuid = profile.UUID;
                     WallpaperConfig wallpaper = Wallpaper.Copy(profile.WallpaperConfiguration);
-                    if (wallpaper?.WallpaperMode == Wallpaper.Mode.Apply && !(previous?.Any(saved =>
-                        string.Equals(saved.UUID, profile.UUID, StringComparison.OrdinalIgnoreCase) && saved.WallpaperConfiguration == wallpaper) ?? false))
-                    {
-                        Wallpaper.SaveWallpaperFiles(wallpaper, ProfileItem.AppWallpaperPath, profile.UUID);
-                    }
+                    if (wallpaper?.WallpaperMode == Wallpaper.Mode.Apply && !previousWallpapers[uuid].Any(previous => previous == wallpaper))
+                        Wallpaper.SaveWallpaperFiles(wallpaper, ProfileItem.AppWallpaperPath, uuid);
                     staged.Add(profile.WithWallpaper(wallpaper));
                 }
 
@@ -983,27 +890,41 @@ namespace DisplayMagicianShared
                     LastUpdated = DateTime.Now,
                     Profiles = staged
                 };
-                JsonSerializerSettings settings = new JsonSerializerSettings
-                {
-                    NullValueHandling = NullValueHandling.Include,
-                    DefaultValueHandling = DefaultValueHandling.Include,
-                    TypeNameHandling = TypeNameHandling.Auto,
-                    SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                    ObjectCreationHandling = ObjectCreationHandling.Replace
-                };
-                string json = JsonConvert.SerializeObject(file, Formatting.Indented, settings);
+                string json = JsonConvert.SerializeObject(file, Formatting.Indented, ProfileWriteSettings());
                 AtomicFile.WriteAllText(_profileStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadProfiles(candidate));
                 for (int i = 0; i < staged.Count; i++)
-                    _allProfiles[i].WallpaperConfiguration = staged[i].WallpaperConfiguration;
+                    latest[i].WallpaperConfiguration = staged[i].WallpaperConfiguration;
+                _allProfiles = latest;
+                _loadedProfileJson = json;
                 PruneWallpaperFiles(staged);
-                return true;
+
+                try
+                {
+                    updateIcon?.Invoke();
+                }
+                catch (Exception ex)
+                {
+                    SharedLogger.logger.Warn(ex, "ProfileRepository/CommitProfiles: The profiles were saved, but a cached icon could not be updated.");
+                }
             }
             catch (Exception ex)
             {
-                SharedLogger.logger.Error(ex, $"ProfileRepository/SaveProfiles: Could not save {_profileStorageJsonFullFileName}.");
+                SharedLogger.logger.Error(ex, $"ProfileRepository/CommitProfiles: Could not update {_profileStorageJsonFullFileName}.");
                 return false;
             }
+
+            RefreshDisplayDetectionState();
+            return true;
         }
+
+        private static JsonSerializerSettings ProfileWriteSettings() => new JsonSerializerSettings
+        {
+            NullValueHandling = NullValueHandling.Include,
+            DefaultValueHandling = DefaultValueHandling.Include,
+            TypeNameHandling = TypeNameHandling.Auto,
+            SerializationBinder = DisplayMagicianSerializationBinder.Instance,
+            ObjectCreationHandling = ObjectCreationHandling.Replace
+        };
 
         private static void PruneWallpaperFiles(IEnumerable<ProfileItem> profiles)
         {

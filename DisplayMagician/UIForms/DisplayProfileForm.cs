@@ -621,32 +621,8 @@ namespace DisplayMagician.UIForms
                 return;
             }
 
-            // Check we're not already using the name
-            foreach (ProfileItem savedProfile in ProfileRepository.AllProfiles)
-            {
-                //if (String.Equals(txt_profile_save_name.Text, savedProfile.Name, StringComparison.InvariantCultureIgnoreCase))
-                if (savedProfile.Name.Equals(txt_profile_save_name.Text, StringComparison.OrdinalIgnoreCase))
-                {
-                    logger.Warn($"DisplayProfileForm/btn_save_as_Click: The profile name {txt_profile_save_name.Text} already exists. Each profile name must be unique. Unable to save this profile.");
-                    MessageBox.Show("Sorry, each saved display profile needs a unique name. Please change the profile name.", "Profile name already exists", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return;
-                }
-            }
-
-            // If we're saving the current profile as a new item
-            // then we'll be in "save" mode
             if (_saveOrRenameMode == "save")
             {
-                // We're in 'save' mode!
-
-                // Check we're not already saving this profile
-                string previouslySavedProfileName;
-                if (ProfileRepository.ContainsCurrentProfile(out previouslySavedProfileName))
-                {
-                    MessageBox.Show($"Sorry, this display profile was already saved as '{previouslySavedProfileName}'.", "Profile already saved", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return;
-                }
-
                 try
                 {
                     // Check the config actual results in an image (might be a logic error that we missed)
@@ -677,10 +653,15 @@ namespace DisplayMagician.UIForms
                 // Update the name just to make sure we record it if the user changed it
                 _selectedProfile.Name = txt_profile_save_name.Text;
 
-                // Add the current profile to the list of profiles so it gets saved
-                if (!ProfileRepository.AddProfile(_selectedProfile))
+                CreateDisplayProfileResult result = ProfileRepository.CreateProfile(_selectedProfile, replaceExistingName: false, out ProfileItem conflict);
+                if (result != CreateDisplayProfileResult.Saved)
                 {
-                    ShowProfileSaveFailed();
+                    if (result == CreateDisplayProfileResult.DuplicateLayout)
+                        MessageBox.Show(this, $"This display layout was already saved as '{conflict.Name}'.", "Profile Already Saved", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    else if (result == CreateDisplayProfileResult.DuplicateName)
+                        MessageBox.Show(this, "Each saved display profile needs a unique name. Please choose another name.", "Profile Name Already Exists", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    else
+                        ShowProfileSaveFailed();
                     return;
                 }
 
@@ -710,7 +691,11 @@ namespace DisplayMagician.UIForms
                 // Lets rename the selectedProfile to the new name
                 if (!ProfileRepository.RenameProfile(_selectedProfile, txt_profile_save_name.Text))
                 {
-                    ShowProfileSaveFailed();
+                    if (ProfileRepository.AllProfiles.Any(profile => profile.UUID != _selectedProfile.UUID
+                        && string.Equals(profile.Name, txt_profile_save_name.Text, StringComparison.OrdinalIgnoreCase)))
+                        MessageBox.Show(this, "Each saved display profile needs a unique name. Please choose another name.", "Profile Name Already Exists", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    else
+                        ShowProfileSaveFailed();
                     return;
                 }
 
@@ -971,7 +956,7 @@ namespace DisplayMagician.UIForms
             // otherwise we'll save it only when the user wants to save this profile.
             if (_saveOrRenameMode == "rename" && profileSettingsForm.ProfileSettingChanged)
             {
-                if (!ProfileRepository.SaveProfiles())
+                if (!ProfileRepository.UpdateSavedProfile(original, _selectedProfile))
                 {
                     original.CopyTo(_selectedProfile);
                     dv_profile.Profile = _selectedProfile;
@@ -982,7 +967,7 @@ namespace DisplayMagician.UIForms
 
         private void ShowProfileSaveFailed()
         {
-            MessageBox.Show(this, "The display profile could not be saved. Check that the profile file is available and try again.",
+            MessageBox.Show(this, "The display profile could not be saved. It may have changed in another instance. Reopen Display Profiles and try again.",
                 "Display Profile Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
@@ -1068,7 +1053,7 @@ namespace DisplayMagician.UIForms
                     // Replace the profile data with the current active profile data
                     ProfileItem original = new ProfileItem();
                     _selectedProfile.CopyTo(original);
-                    if (!ProfileRepository.CopyCurrentLayoutToProfile(_selectedProfile) || !ProfileRepository.SaveProfiles())
+                    if (!ProfileRepository.CopyCurrentLayoutToProfile(_selectedProfile) || !ProfileRepository.UpdateSavedProfile(original, _selectedProfile))
                     {
                         original.CopyTo(_selectedProfile);
                         ShowProfileSaveFailed();

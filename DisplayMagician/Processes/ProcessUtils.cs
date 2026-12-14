@@ -215,48 +215,93 @@ namespace DisplayMagician.Processes
             }
         }
 
-        public static bool StopConfiguredProgram(string executable, bool forceClose, CancellationToken cancellationToken, out int matched, out int stopped)
+        internal static bool IsConfiguredProgramRunning(string executable)
         {
-            matched = 0;
-            stopped = 0;
-            if (!Path.IsPathFullyQualified(executable))
+            List<Process> running = GetRunningConfiguredProcesses(executable);
+            try
             {
-                logger.Warn($"ProcessUtils/StopConfiguredProgram: The configured path is not fully qualified: {executable}.");
-                return false;
+                return running.Count > 0;
+            }
+            finally
+            {
+                DisposeProcesses(running);
+            }
+        }
+
+        internal static List<Process> GetRunningConfiguredProcesses(string executable) => GetRunningConfiguredProcesses(executable, out _);
+
+        private static List<Process> GetRunningConfiguredProcesses(string executable, out bool verified)
+        {
+            List<Process> matches = new List<Process>();
+            verified = Path.IsPathFullyQualified(executable ?? string.Empty);
+            if (!verified)
+            {
+                logger.Warn($"ProcessUtils/GetRunningConfiguredProcesses: The configured path is not fully qualified: {executable}.");
+                return matches;
             }
 
             string expectedPath = Path.GetFullPath(executable);
             using Process current = Process.GetCurrentProcess();
             int sessionId = current.SessionId;
-            Process[] candidates = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(expectedPath));
-            bool success = true;
+            foreach (Process candidate in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(expectedPath)))
+            {
+                bool matched = false;
+                try
+                {
+                    if (candidate.SessionId != sessionId || candidate.HasExited)
+                        continue;
+
+                    // Keep the process handle open while using its ID to verify the image and perform any later action.
+                    _ = candidate.SafeHandle;
+                    string imagePath = ProcessTreeMonitor.GetProcessImagePath(candidate.Id);
+                    if (string.IsNullOrWhiteSpace(imagePath))
+                    {
+                        verified = false;
+                        logger.Warn($"ProcessUtils/GetRunningConfiguredProcesses: Could not verify PID {candidate.Id} for {expectedPath}.");
+                        continue;
+                    }
+                    if (string.Equals(Path.GetFullPath(imagePath), expectedPath, StringComparison.OrdinalIgnoreCase) && !candidate.HasExited)
+                    {
+                        matches.Add(candidate);
+                        matched = true;
+                    }
+                }
+                catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException || ex is IOException)
+                {
+                    verified = false;
+                    logger.Warn(ex, $"ProcessUtils/GetRunningConfiguredProcesses: Could not verify PID {candidate.Id} for {expectedPath}.");
+                }
+                finally
+                {
+                    if (!matched)
+                        candidate.Dispose();
+                }
+            }
+            return matches;
+        }
+
+        public static bool StopConfiguredProgram(string executable, bool forceClose, CancellationToken cancellationToken, out int matched, out int stopped)
+        {
+            matched = 0;
+            stopped = 0;
+            List<Process> candidates = GetRunningConfiguredProcesses(executable, out bool success);
             try
             {
                 foreach (Process candidate in candidates)
                 {
                     if (cancellationToken.IsCancellationRequested)
-                            return false;
-                    int pid = candidate.Id;
+                        return false;
                     try
                     {
-                        if (candidate.SessionId != sessionId || candidate.HasExited)
-                            continue;
-                        // Keep the process handle open so the PID cannot be recycled between checking and stopping it.
-                        _ = candidate.SafeHandle;
-                        string imagePath = ProcessTreeMonitor.GetProcessImagePath(pid);
-                        if (string.IsNullOrWhiteSpace(imagePath))
+                        matched++;
+                        if (candidate.Id == Environment.ProcessId)
                         {
-                            logger.Warn($"ProcessUtils/StopConfiguredProgram: Could not verify the executable path of PID {pid} for {expectedPath}.");
                             success = false;
                             continue;
                         }
-                        if (!string.Equals(Path.GetFullPath(imagePath), expectedPath, StringComparison.OrdinalIgnoreCase))
-                            continue;
-
-                        matched++;
-                        if (pid == current.Id)
+                        if (candidate.HasExited)
                         {
-                            success = false;
+                            stopped++;
                             continue;
                         }
 
@@ -283,7 +328,7 @@ namespace DisplayMagician.Processes
                     }
                     catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException || ex is IOException)
                     {
-                        logger.Warn(ex, $"ProcessUtils/StopConfiguredProgram: Could not verify or stop PID {pid} for {expectedPath}.");
+                        logger.Warn(ex, $"ProcessUtils/StopConfiguredProgram: Could not stop PID {candidate.Id} for {executable}.");
                         success = false;
                     }
                 }
