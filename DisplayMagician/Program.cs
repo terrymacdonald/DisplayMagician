@@ -1633,14 +1633,14 @@ namespace DisplayMagician {
             ScheduleMetricsHeartbeatTimer();
         }
 
-        private static void ScheduleMetricsHeartbeatTimer()
+        internal static void ScheduleMetricsHeartbeatTimer()
         {
-            if (_metricsHeartbeatTimer == null || AppProgramSettings?.NextMetricsHeartbeatUtc == null)
-            {
+            if (_metricsHeartbeatTimer == null)
                 return;
-            }
 
             _metricsHeartbeatTimer.Stop();
+            if (_useTestUpdateFeed || AppProgramSettings?.ShareAnonymousUsageMetrics != true || AppProgramSettings.NextMetricsHeartbeatUtc == null)
+                return;
             _metricsHeartbeatTimer.Interval = Math.Max(1, (AppProgramSettings.NextMetricsHeartbeatUtc.Value - DateTime.UtcNow).TotalMilliseconds);
             _metricsHeartbeatTimer.Start();
         }
@@ -2183,6 +2183,7 @@ namespace DisplayMagician {
         {
             bool wasAlreadyEnabled = _useTestUpdateFeed;
             _useTestUpdateFeed = true;
+            ScheduleMetricsHeartbeatTimer();
 
             logger.Warn($"Program/EnableTestUpdateFeed: TEST UPDATE MODE {(wasAlreadyEnabled ? "is already" : "has been")} enabled from {source}. This session will use the static test client sync document.");
 
@@ -2287,7 +2288,7 @@ namespace DisplayMagician {
                 await AppBackgroundTaskSemaphoreSlim.WaitAsync();
                 try
                 {
-                    if (owner.IsDisposed || (!AppProgramSettings.UpgradeEnabled && !mandatory))
+                    if (owner.IsDisposed || (!mandatory && (!AppProgramSettings.UpgradeEnabled || IsOptionalUpdateDeferred(available))))
                         return;
 
                     if (mandatory && update.Mandatory.Mode == 2)
@@ -2333,8 +2334,8 @@ namespace DisplayMagician {
                     }
                     else if (result == DialogResult.Cancel && upgrade.Remind)
                     {
-                        AutoUpdater.PersistenceProvider.SetSkippedVersion(null);
-                        AutoUpdater.PersistenceProvider.SetRemindLater(DateTime.UtcNow.AddDays(7));
+                        UpdatePreferences.SetSkippedVersion(null);
+                        UpdatePreferences.SetRemindLater(DateTime.UtcNow.AddDays(7));
                         AppUpdateRemindLaterTimer?.Dispose();
                         System.Timers.Timer reminder = new System.Timers.Timer(TimeSpan.FromDays(7).TotalMilliseconds) { AutoReset = false };
                         AppUpdateRemindLaterTimer = reminder;
@@ -2345,6 +2346,11 @@ namespace DisplayMagician {
                             CheckForUpdates();
                         };
                         reminder.Start();
+                    }
+                    else if (!mandatory && upgrade.IgnoreVersion)
+                    {
+                        UpdatePreferences.SetRemindLater(null);
+                        UpdatePreferences.SetSkippedVersion(available);
                     }
                     else if (mandatory)
                     {
@@ -2361,6 +2367,23 @@ namespace DisplayMagician {
                     AppBackgroundTaskSemaphoreSlim.Release();
                 }
             });
+        }
+
+        private static IPersistenceProvider UpdatePreferences =>
+            AutoUpdater.PersistenceProvider ??= new RegistryPersistenceProvider(@"Software\DisplayMagician\Updates");
+
+        private static bool IsOptionalUpdateDeferred(Version version)
+        {
+            try
+            {
+                return UpdatePreferences.GetSkippedVersion() == version
+                    || UpdatePreferences.GetRemindLater()?.ToUniversalTime() > DateTime.UtcNow;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            {
+                logger.Warn(ex, $"Program/IsOptionalUpdateDeferred: Could not read the update preference for {version}.");
+                return false;
+            }
         }
 
         private static bool InstallClientUpdate(Form owner, ClientSyncUpdate update, bool testFeed)

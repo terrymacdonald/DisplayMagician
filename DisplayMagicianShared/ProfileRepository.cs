@@ -267,6 +267,46 @@ namespace DisplayMagicianShared
         }
 
 
+        public static bool ReplaceProfile(ProfileItem existing, ProfileItem replacement)
+        {
+            if (existing == null || replacement == null || !InitialiseRepository() || !replacement.PreSave())
+                return false;
+
+            int index = _allProfiles.FindIndex(profile => string.Equals(profile.UUID, existing.UUID, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+                return false;
+
+            ProfileItem original = _allProfiles[index];
+            replacement.UUID = original.UUID;
+            replacement.ApplyProfileCount = original.ApplyProfileCount;
+            replacement.ApplyProfileDelay = original.ApplyProfileDelay;
+            replacement.ForceExplorerRestart = original.ForceExplorerRestart;
+            if (replacement.WallpaperConfiguration.WallpaperSettings == null)
+                replacement.WallpaperConfiguration = Wallpaper.Copy(original.WallpaperConfiguration);
+            replacement.WallpaperConfiguration.WallpaperMode = original.WallpaperConfiguration.WallpaperMode;
+            replacement.SavedProfileIconCacheFilename = Path.Combine(AppProfileStoragePath, $"profile-{original.UUID}.ico");
+            _allProfiles[index] = replacement;
+            if (!SaveProfiles())
+            {
+                _allProfiles.RemoveAll(profile => ReferenceEquals(profile, replacement));
+                _allProfiles.Add(original);
+                _allProfiles.Sort();
+                return false;
+            }
+
+            try
+            {
+                SaveProfileIconToCache(replacement);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                SharedLogger.logger.Warn(ex, $"ProfileRepository/ReplaceProfile: The profile {replacement.Name} was saved, but its icon could not be refreshed.");
+            }
+            RefreshDisplayDetectionState();
+            UpdateActiveProfile();
+            return true;
+        }
+
         public static bool RemoveProfile(ProfileItem profile)
         {
             if (!InitialiseRepository())
@@ -646,41 +686,30 @@ namespace DisplayMagicianShared
             }
         }
 
-        public static void UpdateActiveProfile()
+        public static void UpdateActiveProfile() => TryUpdateActiveProfile();
+
+        private static bool TryUpdateActiveProfile()
         {
-
-            SharedLogger.logger.Debug($"ProfileRepository/UpdateActiveProfile: Updating the profile currently active (in use now).");
-
-            ProfileItem profile;
-            SharedLogger.logger.Debug($"ProfileRepository/UpdateActiveProfile: Attempting to access configuration through NVIDIA, then AMD, then Windows CCD interfaces, in that order.");
-            profile = new ProfileItem();
-
-            // If the display layout is changing then wait until it's completed before continuing...
-            // Get the display settings
-            try
+            ProfileItem profile = new ProfileItem();
+            if (!profile.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false))
             {
-                profile.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false);
-            }
-            catch (Exception ex)
-            {
-                SharedLogger.logger.Error(ex, $"ProfileRepository/UpdateActiveProfile: Exception within UpdateActiveProfile function - {ex.Message}: {ex.StackTrace} - {ex.InnerException}");
+                _currentProfile ??= profile;
+                return false;
             }
 
-            if (_profilesLoaded && _allProfiles.Count > 0)
+            if (_profilesLoaded)
             {
-
-                foreach (ProfileItem loadedProfile in ProfileRepository.AllProfiles)
+                ProfileItem saved = AllProfiles.FirstOrDefault(loaded => loaded.Equals(profile));
+                if (saved != null)
                 {
-                    if (loadedProfile.Equals(profile))
-                    {
-                        _currentProfile = loadedProfile;
-                        SharedLogger.logger.Debug($"ProfileRepository/UpdateActiveProfile: The profile '{loadedProfile.Name}' is currently active (in use now).");
-                        return;
-                    }
+                    _currentProfile = saved;
+                    SharedLogger.logger.Debug($"ProfileRepository/UpdateActiveProfile: The profile '{saved.Name}' is currently active.");
+                    return true;
                 }
             }
-            SharedLogger.logger.Debug($"ProfileRepository/UpdateActiveProfile: The current profile is a new profile that doesn't already exist in the Profile Repository.");
+
             _currentProfile = profile;
+            return true;
         }
 
         public static ProfileItem GetActiveProfile()
@@ -729,8 +758,7 @@ namespace DisplayMagicianShared
             }
 
             SharedLogger.logger.Trace($"ProfileRepository/RecheckIsActiveProfile: Refreshing the current display settings before checking whether profile {profile.Name} is active.");
-            UpdateActiveProfile();
-            return IsActiveProfile(profile)
+            return TryUpdateActiveProfile() && IsActiveProfile(profile)
                 && (profile.WallpaperConfiguration?.WallpaperMode != Wallpaper.Mode.Apply
                     || Wallpaper.Matches(profile.WallpaperConfiguration, Wallpaper.CaptureCurrentWallpaperConfig()));
         }

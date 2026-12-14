@@ -1,0 +1,152 @@
+using Markdig;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+
+namespace DisplayMagician.UIForms
+{
+    internal static class MessageContentRenderer
+    {
+        private const string MediaHost = "displaymagician-message-media.invalid";
+        private const int MaximumImageBytes = 16 * 1024 * 1024;
+        private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
+        private static readonly Regex PublishedImage = new Regex(
+            @"(?<![\w:/.-])(?:https://sync\.displaymagician\.com)?/sync/media/(?<hash>[a-f0-9]{64})\.(?<extension>png|jpe?g|gif|webp)(?![\w/?#])",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex CachedImage = new Regex(
+            @"^/(?<hash>[a-f0-9]{64})\.(?<extension>png|jpg|gif|webp)$",
+            RegexOptions.CultureInvariant);
+        private static readonly MarkdownPipeline MarkdownPipeline = new MarkdownPipelineBuilder().UseAdvancedExtensions().Build();
+
+        internal static async Task InitializeAsync(WebView2 view)
+        {
+            await view.EnsureCoreWebView2Async();
+            CoreWebView2 browser = view.CoreWebView2;
+            browser.Settings.IsScriptEnabled = false;
+            browser.Settings.AreHostObjectsAllowed = false;
+            browser.Settings.IsWebMessageEnabled = false;
+            browser.Settings.AreDefaultScriptDialogsEnabled = false;
+            browser.Settings.AreDefaultContextMenusEnabled = false;
+            browser.Settings.AreDevToolsEnabled = false;
+
+            browser.NavigationStarting += (_, args) =>
+            {
+                // NavigateToString uses about:blank as its document URL.
+                if (string.Equals(args.Uri, "about:blank", StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                args.Cancel = true;
+                if (args.IsUserInitiated)
+                    OpenExternalLink(args.Uri);
+            };
+            browser.FrameNavigationStarting += (_, args) => args.Cancel = true;
+            browser.NewWindowRequested += (_, args) =>
+            {
+                args.Handled = true;
+                if (args.IsUserInitiated)
+                    OpenExternalLink(args.Uri);
+            };
+            browser.LaunchingExternalUriScheme += (_, args) => args.Cancel = true;
+            browser.DownloadStarting += (_, args) => args.Cancel = true;
+            browser.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
+
+            browser.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
+            browser.WebResourceRequested += (_, args) =>
+            {
+                if (string.Equals(args.Request.Uri, "about:blank", StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                args.Response = browser.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
+                if (args.ResourceContext != CoreWebView2WebResourceContext.Image || args.Request.Method != "GET")
+                    return;
+
+                var image = ReadVerifiedImage(args.Request.Uri, Path.Combine(Program.AppMessagesPath, "media"));
+                if (image.Bytes != null)
+                {
+                    args.Response = browser.Environment.CreateWebResourceResponse(new MemoryStream(image.Bytes, writable: false),
+                        200, "OK", $"Content-Type: {image.ContentType}\r\nX-Content-Type-Options: nosniff");
+                }
+            };
+        }
+
+        internal static string CreateDocument(string content, string format)
+        {
+            string rewritten = PublishedImage.Replace(content, match =>
+            {
+                string hash = match.Groups["hash"].Value.ToLowerInvariant();
+                string extension = match.Groups["extension"].Value.ToLowerInvariant();
+                return $"https://{MediaHost}/{hash}.{(extension == "jpeg" ? "jpg" : extension)}";
+            });
+            string html = string.Equals(format, "html", StringComparison.OrdinalIgnoreCase)
+                ? rewritten : Markdown.ToHtml(rewritten, MarkdownPipeline);
+
+            return $"<!DOCTYPE html><html><head><meta charset='utf-8'>"
+                + $"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src https://{MediaHost}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
+                + "<style>body{font-family:'Segoe UI',sans-serif;padding:20px;line-height:1.45;color:#1a1a1a;}"
+                + "pre{background:#f4f4f4;padding:10px;overflow:auto;} code{font-family:Consolas,monospace;}"
+                + "table{border-collapse:collapse;} th,td{border:1px solid #ddd;padding:6px 8px;} img{max-width:100%;}</style></head>"
+                + $"<body>{html}</body></html>";
+        }
+
+        private static (byte[] Bytes, string ContentType) ReadVerifiedImage(string address, string mediaFolder)
+        {
+            if (!Uri.TryCreate(address, UriKind.Absolute, out Uri uri) || uri.Scheme != Uri.UriSchemeHttps
+                || uri.Host != MediaHost || !uri.IsDefaultPort || uri.UserInfo.Length != 0 || uri.Query.Length != 0)
+                return default;
+
+            Match match = CachedImage.Match(uri.AbsolutePath);
+            if (!match.Success)
+                return default;
+
+            string path = Path.Combine(mediaFolder, uri.AbsolutePath.Substring(1));
+            try
+            {
+                using FileStream file = File.OpenRead(path);
+                long length = file.Length;
+                if (length <= 0 || length > MaximumImageBytes)
+                {
+                    logger.Warn($"MessageContentRenderer/ReadVerifiedImage: Cached image {path} exceeds the renderer size limit or is empty.");
+                    return default;
+                }
+
+                byte[] bytes = new byte[(int)length];
+                file.ReadExactly(bytes);
+                if (!SHA256.HashData(bytes).AsSpan().SequenceEqual(Convert.FromHexString(match.Groups["hash"].Value)))
+                {
+                    logger.Warn($"MessageContentRenderer/ReadVerifiedImage: Cached image {path} failed hash verification.");
+                    return default;
+                }
+                string extension = match.Groups["extension"].Value;
+                return (bytes, extension == "jpg" ? "image/jpeg" : $"image/{extension}");
+            }
+            catch (FileNotFoundException) { /* A missing image is deferred to client sync. */ }
+            catch (DirectoryNotFoundException) { /* The cache may not exist before the first sync. */ }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                logger.Warn(ex, $"MessageContentRenderer/ReadVerifiedImage: Could not read cached image {path}.");
+            }
+            return default;
+        }
+
+        internal static void OpenExternalLink(string address)
+        {
+            if (!Uri.TryCreate(address, UriKind.Absolute, out Uri uri) || uri.Scheme != Uri.UriSchemeHttps
+                || uri.Host == MediaHost || uri.UserInfo.Length != 0)
+                return;
+
+            try
+            {
+                using Process browser = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)
+            {
+                logger.Warn(ex, $"MessageContentRenderer/OpenExternalLink: Could not open {uri.GetLeftPart(UriPartial.Authority)} in the browser.");
+            }
+        }
+    }
+}

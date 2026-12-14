@@ -722,21 +722,14 @@ namespace DisplayMagicianShared
                 IntelLibrary intelLibrary = IntelLibrary.GetLibrary();
                 WinLibrary winLibrary = WinLibrary.GetLibrary();
 
-                if (nvidiaLibrary.IsInstalled)
+                if (!winLibrary.UpdateActiveConfig()
+                    || (nvidiaLibrary.IsInstalled && !nvidiaLibrary.UpdateActiveConfig())
+                    || (amdLibrary.IsInstalled && !amdLibrary.UpdateActiveConfig())
+                    || (intelLibrary.IsInstalled && !intelLibrary.UpdateActiveConfig()))
                 {
-                    nvidiaLibrary.UpdateActiveConfig();
+                    SharedLogger.logger.Warn($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Could not capture a fresh display configuration for {Name}.");
+                    return false;
                 }
-                if (amdLibrary.IsInstalled)
-                {
-                    amdLibrary.UpdateActiveConfig();
-                }
-                if (intelLibrary.IsInstalled)
-                {
-                    intelLibrary.UpdateActiveConfig();
-                }
-
-                // Always update Windows display settings
-                winLibrary.UpdateActiveConfig();         
 
                 // Grab the profile data from the current stored config (that we just updated)
                 _nvidiaDisplayConfig = nvidiaLibrary.ActiveDisplayConfig;

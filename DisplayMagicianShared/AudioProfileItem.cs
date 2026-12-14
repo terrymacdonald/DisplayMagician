@@ -194,48 +194,7 @@ namespace DisplayMagicianShared
         }
 
         // Actually set this audioProfile active
-        public bool SetActive(int delayInMs = 500)
-        {
-            if (!AudioProfileRepository.CanAccessAudioSettings)
-            {
-                SharedLogger.logger.Warn("AudioProfileItem/SetActive: Windows microphone privacy access is denied, so the audio profile cannot be applied.");
-                return false;
-            }
-
-            try
-            {
-                bool itWorkedforWindows = false;
-
-                // Now we need to apply the Windows audioProfile settings, and then if they worked we record that fact
-                using (WindowsAudioController controller = new WindowsAudioController())
-                {
-                    SharedLogger.logger.Trace($"AudioProfileItem/SetActive: Attempting to apply Windows audio  config {Name}...");                
-                    controller.ApplyProfile(WindowsAudioConfig); 
-                    itWorkedforWindows = true;
-                    Thread.Sleep(delayInMs);
-                }   
-                
-                // Now we reports on the results of the Windows audioProfile application
-                if (itWorkedforWindows)
-                {
-                    SharedLogger.logger.Trace($"AudioProfileItem/SetActive: The Windows Audio Profile {Name} was successfully applied.");
-                    return true;
-
-                }
-                else
-                {
-                    SharedLogger.logger.Error($"AudioProfileItem/SetActive: The Windows Audio Profile {Name} was NOT applied correctly.");
-                    return false;
-                }
-            
-            }
-            catch (Exception ex)
-            {
-                SharedLogger.logger.Error(ex, $"AudioProfileItem/SetActive: Exception within SetActive function - {ex.Message}: {ex.StackTrace} - {ex.InnerException}");
-                return false;
-            }
-
-        }
+        public bool SetActive(int delayInMs = 500) => TrySetActive(0, delayInMs, out _);
 
         public int CompareTo(AudioProfileItem other)
         {
@@ -460,119 +419,97 @@ namespace DisplayMagicianShared
         public bool TrySetActive(int timeoutInMs, int delayInMs, out List<string> missingDeviceNames)
         {
             missingDeviceNames = new List<string>();
+            if (!AudioProfileRepository.CanAccessAudioSettings || WindowsAudioConfig == null)
+            {
+                SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Audio settings are unavailable or the profile {Name} has no audio settings.");
+                return false;
+            }
 
             try
             {
-                int clampedTimeoutInMs = Math.Max(0, timeoutInMs);
-                const int pollSliceMs = 250;
-
-                SharedLogger.logger.Trace($"AudioProfileItem/TrySetActive: Waiting for audio devices in profile {Name} to become available (global timeout: {clampedTimeoutInMs}ms, poll slice: {pollSliceMs}ms)...");
-
-                using (WindowsAudioController controller = new WindowsAudioController())
-                {
-                    // Collect all distinct endpoint references from the profile that have a DeviceId.
-                    // HDMI, Display Port and USB audio devices may not be present immediately after a
-                    // display profile change, so we cycle across endpoints until all appear or timeout.
-                    var endpointsToWaitFor = new List<WindowsAudioWrapper.Models.AudioEndpointReference>();
-
-                    void AddIfNew(WindowsAudioWrapper.Models.AudioEndpointReference ep)
-                    {
-                        if (ep != null && !string.IsNullOrEmpty(ep.DeviceId) &&
-                            !endpointsToWaitFor.Any(e => e.DeviceId == ep.DeviceId))
-                            endpointsToWaitFor.Add(ep);
-                    }
-
-                    string GetEndpointDisplayName(WindowsAudioWrapper.Models.AudioEndpointReference endpoint)
-                    {
-                        if (!string.IsNullOrWhiteSpace(endpoint?.FriendlyName))
-                            return endpoint.FriendlyName;
-                        if (!string.IsNullOrWhiteSpace(endpoint?.DeviceId))
-                            return endpoint.DeviceId;
-                        return "Unknown Audio Device";
-                    }
-
-                    if (WindowsAudioConfig?.Playback != null)
-                    {
-                        AddIfNew(WindowsAudioConfig.Playback.MultimediaDevice);
-                        AddIfNew(WindowsAudioConfig.Playback.CommunicationsDevice);
-                        AddIfNew(WindowsAudioConfig.Playback.ConsoleDevice);
-                    }
-
-                    if (WindowsAudioConfig?.Recording != null)
-                    {
-                        AddIfNew(WindowsAudioConfig.Recording.MultimediaDevice);
-                        AddIfNew(WindowsAudioConfig.Recording.CommunicationsDevice);
-                        AddIfNew(WindowsAudioConfig.Recording.ConsoleDevice);
-                    }
-
-                    var pendingEndpoints = new List<WindowsAudioWrapper.Models.AudioEndpointReference>(endpointsToWaitFor);
-                    var waitStopwatch = Stopwatch.StartNew();
-                    int endpointIndex = 0;
-
-                    while (pendingEndpoints.Count > 0 && waitStopwatch.ElapsedMilliseconds < clampedTimeoutInMs)
-                    {
-                        if (endpointIndex >= pendingEndpoints.Count)
-                            endpointIndex = 0;
-
-                        var endpoint = pendingEndpoints[endpointIndex];
-                        int remainingMs = clampedTimeoutInMs - (int)waitStopwatch.ElapsedMilliseconds;
-                        int thisCheckTimeoutInMs = Math.Min(pollSliceMs, Math.Max(0, remainingMs));
-
-                        if (thisCheckTimeoutInMs <= 0)
-                            break;
-
-                        SharedLogger.logger.Trace($"AudioProfileItem/TrySetActive: Polling audio device '{GetEndpointDisplayName(endpoint)}' ({endpoint.DeviceId}) for up to {thisCheckTimeoutInMs}ms...");
-                        bool appeared = controller.WaitForAudioDeviceToAppear(endpoint, thisCheckTimeoutInMs);
-                        if (appeared)
-                        {
-                            SharedLogger.logger.Trace($"AudioProfileItem/TrySetActive: Audio device '{GetEndpointDisplayName(endpoint)}' ({endpoint.DeviceId}) is now available.");
-                            pendingEndpoints.RemoveAt(endpointIndex);
-                            if (endpointIndex >= pendingEndpoints.Count)
-                                endpointIndex = 0;
-                        }
-                        else
-                        {
-                            endpointIndex++;
-                        }
-                    }
-
-                    if (pendingEndpoints.Count > 0)
-                    {
-                        missingDeviceNames = pendingEndpoints
-                            .Select(GetEndpointDisplayName)
-                            .Distinct(StringComparer.OrdinalIgnoreCase)
-                            .ToList();
-
-                        SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Timed out after {clampedTimeoutInMs}ms waiting for audio devices: {string.Join(", ", missingDeviceNames)}. Attempting to apply profile anyway.");
-                    }
-
-                    // Apply the audio profile now that we've waited for the devices
-                    SharedLogger.logger.Trace($"AudioProfileItem/TrySetActive: Applying Windows audio profile {Name}...");
-                    var applyResult = controller.ApplyProfile(WindowsAudioConfig);
-                    bool profileAppliedSuccessfully = applyResult != null && applyResult.Successful;
-                    Thread.Sleep(delayInMs);
-
-                    if (!profileAppliedSuccessfully)
-                    {
-                        SharedLogger.logger.Error($"AudioProfileItem/TrySetActive: The Windows Audio Profile {Name} was not applied correctly.");
-                        return false;
-                    }
-                }
-
-                if (missingDeviceNames.Count > 0)
-                {
-                    SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: The Windows Audio Profile {Name} was applied, but some expected audio devices did not appear in time.");
-                    return false;
-                }
-
-                SharedLogger.logger.Trace($"AudioProfileItem/TrySetActive: The Windows Audio Profile {Name} was successfully applied.");
-                return true;
+                using WindowsAudioController controller = new WindowsAudioController();
+                return TryApplyAudioProfile(controller, WindowsAudioConfig, Name, timeoutInMs, delayInMs, out missingDeviceNames);
             }
             catch (Exception ex)
             {
-                SharedLogger.logger.Error(ex, $"AudioProfileItem/TrySetActive: Exception within TrySetActive function - {ex.Message}: {ex.StackTrace} - {ex.InnerException}");
+                SharedLogger.logger.Error(ex, $"AudioProfileItem/TrySetActive: Could not prepare the audio profile {Name}.");
                 return false;
             }
+        }
+
+        private static bool TryApplyAudioProfile(IWindowsAudioController controller, AudioProfile settings, string name,
+            int timeoutInMs, int delayInMs, out List<string> missingDeviceNames)
+        {
+            var endpoints = new List<WindowsAudioWrapper.Models.AudioEndpointReference>();
+            if (settings.Playback?.IsPlaybackEnabled == true)
+                endpoints.AddRange(new[] { settings.Playback.MultimediaDevice, settings.Playback.ConsoleDevice, settings.Playback.CommunicationsDevice });
+            if (settings.Recording?.IsRecordingEnabled == true)
+                endpoints.AddRange(new[] { settings.Recording.MultimediaDevice, settings.Recording.ConsoleDevice, settings.Recording.CommunicationsDevice });
+
+            // A zero timeout asks the wrapper to check the live device immediately.
+            var pending = endpoints.Where(endpoint => !string.IsNullOrWhiteSpace(endpoint?.DeviceId))
+                .DistinctBy(endpoint => endpoint.DeviceId, StringComparer.OrdinalIgnoreCase)
+                .Where(endpoint => !controller.WaitForAudioDeviceToAppear(endpoint, 0)).ToList();
+            Stopwatch wait = Stopwatch.StartNew();
+            int index = 0;
+            while (pending.Count > 0 && wait.ElapsedMilliseconds < timeoutInMs)
+            {
+                int remaining = (int)Math.Max(0, timeoutInMs - wait.ElapsedMilliseconds);
+                if (controller.WaitForAudioDeviceToAppear(pending[index], Math.Min(250, remaining)))
+                    pending.RemoveAt(index);
+                else
+                    index++;
+                if (index >= pending.Count)
+                    index = 0;
+            }
+
+            missingDeviceNames = pending.Where(endpoint => timeoutInMs <= 0 || !controller.WaitForAudioDeviceToAppear(endpoint, 0))
+                .Select(endpoint => string.IsNullOrWhiteSpace(endpoint.FriendlyName) ? endpoint.DeviceId : endpoint.FriendlyName)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (missingDeviceNames.Count > 0)
+            {
+                SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Required devices for {name} are unavailable ({string.Join(", ", missingDeviceNames)}).");
+                return false;
+            }
+
+            var validation = controller.ValidateProfile(settings);
+            if (validation?.Successful != true)
+            {
+                SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Windows rejected the settings in {name} before applying them.");
+                return false;
+            }
+
+            AudioProfile original = controller.GetCurrentProfile();
+            if (original == null)
+            {
+                SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Could not capture audio settings before applying {name}.");
+                return false;
+            }
+
+            try
+            {
+                if (controller.ApplyProfile(settings)?.Successful == true)
+                {
+                    Thread.Sleep(Math.Max(0, delayInMs));
+                    return true;
+                }
+                SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Windows reported a failure applying {name}.");
+            }
+            catch (Exception ex)
+            {
+                SharedLogger.logger.Warn(ex, $"AudioProfileItem/TrySetActive: An error interrupted the application of {name}.");
+            }
+
+            try
+            {
+                if (controller.ApplyProfile(original)?.Successful != true)
+                    SharedLogger.logger.Error($"AudioProfileItem/TrySetActive: Windows could not fully restore the settings after {name} failed.");
+            }
+            catch (Exception ex)
+            {
+                SharedLogger.logger.Error(ex, $"AudioProfileItem/TrySetActive: Could not restore the settings after {name} failed.");
+            }
+            return false;
         }
 
         public string CreateCommand()

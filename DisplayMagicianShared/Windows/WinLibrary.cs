@@ -1734,6 +1734,73 @@ namespace DisplayMagicianShared.Windows
             }
         }
 
+        private bool TryApplyTopologyOnly(DISPLAYCONFIG_PATH_INFO[] paths, SDC awarenessFlags, int delayInMs)
+        {
+            const SDC topologyFlags = SDC.SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC.SDC_ALLOW_CHANGES;
+            DISPLAYCONFIG_PATH_INFO[] topology = BuildTopologyOnlyPaths(paths, awarenessFlags.HasFlag(SDC.SDC_VIRTUAL_MODE_AWARE));
+            uint count = (uint)topology.Length;
+            WIN32STATUS status = CCDImport.SetDisplayConfig(count, topology, 0, null, topologyFlags | awarenessFlags | SDC.SDC_VALIDATE);
+            if (awarenessFlags != 0 && (status == WIN32STATUS.ERROR_INVALID_PARAMETER || status == WIN32STATUS.ERROR_NOT_SUPPORTED))
+            {
+                awarenessFlags = 0;
+                topology = BuildTopologyOnlyPaths(paths, virtualModes: false);
+                status = CCDImport.SetDisplayConfig(count, topology, 0, null, topologyFlags | SDC.SDC_VALIDATE);
+            }
+            if (status != WIN32STATUS.ERROR_SUCCESS)
+            {
+                SharedLogger.logger.Warn($"WinLibrary/TryApplyTopologyOnly: Windows rejected the layout during topology validation ({status}).");
+                return false;
+            }
+
+            status = CCDImport.SetDisplayConfig(count, topology, 0, null, topologyFlags | awarenessFlags | SDC.SDC_APPLY);
+            if (status != WIN32STATUS.ERROR_SUCCESS)
+            {
+                SharedLogger.logger.Warn($"WinLibrary/TryApplyTopologyOnly: Windows could not apply the validated topology ({status}).");
+                return false;
+            }
+
+            Thread.Sleep(delayInMs);
+            var expected = paths.Select(path => (path.SourceInfo.AdapterId, path.TargetInfo.AdapterId, path.TargetInfo.Id)).ToHashSet();
+            var active = GetActiveConfig().DisplayConfigPaths.Select(path => (path.SourceInfo.AdapterId, path.TargetInfo.AdapterId, path.TargetInfo.Id));
+            bool matched = expected.SetEquals(active);
+            if (!matched)
+                SharedLogger.logger.Warn("WinLibrary/TryApplyTopologyOnly: The active display targets differ from the requested topology.");
+            return matched;
+        }
+
+        private static DISPLAYCONFIG_PATH_INFO[] BuildTopologyOnlyPaths(DISPLAYCONFIG_PATH_INFO[] paths, bool virtualModes)
+        {
+            DISPLAYCONFIG_PATH_INFO[] topology = paths.ToArray();
+            for (int index = 0; index < topology.Length; index++)
+            {
+                topology[index].SourceInfo.ModeInfoIdx = uint.MaxValue;
+                topology[index].TargetInfo.ModeInfoIdx = uint.MaxValue;
+            }
+
+            if (virtualModes)
+            {
+                var groups = paths.Select((path, index) => (Path: path, Index: index))
+                    .Where(entry => entry.Path.Flags.HasFlag(DISPLAYCONFIG_PATH_FLAGS.DISPLAYCONFIG_PATH_SUPPORT_VIRTUAL_MODE))
+                    .GroupBy(entry =>
+                    {
+                        DISPLAYCONFIG_PATH_SOURCE_INFO source = entry.Path.SourceInfo;
+                        bool hasCloneGroup = source.sourceModeInfoIdx == ushort.MaxValue && source.cloneGroupId != ushort.MaxValue;
+                        return hasCloneGroup ? (ExplicitClone: true, Adapter: 0UL, Id: (uint)source.cloneGroupId)
+                            : (ExplicitClone: false, Adapter: source.AdapterId.Value, Id: source.Id);
+                    });
+
+                // Windows uses clone group IDs when virtual paths omit their source modes.
+                ushort cloneGroup = 0;
+                foreach (var group in groups.Where(group => group.Count() > 1))
+                {
+                    foreach (var entry in group)
+                        topology[entry.Index].SourceInfo.cloneGroupId = cloneGroup;
+                    cloneGroup++;
+                }
+            }
+            return topology;
+        }
+
         public bool SetActiveConfig(WINDOWS_DISPLAY_CONFIG displayConfig, int delayInMs)
         {
 
@@ -1758,12 +1825,10 @@ namespace DisplayMagicianShared.Windows
             uint myModesCount = (uint)displayConfig.DisplayConfigModes.Length;
             SDC validateFlags = SDC.DISPLAYMAGICIAN_VALIDATE;
             SDC setFlags = SDC.DISPLAYMAGICIAN_SET;
-            SDC topologyOnlyFlags = SDC.SDC_APPLY | SDC.SDC_TOPOLOGY_SUPPLIED | SDC.SDC_ALLOW_CHANGES;
             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
             {
                 validateFlags |= SDC.SDC_VIRTUAL_MODE_AWARE | SDC.SDC_VIRTUAL_REFRESH_RATE_AWARE;
                 setFlags |= SDC.SDC_VIRTUAL_MODE_AWARE | SDC.SDC_VIRTUAL_REFRESH_RATE_AWARE;
-                topologyOnlyFlags |= SDC.SDC_VIRTUAL_MODE_AWARE | SDC.SDC_VIRTUAL_REFRESH_RATE_AWARE;
             }
 
             // First we need to validate the display config            
@@ -1776,7 +1841,6 @@ namespace DisplayMagicianShared.Windows
                 SharedLogger.logger.Warn($"WinLibrary/SetActiveConfig: DRR-aware SetDisplayConfig validation returned WIN32STATUS {err}. Retrying without DRR-aware flags.");
                 validateFlags = SDC.DISPLAYMAGICIAN_VALIDATE;
                 setFlags = SDC.DISPLAYMAGICIAN_SET;
-                topologyOnlyFlags = SDC.SDC_APPLY | SDC.SDC_TOPOLOGY_SUPPLIED | SDC.SDC_ALLOW_CHANGES;
                 err = CCDImport.SetDisplayConfig(myPathsCount, displayConfig.DisplayConfigPaths, myModesCount, displayConfig.DisplayConfigModes, validateFlags);
             }
 
@@ -1806,8 +1870,7 @@ namespace DisplayMagicianShared.Windows
             }
             else if (err == WIN32STATUS.ERROR_BAD_CONFIGURATION)
             {
-                SharedLogger.logger.Error($"WinLibrary/SetActiveConfig: The function could not find a workable solution for the source and target modes that the caller did not specify. Display configuration not validated.");
-                return false;
+                SharedLogger.logger.Warn($"WinLibrary/SetActiveConfig: Windows rejected the supplied display modes during validation ({err}).");
             }
             else
             {
@@ -1827,7 +1890,6 @@ namespace DisplayMagicianShared.Windows
                 {
                     SharedLogger.logger.Warn($"WinLibrary/SetActiveConfig: DRR-aware SetDisplayConfig apply returned WIN32STATUS {err}. Retrying without DRR-aware flags.");
                     setFlags = SDC.DISPLAYMAGICIAN_SET;
-                    topologyOnlyFlags = SDC.SDC_APPLY | SDC.SDC_TOPOLOGY_SUPPLIED | SDC.SDC_ALLOW_CHANGES;
                     err = CCDImport.SetDisplayConfig(myPathsCount, displayConfig.DisplayConfigPaths, myModesCount, displayConfig.DisplayConfigModes, setFlags);
                 }
 
@@ -1864,112 +1926,12 @@ namespace DisplayMagicianShared.Windows
                 }
             }
 
-            // If the display config didn't pass validation, then we can try and apply it again in exactly the same way as sometimes it isn't applied correctly the first time
-            if (displayConfigPassedValidation && !displayConfigAppliedSuccessfully)
+            if (!displayConfigAppliedSuccessfully && (displayConfigPassedValidation
+                || err == WIN32STATUS.ERROR_INVALID_PARAMETER || err == WIN32STATUS.ERROR_BAD_CONFIGURATION))
             {
-                SharedLogger.logger.Trace($"WinLibrary/SetActiveConfig: Attempt #1 failed, so waiting {delayInMs * 2} milliseconds seconds to try again!");
-                Thread.Sleep(delayInMs*2);
-                SharedLogger.logger.Trace($"WinLibrary/SetActiveConfig: Attempting to set the display configuration A SECOND TIME with {myPathsCount} display config paths and {myModesCount} modes. Sometimes it doesn't work the first time!");
-                // Try it again, because in some systems it doesn't work at the first try
-                err = CCDImport.SetDisplayConfig(myPathsCount, displayConfig.DisplayConfigPaths, myModesCount, displayConfig.DisplayConfigModes, setFlags);
-                if ((setFlags & SDC.SDC_VIRTUAL_REFRESH_RATE_AWARE) == SDC.SDC_VIRTUAL_REFRESH_RATE_AWARE &&
-                    (err == WIN32STATUS.ERROR_INVALID_PARAMETER || err == WIN32STATUS.ERROR_NOT_SUPPORTED))
-                {
-                    SharedLogger.logger.Warn($"WinLibrary/SetActiveConfig: Retry. DRR-aware SetDisplayConfig apply returned WIN32STATUS {err}. Retrying without DRR-aware flags.");
-                    setFlags = SDC.DISPLAYMAGICIAN_SET;
-                    topologyOnlyFlags = SDC.SDC_APPLY | SDC.SDC_TOPOLOGY_SUPPLIED | SDC.SDC_ALLOW_CHANGES;
-                    err = CCDImport.SetDisplayConfig(myPathsCount, displayConfig.DisplayConfigPaths, myModesCount, displayConfig.DisplayConfigModes, setFlags);
-                }
-
-                if (err == WIN32STATUS.ERROR_SUCCESS)
-                {
-                    displayConfigAppliedSuccessfully = true;
-                    SharedLogger.logger.Trace($"WinLibrary/SetActiveConfig: Retry. Successfully set the display configuration to the settings supplied on attempt #2!");
-                    SharedLogger.logger.Trace($"WinLibrary/SetActiveConfig: Waiting {delayInMs} milliseconds after a successful attempt #2 to continue.");
-                    Thread.Sleep(delayInMs);
-                }
-                else if (err == WIN32STATUS.ERROR_INVALID_PARAMETER)
-                {
-                    SharedLogger.logger.Warn($"WinLibrary/SetActiveConfig: Retry. The combination of parameters and flags specified is invalid. Display configuration not applied. So trying again without any specific data other than the topology as that works on some computers.");
-                }
-                else if (err == WIN32STATUS.ERROR_NOT_SUPPORTED)
-                {
-                    SharedLogger.logger.Error($"WinLibrary/SetActiveConfig: Retry. The system is not running a graphics driver that was written according to the Windows Display Driver Model (WDDM). The function is only supported on a system with a WDDM driver running. Display configuration not applied.");
-                }
-                else if (err == WIN32STATUS.ERROR_ACCESS_DENIED)
-                {
-                    SharedLogger.logger.Error($"WinLibrary/SetActiveConfig: Retry. The caller does not have access to the console session. This error occurs if the calling process does not have access to the current desktop or is running on a remote session. Display configuration not applied.");
-                }
-                else if (err == WIN32STATUS.ERROR_GEN_FAILURE)
-                {
-                    SharedLogger.logger.Error($"WinLibrary/SetActiveConfig: Retry. An unspecified error occurred. Display configuration not applied.");
-                }
-                else if (err == WIN32STATUS.ERROR_BAD_CONFIGURATION)
-                {
-                    SharedLogger.logger.Error($"WinLibrary/SetActiveConfig: Retry. The function could not find a workable solution for the source and target modes that the caller did not specify. Display configuration not applied.");
-                }
-                else
-                {
-                    SharedLogger.logger.Error($"WinLibrary/SetActiveConfig: Retry. SetDisplayConfig couldn't set the display configuration using the settings supplied. Display configuration not applied.");
-                }
-
-            }
-
-            // If the display config didn't pass validation, then we can try and apply it again but this time only suplpy the topology and allow changes.
-            // This can avoid some issues if the supplied modes are no longer valid.
-            if (displayConfigPassedValidation && !displayConfigAppliedSuccessfully)
-            {
-                SharedLogger.logger.Trace($"WinLibrary/SetActiveConfig: Attempt #2 failed, so waiting {delayInMs*3} milliseconds try again!");
-                Thread.Sleep(delayInMs*3);
-
-                SharedLogger.logger.Trace($"WinLibrary/SetActiveConfig: Attempting to set the display configuration A THIRD TIME, this time just supplying {myPathsCount} display config paths and letting Windows figure out the best modes to use. This may work but is hit and miss.");
-                // Try it again, because in some systems it doesn't work at the first try
-                err = CCDImport.SetDisplayConfig(myPathsCount, displayConfig.DisplayConfigPaths, myModesCount, displayConfig.DisplayConfigModes, topologyOnlyFlags);
-                if ((topologyOnlyFlags & SDC.SDC_VIRTUAL_REFRESH_RATE_AWARE) == SDC.SDC_VIRTUAL_REFRESH_RATE_AWARE &&
-                    (err == WIN32STATUS.ERROR_INVALID_PARAMETER || err == WIN32STATUS.ERROR_NOT_SUPPORTED))
-                {
-                    SharedLogger.logger.Warn($"WinLibrary/SetActiveConfig: Retry 2. DRR-aware SetDisplayConfig apply returned WIN32STATUS {err}. Retrying without DRR-aware flags.");
-                    topologyOnlyFlags = SDC.SDC_APPLY | SDC.SDC_TOPOLOGY_SUPPLIED | SDC.SDC_ALLOW_CHANGES;
-                    err = CCDImport.SetDisplayConfig(myPathsCount, displayConfig.DisplayConfigPaths, myModesCount, displayConfig.DisplayConfigModes, topologyOnlyFlags);
-                }
-
-                if (err == WIN32STATUS.ERROR_SUCCESS)
-                {
-                    displayConfigAppliedSuccessfully = true;
-                    SharedLogger.logger.Trace($"WinLibrary/SetActiveConfig: Retry 2. Successfully set the display configuration to the settings supplied on attempt #3!");
-                    SharedLogger.logger.Trace($"WinLibrary/SetActiveConfig: Waiting {delayInMs} milliseconds after a successful attempt #3 to continue.");
-                    Thread.Sleep(delayInMs);
-                }
-                else if (err == WIN32STATUS.ERROR_INVALID_PARAMETER)
-                {
-                    SharedLogger.logger.Warn($"WinLibrary/SetActiveConfig: Retry 2. The combination of parameters and flags specified is invalid. Display configuration not applied. So trying again without any specific data other than the topology as that works on some computers.");
-                }
-                else if (err == WIN32STATUS.ERROR_NOT_SUPPORTED)
-                {
-                    SharedLogger.logger.Error($"WinLibrary/SetActiveConfig: Retry 2. The system is not running a graphics driver that was written according to the Windows Display Driver Model (WDDM). The function is only supported on a system with a WDDM driver running. Display configuration not applied.");
-                    return false;
-                }
-                else if (err == WIN32STATUS.ERROR_ACCESS_DENIED)
-                {
-                    SharedLogger.logger.Error($"WinLibrary/SetActiveConfig: Retry 2. The caller does not have access to the console session. This error occurs if the calling process does not have access to the current desktop or is running on a remote session. Display configuration not applied.");
-                    return false;
-                }
-                else if (err == WIN32STATUS.ERROR_GEN_FAILURE)
-                {
-                    SharedLogger.logger.Error($"WinLibrary/SetActiveConfig: Retry 2. An unspecified error occurred. Display configuration not applied.");
-                    return false;
-                }
-                else if (err == WIN32STATUS.ERROR_BAD_CONFIGURATION)
-                {
-                    SharedLogger.logger.Error($"WinLibrary/SetActiveConfig: Retry 2. The function could not find a workable solution for the source and target modes that the caller did not specify. Display configuration not applied.");
-                    return false;
-                }
-                else
-                {
-                    SharedLogger.logger.Error($"WinLibrary/SetActiveConfig: Retry 2. SetDisplayConfig couldn't set the display configuration using the settings supplied. Display configuration not applied.");
-                    return false;
-                }
-
+                Thread.Sleep(delayInMs * 3);
+                SDC awarenessFlags = setFlags & (SDC.SDC_VIRTUAL_MODE_AWARE | SDC.SDC_VIRTUAL_REFRESH_RATE_AWARE);
+                displayConfigAppliedSuccessfully = TryApplyTopologyOnly(displayConfig.DisplayConfigPaths, awarenessFlags, delayInMs);
             }
 
             // If the display config was applied successfully, we can move on to applying the other windows settings

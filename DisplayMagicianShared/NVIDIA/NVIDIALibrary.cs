@@ -471,7 +471,7 @@ namespace DisplayMagicianShared.NVIDIA
                     return false;
                 }
 
-                if (!MonitorCapabilities.Equals(other.MonitorCapabilities))
+                if (HasMonitorCapabilities && !MonitorCapabilitiesMatch(MonitorCapabilities, other.MonitorCapabilities))
                 {
                     SharedLogger.logger.Debug($"NVIDIA_PER_DISPLAY_CONFIG/Equals: The MonitorCapabilities structs don't match!");
                     return false;
@@ -483,7 +483,7 @@ namespace DisplayMagicianShared.NVIDIA
                     return false;
                 }
 
-                if (!MonitorColorCapabilities.Equals(other.MonitorColorCapabilities))
+                if (HasMonitorColorCapabilities && !MonitorColorCapabilities.Equals(other.MonitorColorCapabilities))
                 {
                     SharedLogger.logger.Debug($"NVIDIA_PER_DISPLAY_CONFIG/Equals: The MonitorColorCapabilities structs don't match!");
                     return false;
@@ -507,7 +507,11 @@ namespace DisplayMagicianShared.NVIDIA
                     return false;
                 }
 
-                if (!VrrInfo.Equals(other.VrrInfo))
+                // The native VRR structure contains reserved inline storage and a live mode indicator.
+                if (HasVrrInfo && (VrrInfo.Info.bIsVRREnabled != other.VrrInfo.Info.bIsVRREnabled
+                    || VrrInfo.Info.bIsVRRPossible != other.VrrInfo.Info.bIsVRRPossible
+                    || VrrInfo.Info.bIsVRRRequested != other.VrrInfo.Info.bIsVRRRequested
+                    || VrrInfo.Info.bIsVRRIndicatorEnabled != other.VrrInfo.Info.bIsVRRIndicatorEnabled))
                 {
                     SharedLogger.logger.Debug($"NVIDIA_PER_DISPLAY_CONFIG/Equals: The VrrInfo structs don't match!");
                     return false;
@@ -574,6 +578,30 @@ namespace DisplayMagicianShared.NVIDIA
             }
         }
 
+        private static bool MonitorCapabilitiesMatch(NVAPIMonitorCapabilitiesDto left, NVAPIMonitorCapabilitiesDto right)
+        {
+            var first = left.Capabilities;
+            var second = right.Capabilities;
+            if (first.infoType != second.infoType || first.connectorType != second.connectorType || first.bIsValidInfo != second.bIsValidInfo)
+                return false;
+            if (first.bIsValidInfo == 0)
+                return true;
+
+            // Compare the populated union member directly. The wrapper's ValueType.Equals cannot compare inline arrays.
+            switch ((NV_MONITOR_CAPS_TYPE)first.infoType)
+            {
+                case NV_MONITOR_CAPS_TYPE.NV_MONITOR_CAPS_TYPE_HDMI_VSDB:
+                    return MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref first.data.vsdb, 1))
+                        .SequenceEqual(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref second.data.vsdb, 1)));
+                case NV_MONITOR_CAPS_TYPE.NV_MONITOR_CAPS_TYPE_HDMI_VCDB:
+                    return first.data.vcdb._bitfield == second.data.vcdb._bitfield;
+                case NV_MONITOR_CAPS_TYPE.NV_MONITOR_CAPS_TYPE_GENERIC:
+                    return (first.data.caps._bitfield & 0x7F) == (second.data.caps._bitfield & 0x7F);
+                default:
+                    return false;
+            }
+        }
+
         public override int GetHashCode()
         {
             // Disabled the Adaptive Sync equality matching as we are having trouble applying it, which is causing issues in profile matching in DisplayMagician
@@ -587,8 +615,8 @@ namespace DisplayMagicianShared.NVIDIA
                 HasSourceColorSpace, SourceColorSpace, HasSourceHdrMetadata, SourceHdrMetadata, HasOutputMode, OutputMode, 
                 HasHdrToneMapping, HdrToneMapping, HasInfoFrameData, InfoFrameData,
                 IsActive, IsConnected, IsPhysicallyConnected, IsCluster, IsDynamic, IsMultiStreamRootNode, IsOSVisible, IsWfd,
-                HasMonitorCapabilities, MonitorCapabilities, HasMonitorColorCapabilities, MonitorColorCapabilities,
-                HasHdmiSupportInfo, HdmiSupportInfo, HasVrrInfo, VrrInfo,
+                HasMonitorCapabilities, HasMonitorColorCapabilities,
+                HasHdmiSupportInfo, HdmiSupportInfo, HasVrrInfo,
                 HasDisplayColorimetry, DisplayColorimetry, HasDisplayIdInfo, displayIdInfo,
                 HasTiming, Timing, HasScanoutConfiguration, ScanoutConfiguration).GetHashCode();
         }

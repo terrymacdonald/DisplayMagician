@@ -1,4 +1,3 @@
-using DisplayMagician.Processes;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -8,7 +7,6 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using Markdig;
 
 namespace DisplayMagician.UIForms
 {
@@ -25,6 +23,9 @@ namespace DisplayMagician.UIForms
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool Remind { get; set;  } = false;
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public bool IgnoreVersion { get; private set; }
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool IsMandatoryUpdate { get; set; }
@@ -44,7 +45,8 @@ namespace DisplayMagician.UIForms
         private void btn_skip_Click(object sender, EventArgs e)
         {
             DialogResult = DialogResult.Cancel;
-            Remind = false; 
+            Remind = false;
+            IgnoreVersion = true;
             this.Close();
         }
 
@@ -76,14 +78,10 @@ namespace DisplayMagician.UIForms
             {
                 try
                 {
-                    await web_release_notes.EnsureCoreWebView2Async();
-                    web_release_notes.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-                    web_release_notes.CoreWebView2.Settings.AreDevToolsEnabled = false;
-                    string htmlBody = string.Equals(ReleaseNotesFormat, "html", StringComparison.OrdinalIgnoreCase)
-                        ? ReleaseNotesHtml
-                        : Markdown.ToHtml(ReleaseNotesHtml, new MarkdownPipelineBuilder().UseAdvancedExtensions().Build());
-                    string htmlDocument = $"<!DOCTYPE html><html><head><meta charset='utf-8'><style>body{{font-family:'Segoe UI',sans-serif;padding:20px;line-height:1.45;color:#1a1a1a;}} pre{{background:#f4f4f4;padding:10px;overflow:auto;}} code{{font-family:Consolas,monospace;}} table{{border-collapse:collapse;}} th,td{{border:1px solid #ddd;padding:6px 8px;}}</style></head><body>{htmlBody}</body></html>";
-                    web_release_notes.NavigateToString(htmlDocument);
+                    await MessageContentRenderer.InitializeAsync(web_release_notes);
+                    if (IsDisposed)
+                        return;
+                    web_release_notes.NavigateToString(MessageContentRenderer.CreateDocument(ReleaseNotesHtml, ReleaseNotesFormat));
                     web_release_notes.Show();
                     rtb_message.Hide();
                 }
@@ -105,7 +103,7 @@ namespace DisplayMagician.UIForms
 
         private void lnk_changelog_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
-            ProcessUtils.StartProcess(ChangelogURL, "", ProcessPriority.Normal);
+            MessageContentRenderer.OpenExternalLink(ChangelogURL);
         }
     }
 }

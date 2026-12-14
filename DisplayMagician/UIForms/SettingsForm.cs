@@ -1,4 +1,3 @@
-using AutoUpdaterDotNET;
 using DisplayMagicianShared;
 //using NHotkey;
 //using NHotkey.WindowsForms;
@@ -317,6 +316,7 @@ namespace DisplayMagician.UIForms
             logger.Info($"SettingsForm/SettingsForm_FormClosing: Successfully saved ShowMessageToasts as {Program.AppProgramSettings.ShowMessageToasts}");
 
             Program.AppProgramSettings.ShareAnonymousUsageMetrics = cb_share_anonymous_usage_metrics.Checked;
+            Program.ScheduleMetricsHeartbeatTimer();
             logger.Info($"SettingsForm/SettingsForm_FormClosing: Successfully saved ShareAnonymousUsageMetrics as {Program.AppProgramSettings.ShareAnonymousUsageMetrics}");
 
             // save the wakeupgpus setting that controls loading the DLLs that keep NVIDIA and AMD from turning off their dGPUs in gaming laptops
@@ -409,9 +409,8 @@ namespace DisplayMagician.UIForms
                 {
                     Program.AppUpdateRemindLaterTimer.Stop();
                     Program.AppUpdateRemindLaterTimer.Dispose();
+                    Program.AppUpdateRemindLaterTimer = null;
                 }
-                AutoUpdater.PersistenceProvider.SetSkippedVersion(null);
-                AutoUpdater.PersistenceProvider.SetRemindLater(DateTime.Now);
                 logger.Info($"SettingsForm/SettingsForm_FormClosing: Successfully stopped DisplayMagician from looking for upgrades when starting");
             }
 

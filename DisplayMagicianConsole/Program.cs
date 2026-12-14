@@ -186,7 +186,7 @@ namespace DisplayMagicianConsole
             try
             {
                 // This begins the actual execution of the application
-                app.Execute(args);
+                return app.Execute(args);
             }
             catch (CommandParsingException ex)
             {
@@ -203,7 +203,6 @@ namespace DisplayMagicianConsole
                 return (int)ERRORLEVEL.ERROR_EXCEPTION;
             }
 
-            return (int)ERRORLEVEL.OK;
         }
 
         public static ERRORLEVEL CurrentProfile()
@@ -388,14 +387,11 @@ namespace DisplayMagicianConsole
                     return ERRORLEVEL.ERROR_PROFILE_NAME_TAKEN;
                 }
 
-                // -force supplied — remove the conflicting profile before adding the new one
-                if (verboseMode) Console.WriteLine($"Program/CreateProfile: Removing existing profile \"{nameMatch.Name}\" (UUID: \"{nameMatch.UUID}\") to replace it.");
-                ProfileRepository.RemoveProfile(nameMatch);
             }
 
-            // Step 5 — save the new profile
-            if (verboseMode) Console.WriteLine($"Program/CreateProfile: Saving new profile \"{name}\" to the profile repository.");
-            bool saved = ProfileRepository.AddProfile(newProfile);
+            // Persist the replacement as a single update so existing shortcuts keep its profile UUID.
+            if (verboseMode) Console.WriteLine($"Program/CreateProfile: Saving profile \"{name}\" to the profile repository.");
+            bool saved = nameMatch == null ? ProfileRepository.AddProfile(newProfile) : ProfileRepository.ReplaceProfile(nameMatch, newProfile);
             if (!saved)
             {
                 Console.WriteLine($"Program/CreateProfile: ERROR - The profile \"{name}\" could not be saved to the profile repository.");
