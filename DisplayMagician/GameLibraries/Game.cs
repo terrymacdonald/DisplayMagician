@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Text.RegularExpressions;
 
 namespace DisplayMagician.GameLibraries
@@ -77,7 +78,7 @@ namespace DisplayMagician.GameLibraries
         public virtual bool Start(out List<Process> processesStarted, string gameArguments = "", ProcessPriority priority = ProcessPriority.Normal, int timeout = 20, bool runExeAsAdmin = false)
         {
             processesStarted = new List<Process>();
-            return true;
+            return false;
         }
 
         public virtual bool Stop()
@@ -85,15 +86,33 @@ namespace DisplayMagician.GameLibraries
             return true;
         }
 
+        protected virtual string LaunchApplicationId => null;
+
+        internal string ProcessTrackingIdentity => string.IsNullOrWhiteSpace(LaunchApplicationId) ? ExePath : LaunchApplicationId;
+
         protected void BeginProcessTreeMonitoring(int timeout)
         {
             _processTreeMonitor?.Dispose();
-            _processTreeMonitor = ProcessTreeMonitor.BeginWatching(ExePath, timeout);
+            _processTreeMonitor = ProcessTreeMonitor.BeginWatchingGame(ExePath, LaunchApplicationId, timeout, includeExisting: true);
+        }
+
+        protected bool StartGameExecutable(out List<Process> processesStarted, string arguments,
+            ProcessPriority priority, int timeout, bool runAsAdministrator)
+        {
+            if (!File.Exists(ExePath))
+            {
+                processesStarted = new List<Process>();
+                return false;
+            }
+
+            processesStarted = ProcessUtils.StartProcess(ExePath, arguments, priority, timeout, runAsAdministrator);
+            _processTreeMonitor?.RegisterLaunchedProcesses(processesStarted, requireExpectedIdentity: true);
+            return processesStarted.Count > 0;
         }
 
         protected bool IsProcessTreeMonitorActive => _processTreeMonitor != null;
 
-        protected bool IsProcessTreeRunning => _processTreeMonitor != null && _processTreeMonitor.IsRunning;
+        internal bool IsProcessTreeRunning => _processTreeMonitor != null && _processTreeMonitor.IsRunning;
 
         public bool HasObservedProcessTreeRoot => _processTreeMonitor != null && _processTreeMonitor.HasObservedExpectedProcess;
 
@@ -104,7 +123,10 @@ namespace DisplayMagician.GameLibraries
 
         public void RestartProcessTreeMonitoring(int timeout)
         {
-            BeginProcessTreeMonitoring(timeout);
+            if (_processTreeMonitor == null)
+                BeginProcessTreeMonitoring(timeout);
+            else
+                _processTreeMonitor.ContinueGameDiscovery(timeout);
         }
 
         public void EndProcessTreeMonitoring()

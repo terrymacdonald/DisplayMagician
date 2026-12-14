@@ -1,4 +1,5 @@
 ﻿using System;
+using DisplayMagician.AppLibraries;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -160,16 +161,7 @@ namespace DisplayMagician.GameLibraries
             }
         }
 
-        public override bool IsInstalled
-        {
-            get
-            {
-                if (!String.IsNullOrWhiteSpace(_xboxGameExePath))
-                    return File.Exists(_xboxGameExePath);
-                // For UWP-only Xbox games with no exe path, trust the AUMID presence
-                return !String.IsNullOrWhiteSpace(_xboxGameAUMID);
-            }
-        }
+        public override bool IsInstalled => !string.IsNullOrWhiteSpace(_xboxGameAUMID) || File.Exists(_xboxGameExePath);
 
         public bool CopyTo(XboxGame xboxGame)
         {
@@ -210,54 +202,29 @@ namespace DisplayMagician.GameLibraries
             return name;
         }
 
+        protected override string LaunchApplicationId => _xboxGameAUMID;
+
         public override bool Start(out List<Process> processesStarted, string gameArguments = "", ProcessPriority priority = ProcessPriority.Normal, int timeout = 20, bool runExeAsAdmin = false)
         {
             processesStarted = new List<Process>();
+            BeginProcessTreeMonitoring(timeout);
 
-            // CASE 1: Launch modern sandboxed MSIX/UWP package via AUMID
-            if (!String.IsNullOrWhiteSpace(_xboxGameAUMID))
+            if (string.IsNullOrWhiteSpace(_xboxGameAUMID))
+                return StartGameExecutable(out processesStarted, gameArguments, priority, timeout, runExeAsAdmin);
+
+            if (!string.IsNullOrWhiteSpace(gameArguments))
+                logger.Warn($"XboxGame/Start: The packaged game {Name} uses its registered launch arguments.");
+
+            try
             {
-                if (!string.IsNullOrWhiteSpace(gameArguments))
-                {
-                    logger.Warn($"XboxGame/Start: Arguments '{gameArguments}' were defined for {Name}. Sandboxed UWP/AppX applications launched via shell AUMID parameters do not support custom runtime command forwarding. Arguments will be bypassed.");
-                }
-
-                string explorerExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-                string launchArgs = $"shell:AppsFolder\\{_xboxGameAUMID}";
-                
-                logger.Info($"XboxGame/Start: Launching sandboxed application container via Shell AUMID wrapper: {launchArgs}");
-                
-                // This fires the call to the shell environment
-                ProcessUtils.StartProcessAndForget(explorerExe, launchArgs, priority, timeout, runExeAsAdmin);
+                LocalApp.ActivatePackagedApplication(_xboxGameAUMID);
+                return true;
             }
-            // CASE 2: Fall back to unsealed Win32 runtime executable pathway if no AUMID is resolved
-            else
+            catch (Exception ex)
             {
-                BeginProcessTreeMonitoring(timeout);
-                logger.Info($"XboxGame/Start: No AUMID discovered. Attemping direct fallback execution sequence for target path: {ExePath}");
-                var directProcesses = ProcessUtils.StartProcess(ExePath, gameArguments, priority, timeout, runExeAsAdmin);
-                if (directProcesses != null && directProcesses.Count > 0)
-                {
-                    processesStarted.AddRange(directProcesses);
-                }
+                logger.Warn(ex, $"XboxGame/Start: Windows could not activate {Name} ({_xboxGameAUMID}).");
+                return false;
             }
-
-            // MANDATORY SAFEGUARD: Shell execution returns instantly without generating a direct process handle token.
-            // Query the active OS process tree by name immediately so DisplayMagician captures tracking control.
-            if (processesStarted.Count == 0 && !string.IsNullOrWhiteSpace(_xboxGameProcessName))
-            {
-                // Allow a brief moment for the sandboxed package thread to deploy into the active window tree
-                System.Threading.Thread.Sleep(500);
-                
-                var activeGameProcesses = Process.GetProcessesByName(_xboxGameProcessName).ToList();
-                if (activeGameProcesses.Count > 0)
-                {
-                    logger.Debug($"XboxGame/Start: Successfully bound active background application process hook context for '{_xboxGameProcessName}'.");
-                    processesStarted.AddRange(activeGameProcesses);
-                }
-            }
-
-            return true;
         }
 
         public override bool Stop()

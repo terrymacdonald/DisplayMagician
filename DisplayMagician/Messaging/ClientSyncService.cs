@@ -321,13 +321,15 @@ namespace DisplayMagician.Messaging
             {
                 lock (_syncGate)
                 {
-                    _settings.NextClientSyncUtc = next;
-                    _settings.ConsecutiveClientSyncFailures = failures;
-                    if (lastSuccess.HasValue)
-                        _settings.LastSuccessfulClientSyncUtc = lastSuccess;
+                    if (!_settings.UpdateAndSave(settings =>
+                    {
+                        settings.NextClientSyncUtc = next;
+                        settings.ConsecutiveClientSyncFailures = failures;
+                        if (lastSuccess.HasValue)
+                            settings.LastSuccessfulClientSyncUtc = lastSuccess;
+                    }))
+                        _logger.Warn("ClientSyncService/SaveSchedule: Could not persist the scheduled sync. The current session will use the in-memory schedule.");
                 }
-                if (!_settings.SaveSettings())
-                    _logger.Warn("ClientSyncService/SaveSchedule: Could not persist the scheduled sync. The current session will use the in-memory schedule.");
                 return;
             }
 

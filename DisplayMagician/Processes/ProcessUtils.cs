@@ -462,6 +462,13 @@ namespace DisplayMagician.Processes
         /// <param name="runAsAdministrator">Launch with elevated rights.</param>
         /// <param name="priorityClass">Process priority class to request.</param>
         /// <returns>The started <see cref="Process"/>, or <c>null</c> on failure.</returns>
+        internal static bool TryDispatchLaunch(string target, string arguments = null, bool runAsAdministrator = false)
+        {
+            // Shell activation can succeed by handing the request to an existing process.
+            using Process launch = TryExecute(target, arguments, runAsAdministrator);
+            return launch != null;
+        }
+
         private static Process TryExecute(string executable, string arguments, bool runAsAdministrator = false, ProcessPriorityClass priorityClass = ProcessPriorityClass.Normal)
         {
             ProcessStartInfo psi;

@@ -117,7 +117,13 @@ namespace DisplayMagician.Messaging
             }
         }
 
-        public async Task<MessageSyncResult> SyncMessagesAsync(string appVersion, CancellationToken cancellationToken, MessageManifestDocument suppliedManifest = null, Uri suppliedManifestUri = null, bool authoritativeSnapshot = false)
+        public Task<MessageSyncResult> SyncMessagesAsync(string appVersion, CancellationToken cancellationToken,
+            MessageManifestDocument suppliedManifest = null, Uri suppliedManifestUri = null, bool authoritativeSnapshot = false) =>
+            SyncMessagesAsync(appVersion, cancellationToken, suppliedManifest, suppliedManifestUri, authoritativeSnapshot, GetCurrentVendorIds);
+
+        internal async Task<MessageSyncResult> SyncMessagesAsync(string appVersion, CancellationToken cancellationToken,
+            MessageManifestDocument suppliedManifest, Uri suppliedManifestUri, bool authoritativeSnapshot,
+            Func<(HashSet<string> VendorIds, bool DetectionComplete)> detectVendors)
         {
             MessageStoreDocument store = LoadStore();
             store.LastAttemptCheckUtc = DateTime.UtcNow;
@@ -138,7 +144,8 @@ namespace DisplayMagician.Messaging
             }
 
             HashSet<string> seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            HashSet<string> currentVendorIds = GetCurrentVendorIds();
+            (HashSet<string> currentVendorIds, bool vendorDetectionComplete) = detectVendors();
+            HashSet<string> deferredVendorIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Uri manifestUri = suppliedManifestUri ?? new Uri(_manifestUrl, UriKind.Absolute);
             int newMessages = 0;
             bool hasDeferredMessages = manifest.HasDeferredEntries;
@@ -162,7 +169,17 @@ namespace DisplayMagician.Messaging
                 if (format == "markdown")
                     format = "md";
 
-                if (deleted || !SupportedFormats.Contains(format) || !IsEligibleForClient(entry, appVersion, currentVendorIds))
+                MessageEligibility eligibility = deleted || !SupportedFormats.Contains(format)
+                    ? MessageEligibility.Ineligible
+                    : GetEligibility(entry, appVersion, currentVendorIds, vendorDetectionComplete);
+                if (eligibility == MessageEligibility.VendorUnknown)
+                {
+                    // Preserve the cached body and read state until a normal sync can assess this vendor.
+                    deferredVendorIds.Add(entry.Id);
+                    continue;
+                }
+
+                if (eligibility == MessageEligibility.Ineligible)
                 {
                     LocalMessage existing = store.Messages.FirstOrDefault(m => string.Equals(m.Id, entry.Id, StringComparison.OrdinalIgnoreCase));
                     if (existing != null)
@@ -182,17 +199,22 @@ namespace DisplayMagician.Messaging
             List<(MessageManifestEntry Entry, string Format)> selected;
             if (completeSnapshot)
             {
-                selected = orderedEntries.Take(MaxStoredMessages).ToList();
                 HashSet<string> eligibleIds = eligible.Select(item => item.Entry.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                eligibleIds.UnionWith(deferredVendorIds);
                 foreach (LocalMessage message in store.Messages.Where(message => !eligibleIds.Contains(message.Id)).ToList())
                 {
                     store.Messages.Remove(message);
                     pendingBodyDeletes.Add(message.MarkdownFileName);
                 }
             }
+            bool canPruneByRank = completeSnapshot && !store.Messages.Any(message => deferredVendorIds.Contains(message.Id));
+            if (canPruneByRank)
+            {
+                selected = orderedEntries.Take(MaxStoredMessages).ToList();
+            }
             else
             {
-                // A partial manifest cannot displace messages it may have omitted.
+                // Preserve messages whose eligibility could not be evaluated or whose entries may have been omitted.
                 HashSet<string> storedIds = store.Messages.Select(message => message.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 selected = orderedEntries.Where(item => storedIds.Contains(item.Entry.Id))
                     .Concat(orderedEntries.Where(item => !storedIds.Contains(item.Entry.Id)).Take(Math.Max(0, MaxStoredMessages - store.Messages.Count)))
@@ -290,7 +312,7 @@ namespace DisplayMagician.Messaging
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (completeSnapshot && store.Messages.Count > MaxStoredMessages)
+            if (canPruneByRank && store.Messages.Count > MaxStoredMessages)
             {
                 // Keep a cached older message until a newer replacement has successfully arrived.
                 var priority = orderedEntries.Select((item, index) => (item.Entry.Id, Index: index))
@@ -332,7 +354,7 @@ namespace DisplayMagician.Messaging
                 TryDeleteMarkdownFile(markdownFileName);
             }
 
-            if (completeSnapshot && !hasDeferredMessages)
+            if (canPruneByRank && !hasDeferredMessages)
                 PruneUnusedMedia(selected.SelectMany(item => item.Entry.Media ?? new List<MessageManifestMedia>()));
 
             _logger.Info($"MessageSyncService/SyncMessagesAsync: Sync finished (newMessages={newMessages}, totalMessages={store.Messages.Count}, unread={store.Messages.Count(m => !m.IsRead)}).");
@@ -459,36 +481,28 @@ namespace DisplayMagician.Messaging
             return true;
         }
 
-        private bool IsEligibleForClient(MessageManifestEntry entry, string appVersion, HashSet<string> currentVendorIds)
+        private enum MessageEligibility
         {
-            if (!MatchesVersionRange(entry.MinVersion, entry.MaxVersion, appVersion))
-            {
-                return false;
-            }
+            Ineligible,
+            Eligible,
+            VendorUnknown
+        }
 
-            if (entry.StartUtc.HasValue && DateTime.UtcNow < entry.StartUtc.Value)
-            {
-                return false;
-            }
+        private static MessageEligibility GetEligibility(MessageManifestEntry entry, string appVersion,
+            HashSet<string> currentVendorIds, bool vendorDetectionComplete)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (!MatchesVersionRange(entry.MinVersion, entry.MaxVersion, appVersion)
+                || (entry.StartUtc.HasValue && now < entry.StartUtc.Value)
+                || (entry.EndUtc.HasValue && now > entry.EndUtc.Value))
+                return MessageEligibility.Ineligible;
 
-            if (entry.EndUtc.HasValue && DateTime.UtcNow > entry.EndUtc.Value)
-            {
-                return false;
-            }
+            HashSet<string> requiredVendors = (entry.Vendors ?? new List<string>()).Select(NormalizeVendorToken)
+                .Where(vendor => !string.IsNullOrWhiteSpace(vendor)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (requiredVendors.Count == 0 || currentVendorIds.Overlaps(requiredVendors))
+                return MessageEligibility.Eligible;
 
-            if (entry.Vendors == null || entry.Vendors.Count == 0)
-            {
-                return true;
-            }
-
-            HashSet<string> requiredVendors = new HashSet<string>(entry.Vendors.Select(NormalizeVendorToken), StringComparer.OrdinalIgnoreCase);
-            requiredVendors.RemoveWhere(v => string.IsNullOrWhiteSpace(v));
-            if (requiredVendors.Count == 0)
-            {
-                return true;
-            }
-
-            return currentVendorIds.Overlaps(requiredVendors);
+            return vendorDetectionComplete ? MessageEligibility.Ineligible : MessageEligibility.VendorUnknown;
         }
 
         private static bool MatchesVersionRange(string minVersionText, string maxVersionText, string currentVersionText)
@@ -741,22 +755,18 @@ namespace DisplayMagician.Messaging
             return sb.ToString();
         }
 
-        private static HashSet<string> GetCurrentVendorIds()
+        private static (HashSet<string> VendorIds, bool DetectionComplete) GetCurrentVendorIds()
         {
-            HashSet<string> vendorIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                foreach (string vendor in WinLibrary.GetAllPCIVideoCardVendors())
-                {
-                    vendorIds.Add(NormalizeVendorToken(vendor));
-                }
+                List<string> vendors = WinLibrary.GetAllPCIVideoCardVendors(out bool detectionComplete);
+                return (vendors.Select(NormalizeVendorToken).ToHashSet(StringComparer.OrdinalIgnoreCase), detectionComplete);
             }
             catch (Exception ex)
             {
-                NLog.LogManager.GetCurrentClassLogger().Warn(ex, "MessageSyncService/GetCurrentVendorIds: Failed to detect GPU vendor IDs. Vendor-filtered messages may be skipped.");
+                NLog.LogManager.GetCurrentClassLogger().Warn(ex, "MessageSyncService/GetCurrentVendorIds: GPU vendor detection is unavailable.");
+                return (new HashSet<string>(StringComparer.OrdinalIgnoreCase), false);
             }
-
-            return vendorIds;
         }
 
         private void PruneUnusedMedia(IEnumerable<MessageManifestMedia> media)

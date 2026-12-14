@@ -598,11 +598,11 @@ namespace DisplayMagician.UIForms
             DialogResult result = MessageBox.Show("Do you want to clear all the Hotkeys, including the one that open the Main Window, Display Profile Window and Shortcut Library?", "Clear All Hotkeys?", MessageBoxButtons.YesNo);
             if (result == DialogResult.Yes)
             {
-                // Clear the Hotkeys
-                Program.AppProgramSettings.KeyboardHotkeys.Clear();
-                Program.AppProgramSettings.JoystickHotkeys.Clear();
-                // Save the empty Hotkeys to JSON file
-                Program.AppProgramSettings.SaveSettings();
+                Program.AppProgramSettings.UpdateAndSave(settings =>
+                {
+                    settings.KeyboardHotkeys.Clear();
+                    settings.JoystickHotkeys.Clear();
+                });
                 // Then clear the ListView here too!
                 lv_hotkeys.Items.Clear();
             }

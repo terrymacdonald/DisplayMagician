@@ -12,6 +12,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Forms;
 using WindowsAudioWrapper;
+using WindowsAudioWrapper.Models;
 using AudioProfile = WindowsAudioWrapper.Models.AudioProfile;
 
 namespace DisplayMagicianShared
@@ -183,12 +184,16 @@ namespace DisplayMagicianShared
                 copy.WindowsAudioConfig.Playback.VolumePercent = Math.Clamp(speakerPercent.Value, 0, 100);
                 copy.WindowsAudioConfig.Playback.IsVolumeEnabled = true;
                 copy.WindowsAudioConfig.Playback.IsChannelVolumeEnabled = false;
+                copy.WindowsAudioConfig.Playback.VolumeLeft = 0;
+                copy.WindowsAudioConfig.Playback.VolumeRight = 0;
             }
             if (microphonePercent.HasValue && copy.WindowsAudioConfig.Recording != null)
             {
                 copy.WindowsAudioConfig.Recording.VolumePercent = Math.Clamp(microphonePercent.Value, 0, 100);
                 copy.WindowsAudioConfig.Recording.IsVolumeEnabled = true;
                 copy.WindowsAudioConfig.Recording.IsChannelVolumeEnabled = false;
+                copy.WindowsAudioConfig.Recording.VolumeLeft = 0;
+                copy.WindowsAudioConfig.Recording.VolumeRight = 0;
             }
             return copy;
         }
@@ -256,18 +261,110 @@ namespace DisplayMagicianShared
         }
 
 
-        // The object specific Equals
         public bool Equals(AudioProfileItem other)
         {
-            // Check references
-            if (ReferenceEquals(null, other)) return false;
-            if (ReferenceEquals(this, other)) return true;
+            return ReferenceEquals(this, other) || (other is not null && ApplyProfileDelay == other.ApplyProfileDelay
+                && (ReferenceEquals(WindowsAudioConfig, other.WindowsAudioConfig)
+                    || (AudioSettingsMatch(WindowsAudioConfig, other.WindowsAudioConfig, compareSavedProfiles: true)
+                        && AudioSettingsMatch(other.WindowsAudioConfig, WindowsAudioConfig, compareSavedProfiles: true))));
+        }
 
-            // Check the object fields
-            // ProfileDisplayIdentifiers may be the same but in different order within the array, so we need to handle
-            // that fact.                        
-            return WindowsAudioConfig.Equals(other.WindowsAudioConfig) &&
-                   ApplyProfileDelay.Equals(other.ApplyProfileDelay);
+        // A current snapshot can include additional endpoints and settings outside the saved profile.
+        public bool MatchesCurrentAudioSettings(AudioProfile current)
+        {
+            return AudioSettingsMatch(WindowsAudioConfig, current, compareSavedProfiles: false);
+        }
+
+        private static bool AudioSettingsMatch(AudioProfile expected, AudioProfile actual, bool compareSavedProfiles)
+        {
+            if (expected == null || actual == null)
+                return false;
+
+            PlaybackAudioProfile playback = expected.Playback;
+            PlaybackAudioProfile currentPlayback = actual.Playback;
+            if (playback != null)
+            {
+                bool hasMainDevice = !string.IsNullOrWhiteSpace(playback.MultimediaDevice?.DeviceId);
+                bool hasSpeakerConfiguration = playback.SpeakerConfiguration?.IsConfigured == true;
+                if (!EndpointSettingsMatch(playback.MultimediaDevice, currentPlayback?.MultimediaDevice)
+                    || !EndpointSettingsMatch(playback.ConsoleDevice, currentPlayback?.ConsoleDevice)
+                    || !EndpointSettingsMatch(playback.CommunicationsDevice, currentPlayback?.CommunicationsDevice))
+                    return false;
+
+                // The wrapper enables these settings when it prepares a saved profile with a device ID.
+                if (hasMainDevice && (
+                    (!compareSavedProfiles && (!currentPlayback.IsVolumeEnabled || !currentPlayback.IsMuteEnabled))
+                    || Math.Round(playback.VolumePercent, 2) != Math.Round(currentPlayback.VolumePercent, 2)
+                    || playback.IsMuted != currentPlayback.IsMuted
+                    || (playback.StreamFormat?.SampleRate > 0 && !FormatsMatch(playback.StreamFormat, currentPlayback.StreamFormat,
+                        hasSpeakerConfiguration ? playback.SpeakerConfiguration.ChannelMask : playback.StreamFormat.ChannelMask))
+                    || (hasSpeakerConfiguration && (currentPlayback.SpeakerConfiguration == null
+                        || playback.SpeakerConfiguration.ChannelMask != currentPlayback.SpeakerConfiguration.ChannelMask
+                        || playback.SpeakerConfiguration.FullRangeSpeakersMask != currentPlayback.SpeakerConfiguration.FullRangeSpeakersMask))
+                    || (playback.AudioEnhancements?.AreEnhancementsSupported == true
+                        && !EnhancementsMatch(playback.AudioEnhancements, currentPlayback.AudioEnhancements))
+                    || ((playback.VolumeLeft > 0 || playback.VolumeRight > 0) &&
+                        (Math.Round(playback.VolumeLeft, 2) != Math.Round(currentPlayback.VolumeLeft, 2)
+                            || Math.Round(playback.VolumeRight, 2) != Math.Round(currentPlayback.VolumeRight, 2)))))
+                    return false;
+            }
+
+            RecordingAudioProfile recording = expected.Recording;
+            RecordingAudioProfile currentRecording = actual.Recording;
+            if (recording != null)
+            {
+                bool hasMainDevice = !string.IsNullOrWhiteSpace(recording.MultimediaDevice?.DeviceId);
+                if (!EndpointSettingsMatch(recording.MultimediaDevice, currentRecording?.MultimediaDevice)
+                    || !EndpointSettingsMatch(recording.ConsoleDevice, currentRecording?.ConsoleDevice)
+                    || !EndpointSettingsMatch(recording.CommunicationsDevice, currentRecording?.CommunicationsDevice))
+                    return false;
+
+                if (hasMainDevice && (
+                    (!compareSavedProfiles && (!currentRecording.IsVolumeEnabled || !currentRecording.IsMuteEnabled))
+                    || Math.Round(recording.VolumePercent, 2) != Math.Round(currentRecording.VolumePercent, 2)
+                    || recording.IsMuted != currentRecording.IsMuted
+                    || (recording.StreamFormat?.SampleRate > 0 && !FormatsMatch(recording.StreamFormat, currentRecording.StreamFormat, recording.StreamFormat.ChannelMask))
+                    || (recording.AudioEnhancements?.AreEnhancementsSupported == true
+                        && !EnhancementsMatch(recording.AudioEnhancements, currentRecording.AudioEnhancements))
+                    || ((recording.VolumeLeft > 0 || recording.VolumeRight > 0) &&
+                        (Math.Round(recording.VolumeLeft, 2) != Math.Round(currentRecording.VolumeLeft, 2)
+                            || Math.Round(recording.VolumeRight, 2) != Math.Round(currentRecording.VolumeRight, 2)))))
+                    return false;
+            }
+
+            var currentVisibility = (actual.EndpointVisibilities ?? new List<AudioEndpointVisibility>())
+                .Where(endpoint => endpoint != null && !string.IsNullOrWhiteSpace(endpoint.DeviceId))
+                .ToLookup(endpoint => (endpoint.DeviceId.ToUpperInvariant(), endpoint.Flow));
+            return expected.EndpointVisibilities == null || expected.EndpointVisibilities.All(endpoint =>
+                endpoint != null && !string.IsNullOrWhiteSpace(endpoint.DeviceId)
+                && currentVisibility[(endpoint.DeviceId.ToUpperInvariant(), endpoint.Flow)].Select(candidate => candidate.IsDisabled)
+                    .Distinct().SequenceEqual(new[] { endpoint.IsDisabled }));
+        }
+
+        private static bool EndpointSettingsMatch(AudioEndpointReference expected, AudioEndpointReference actual)
+        {
+            if (string.IsNullOrWhiteSpace(expected?.DeviceId))
+                return string.IsNullOrWhiteSpace(expected?.ContainerId) && string.IsNullOrWhiteSpace(expected?.FullName)
+                    && string.IsNullOrWhiteSpace(expected?.FriendlyName)
+                    && (expected?.ApoFxProperties?.Count ?? 0) == 0;
+
+            return actual != null && string.Equals(expected.DeviceId, actual.DeviceId, StringComparison.OrdinalIgnoreCase)
+                && (expected.ApoFxProperties == null || expected.ApoFxProperties.All(property =>
+                    actual.ApoFxProperties != null && actual.ApoFxProperties.TryGetValue(property.Key, out string value) && value == property.Value));
+        }
+
+        private static bool FormatsMatch(AudioFormatProfile expected, AudioFormatProfile actual, uint expectedChannelMask)
+        {
+            return actual != null && expected.SampleRate == actual.SampleRate && expected.BitsPerSample == actual.BitsPerSample
+                && expected.Channels == actual.Channels && expectedChannelMask == actual.ChannelMask
+                && expected.SampleFormat == actual.SampleFormat && expected.Mode == actual.Mode;
+        }
+
+        private static bool EnhancementsMatch(AudioEnhancementProfile expected, AudioEnhancementProfile actual)
+        {
+            return actual?.AreEnhancementsSupported == true && expected.DisableAllEnhancements == actual.DisableAllEnhancements
+                && new HashSet<string>(expected.ActiveEffectsGuidsList ?? new List<string>(), StringComparer.OrdinalIgnoreCase)
+                    .SetEquals(actual.ActiveEffectsGuidsList ?? new List<string>());
         }
 
         // The public override for the Object.Equals
@@ -287,8 +384,7 @@ namespace DisplayMagicianShared
         // then GetHashCode() must return the same value for these objects.
         public override int GetHashCode()
         {
-            // Calculate the hash code for the product.
-            return (WindowsAudioConfig, ApplyProfileDelay).GetHashCode();
+            return ApplyProfileDelay.GetHashCode();
 
         }
 
@@ -419,10 +515,17 @@ namespace DisplayMagicianShared
         public bool TrySetActive(int timeoutInMs, int delayInMs, out List<string> missingDeviceNames) =>
             TrySetActive(timeoutInMs, delayInMs, out missingDeviceNames, out _);
 
-        public bool TrySetActive(int timeoutInMs, int delayInMs, out List<string> missingDeviceNames, out Func<bool> restoreEndpointSettings)
+        public bool TrySetActive(int timeoutInMs, int delayInMs, out List<string> missingDeviceNames, out Func<bool> restoreEndpointSettings) =>
+            TrySetActive(timeoutInMs, delayInMs, out missingDeviceNames, out restoreEndpointSettings, CancellationToken.None);
+
+        public bool TrySetActive(int timeoutInMs, int delayInMs, out List<string> missingDeviceNames,
+            out Func<bool> restoreEndpointSettings, CancellationToken cancellationToken)
         {
             restoreEndpointSettings = null;
             missingDeviceNames = new List<string>();
+            if (cancellationToken.IsCancellationRequested)
+                return false;
+
             if (!AudioProfileRepository.CanAccessAudioSettings || WindowsAudioConfig == null)
             {
                 SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Audio settings are unavailable or the profile {Name} has no audio settings.");
@@ -432,7 +535,8 @@ namespace DisplayMagicianShared
             try
             {
                 using WindowsAudioController controller = new WindowsAudioController();
-                return TryApplyAudioProfile(controller, WindowsAudioConfig, Name, timeoutInMs, delayInMs, out missingDeviceNames, out restoreEndpointSettings);
+                return TryApplyAudioProfile(controller, WindowsAudioConfig, Name, timeoutInMs, delayInMs, cancellationToken,
+                    out missingDeviceNames, out restoreEndpointSettings);
             }
             catch (Exception ex)
             {
@@ -442,7 +546,7 @@ namespace DisplayMagicianShared
         }
 
         private static bool TryApplyAudioProfile(IWindowsAudioController controller, AudioProfile settings, string name,
-            int timeoutInMs, int delayInMs, out List<string> missingDeviceNames, out Func<bool> restoreEndpointSettings)
+            int timeoutInMs, int delayInMs, CancellationToken cancellationToken, out List<string> missingDeviceNames, out Func<bool> restoreEndpointSettings)
         {
             restoreEndpointSettings = null;
             var endpoints = new List<WindowsAudioWrapper.Models.AudioEndpointReference>();
@@ -457,7 +561,7 @@ namespace DisplayMagicianShared
                 .Where(endpoint => !controller.WaitForAudioDeviceToAppear(endpoint, 0)).ToList();
             Stopwatch wait = Stopwatch.StartNew();
             int index = 0;
-            while (pending.Count > 0 && wait.ElapsedMilliseconds < timeoutInMs)
+            while (pending.Count > 0 && wait.ElapsedMilliseconds < timeoutInMs && !cancellationToken.IsCancellationRequested)
             {
                 int remaining = (int)Math.Max(0, timeoutInMs - wait.ElapsedMilliseconds);
                 if (controller.WaitForAudioDeviceToAppear(pending[index], Math.Min(250, remaining)))
@@ -471,6 +575,8 @@ namespace DisplayMagicianShared
             missingDeviceNames = pending.Where(endpoint => timeoutInMs <= 0 || !controller.WaitForAudioDeviceToAppear(endpoint, 0))
                 .Select(endpoint => string.IsNullOrWhiteSpace(endpoint.FriendlyName) ? endpoint.DeviceId : endpoint.FriendlyName)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (cancellationToken.IsCancellationRequested)
+                return false;
             if (missingDeviceNames.Count > 0)
             {
                 SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Required devices for {name} are unavailable ({string.Join(", ", missingDeviceNames)}).");
@@ -492,13 +598,19 @@ namespace DisplayMagicianShared
             }
 
             AudioEndpointRollback endpointRollback = AudioEndpointRollback.Capture(controller, settings);
+            if (cancellationToken.IsCancellationRequested)
+                return false;
             restoreEndpointSettings = endpointRollback.Restore;
 
             try
             {
                 if (controller.ApplyProfile(settings)?.Successful == true)
                 {
-                    Thread.Sleep(Math.Max(0, delayInMs));
+                    int delay = Math.Max(0, delayInMs);
+                    if (cancellationToken.CanBeCanceled)
+                        cancellationToken.WaitHandle.WaitOne(delay);
+                    else
+                        Thread.Sleep(delay);
                     return true;
                 }
                 SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Windows reported a failure applying {name}.");

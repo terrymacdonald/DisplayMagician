@@ -202,38 +202,12 @@ namespace DisplayMagician.GameLibraries
             processesStarted = new List<Process>();
             BeginProcessTreeMonitoring(timeout);
 
-            // Construct the base launch URL
             string address = $"origin2://game/launch?offerIds={Id}";
-            
-            // Fix: Pass parameters properly via the standard URI query wrapper format
-            if (!String.IsNullOrWhiteSpace(gameArguments))
-            {
+            if (!string.IsNullOrWhiteSpace(gameArguments))
                 address += "&cmdParams=" + Uri.EscapeDataString(gameArguments);
-                logger.Info($"OriginGame/Start: Custom arguments detected for {Name}. Appending via URI parameter query payload.");
-            }
-            
-            logger.Info($"OriginGame/Start: Launching via Launcher URI Protocol: {address}");
 
-            // Fire the launcher command 
-            var launcherProcesses = ProcessUtils.StartProcess(address, null, priority, timeout, runExeAsAdmin);
-            if (launcherProcesses != null && launcherProcesses.Count > 0)
-            {
-                processesStarted.AddRange(launcherProcesses);
-            }
-
-            // SAFEGUARD: If the launcher instance was already active, the process call exits instantly.
-            // Query the active OS pool by name right away to let DisplayMagician capture tracking authority.
-            if (processesStarted.Count == 0 && !string.IsNullOrWhiteSpace(_originGameProcessName))
-            {
-                var activeGameProcesses = Process.GetProcessesByName(_originGameProcessName).ToList();
-                if (activeGameProcesses.Count > 0)
-                {
-                    logger.Debug($"OriginGame/Start: Successfully matched active process target for {Name} ('{_originGameProcessName}'). Resuming tracking state.");
-                    processesStarted.AddRange(activeGameProcesses);
-                }
-            }
-
-            return true;
+            logger.Info($"OriginGame/Start: Requesting Origin protocol launch for {Name}.");
+            return ProcessUtils.TryDispatchLaunch(address);
         }
 
         public override bool Stop()

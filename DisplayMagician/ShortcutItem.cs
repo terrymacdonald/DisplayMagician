@@ -329,9 +329,10 @@ namespace DisplayMagician
             set
             {
                 _profileUuid = value;
+                _profileToUse = null;
 
-                // The skip UUID is a special virtual profile - not in AllProfiles, handle it directly
-                if (_profileUuid.Equals(ProfileItem.SkipDisplayChangeUUID, StringComparison.OrdinalIgnoreCase))
+                // The skip UUID is a special virtual profile.
+                if (string.Equals(_profileUuid, ProfileItem.SkipDisplayChangeUUID, StringComparison.OrdinalIgnoreCase))
                 {
                     _profileToUse = CreateSkipDisplayChangeProfile();
                     return;
@@ -1461,8 +1462,11 @@ namespace DisplayMagician
 
         }
 
-        public void RefreshValidity()
+        public void RefreshValidity() => RefreshValidity(resolveForRun: false);
+
+        internal ProfileItem RefreshValidity(bool resolveForRun)
         {
+            ProfileItem resolvedProfile = null;
             // Do some validation checks to make sure the shortcut is sensible
             // And that we have enough to try and action within the shortcut
             // (in other words check everything in the shortcut is still valid)
@@ -1472,49 +1476,32 @@ namespace DisplayMagician
 
             logger.Trace($"ShortcutItem/RefreshValidity: This shortcut is named: {Name}");
 
-            // Does the profile we want to Use still exist?
-            if (ProfileUUID == ProfileItem.SkipDisplayChangeUUID)
+            if (!string.Equals(ProfileUUID, ProfileItem.SkipDisplayChangeUUID, StringComparison.OrdinalIgnoreCase))
             {
-                // Skip Display Change is a special virtual profile - always valid, never needs checking
-                logger.Trace($"ShortcutItem/RefreshValidity: ProfileUUID is SkipDisplayChangeUUID - skipping display profile checks.");
-            }
-            else
-            {
-                ProfileItem profileToValidate = ProfileRepository.GetProfile(ProfileUUID);
-                if (profileToValidate == null)
+                if (!ProfileRepository.TryResolveShortcutProfile(ProfileUUID, resolveForRun, out resolvedProfile, out string profileError))
                 {
-                    logger.Warn($"ShortcutItem/RefreshValidity: The profile UUID {ProfileUUID} isn't in the ProfileRepository");
-                    ShortcutError error = new ShortcutError();
-                    error.Name = "ProfileNotExist";
-                    error.Validity = ShortcutValidity.Error;
-                    error.Message = $"The profile does not exist (probably deleted) and cannot be used.";
-                    _shortcutErrors.Add(error);
-                    if (worstError != ShortcutValidity.Error)
-                        worstError = ShortcutValidity.Error;
-                }
-                else if (!profileToValidate.HasUsableSavedConfiguration(out string profileErrorMessage))
-                {
-                    logger.Warn($"ShortcutItem/RefreshValidity: The profile '{profileToValidate.Name}' has invalid saved configuration data. {profileErrorMessage}");
-                    ShortcutError error = new ShortcutError();
-                    error.Name = "InvalidDisplayProfileConfiguration";
-                    error.Validity = ShortcutValidity.Error;
-                    error.Message = $"The display profile '{profileToValidate.Name}' contains errors and cannot be applied. {profileErrorMessage}";
-                    _shortcutErrors.Add(error);
+                    logger.Warn($"ShortcutItem/RefreshValidity: Display profile {ProfileUUID} could not be resolved. {profileError}");
+                    _shortcutErrors.Add(new ShortcutError
+                    {
+                        Name = "InvalidDisplayProfileConfiguration",
+                        Validity = ShortcutValidity.Error,
+                        Message = profileError
+                    });
                     worstError = ShortcutValidity.Error;
                 }
                 else
                 {
-                    List<string> undetectedDisplays = profileToValidate.GetUndetectedDisplayDescriptions();
+                    List<string> undetectedDisplays = resolvedProfile.GetUndetectedDisplayDescriptions();
                     if (undetectedDisplays.Count > 0)
                     {
-                        logger.Warn($"ShortcutItem/RefreshValidity: The display profile '{profileToValidate.Name}' could not detect: {String.Join(", ", undetectedDisplays)}.");
-                        ShortcutError error = new ShortcutError();
-                        error.Name = "DisplayProfileDetectionAdvisory";
-                        error.Validity = ShortcutValidity.Warning;
-                        error.Message = $"The display profile '{profileToValidate.Name}' could not detect: {String.Join(", ", undetectedDisplays)}. You can still run the shortcut if you want to but it may not work as expected.";
-                        _shortcutErrors.Add(error);
-                        if (worstError == ShortcutValidity.Valid)
-                            worstError = ShortcutValidity.Warning;
+                        logger.Warn($"ShortcutItem/RefreshValidity: The profile '{resolvedProfile.Name}' could not detect: {string.Join(", ", undetectedDisplays)}.");
+                        _shortcutErrors.Add(new ShortcutError
+                        {
+                            Name = "DisplayProfileDetectionAdvisory",
+                            Validity = ShortcutValidity.Warning,
+                            Message = $"The display profile '{resolvedProfile.Name}' could not detect: {string.Join(", ", undetectedDisplays)}. You can still run the shortcut if you want to but it may not work as expected."
+                        });
+                        worstError = ShortcutValidity.Warning;
                     }
                 }
             }
@@ -1607,7 +1594,8 @@ namespace DisplayMagician
                 if (DisplayMagician.GameLibraries.GameLibrary.GamesLoaded && DisplayMagician.GameLibraries.GameLibrary.AllInstalledGamesInAllLibraries != null)
                     gameToValidate = DisplayMagician.GameLibraries.GameLibrary.GetAnyGameById(GameAppId);
 
-                if (gameToValidate == null || String.IsNullOrWhiteSpace(gameToValidate.ExePath) || !System.IO.File.Exists(gameToValidate.ExePath))
+                bool hasAlternative = MonitorDifferentGameExe && System.IO.File.Exists(DifferentGameExeToMonitor);
+                if (gameToValidate == null || (!gameToValidate.IsInstalled && !hasAlternative))
                 {
                     logger.Warn($"ShortcutItem/RefreshValidity: The game '{GameName}' (ID: {GameAppId}) could not be found or its executable is unavailable.");
                     ShortcutError error = new ShortcutError();
@@ -1759,7 +1747,7 @@ namespace DisplayMagician
 
             // Save the worst error level to IsValid property
             IsValid = worstError;
-
+            return resolvedProfile;
         }
 
 

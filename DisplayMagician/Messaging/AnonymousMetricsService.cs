@@ -33,11 +33,16 @@ namespace DisplayMagician.Messaging
             }
 
             long elapsedMinutes = Math.Max(0, (long)activeRuntime.TotalMinutes);
-            if (elapsedMinutes > _lastPersistedRuntimeMinutes)
+            if (elapsedMinutes > Interlocked.Read(ref _lastPersistedRuntimeMinutes))
             {
-                _settings.TotalAnonymousMetricActiveMinutes += elapsedMinutes - _lastPersistedRuntimeMinutes;
-                _lastPersistedRuntimeMinutes = elapsedMinutes;
-                _settings.SaveSettings();
+                _settings.UpdateAndSave(settings =>
+                {
+                    if (elapsedMinutes > _lastPersistedRuntimeMinutes)
+                    {
+                        settings.TotalAnonymousMetricActiveMinutes += elapsedMinutes - _lastPersistedRuntimeMinutes;
+                        Interlocked.Exchange(ref _lastPersistedRuntimeMinutes, elapsedMinutes);
+                    }
+                });
             }
             DateTime now = DateTime.UtcNow;
             bool isInitialHeartbeat = string.IsNullOrWhiteSpace(_settings.LastMetricsReportedVersion);
@@ -47,7 +52,8 @@ namespace DisplayMagician.Messaging
             }
 
             bool versionChanged = !isInitialHeartbeat && !string.Equals(_settings.LastMetricsReportedVersion, Program.AppVersion, StringComparison.OrdinalIgnoreCase);
-            if (!versionChanged && _settings.NextMetricsHeartbeatUtc.HasValue && now < _settings.NextMetricsHeartbeatUtc.Value)
+            DateTime? nextHeartbeatUtc = _settings.NextMetricsHeartbeatUtc;
+            if (!versionChanged && nextHeartbeatUtc.HasValue && now < nextHeartbeatUtc.Value)
             {
                 return;
             }
@@ -71,10 +77,12 @@ namespace DisplayMagician.Messaging
                 using HttpResponseMessage response = await _httpClient.PostAsync(HeartbeatUri, content, cancellationToken).ConfigureAwait(false);
                 if (response.StatusCode == System.Net.HttpStatusCode.NoContent)
                 {
-                    _settings.LastMetricsReportedVersion = Program.AppVersion;
-                    _settings.NextMetricsHeartbeatUtc = GetNextWeeklyHeartbeatUtc(now, _settings.InstallId);
-                    _settings.ConsecutiveMetricsHeartbeatFailures = 0;
-                    _settings.SaveSettings();
+                    _settings.UpdateAndSave(settings =>
+                    {
+                        settings.LastMetricsReportedVersion = Program.AppVersion;
+                        settings.NextMetricsHeartbeatUtc = GetNextWeeklyHeartbeatUtc(now, settings.InstallId);
+                        settings.ConsecutiveMetricsHeartbeatFailures = 0;
+                    });
                 }
                 else
                 {
@@ -91,10 +99,12 @@ namespace DisplayMagician.Messaging
 
         private void ScheduleFailureRetry(DateTime now)
         {
-            int failures = Math.Min(_settings.ConsecutiveMetricsHeartbeatFailures + 1, 6);
-            _settings.ConsecutiveMetricsHeartbeatFailures = failures;
-            _settings.NextMetricsHeartbeatUtc = now.AddHours(Math.Min(Math.Pow(2, failures - 1), 24));
-            if (!_settings.SaveSettings())
+            if (!_settings.UpdateAndSave(settings =>
+            {
+                int failures = Math.Min(settings.ConsecutiveMetricsHeartbeatFailures + 1, 6);
+                settings.ConsecutiveMetricsHeartbeatFailures = failures;
+                settings.NextMetricsHeartbeatUtc = now.AddHours(Math.Min(Math.Pow(2, failures - 1), 24));
+            }))
             {
                 _logger.Warn("AnonymousMetricsService/ScheduleFailureRetry: Failed to persist anonymous metrics retry time.");
             }

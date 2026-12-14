@@ -323,7 +323,8 @@ namespace DisplayMagician.UIForms
                 }
 
                 HotkeyKeyboard newHotkey = new HotkeyKeyboard(_displayedKeys, TaskMode, UUID);
-                Program.AppProgramSettings.KeyboardHotkeys.AddIfNotContains(newHotkey);
+                lock (ProgramSettings.SettingsWriteLock)
+                    Program.AppProgramSettings.KeyboardHotkeys.AddIfNotContains(newHotkey);
                 ListViewItem lvItem = new ListViewItem("");
                 lvItem.SubItems.Add(Program.AppDirectInputManager.GenerateKeyboardHotkeyText(newHotkey));
                 lvItem.SubItems.Add(newHotkey.Description);
@@ -344,7 +345,8 @@ namespace DisplayMagician.UIForms
 
 
                 HotkeyJoystick newHotkey = new HotkeyJoystick(_displayedButtons, TaskMode, UUID);
-                Program.AppProgramSettings.JoystickHotkeys.AddIfNotContains(newHotkey);
+                lock (ProgramSettings.SettingsWriteLock)
+                    Program.AppProgramSettings.JoystickHotkeys.AddIfNotContains(newHotkey);
                 ListViewItem lvItem = new ListViewItem("");
                 lvItem.SubItems.Add(Program.AppDirectInputManager.GenerateJoystickHotkeyText(newHotkey));
                 lvItem.SubItems.Add(newHotkey.Description);

@@ -86,7 +86,7 @@ namespace DisplayMagicianShared
         public static string AppIconPath = System.IO.Path.Combine(AppDataPath, $"Icons");
         public static string AppDisplayMagicianIconFilename = System.IO.Path.Combine(AppIconPath, @"DisplayMagician.ico");
         private static readonly string AppProfileStoragePath = System.IO.Path.Combine(AppDataPath, $"Profiles");
-        private static string _profileFileVersion = "4";
+        private const string CurrentProfileFileVersion = "4";
         private static readonly string _profileStorageJsonFileName = "DisplayProfiles.json";
         private static readonly string _profileStorageJsonFullFileName = System.IO.Path.Combine(AppProfileStoragePath, _profileStorageJsonFileName);
 
@@ -220,6 +220,8 @@ namespace DisplayMagicianShared
 
         #region Class Methods
         //public static bool InitialiseRepository(FORCED_VIDEO_MODE forcedVideoMode = FORCED_VIDEO_MODE.DETECT)
+        public static string ProfileLoadError { get; private set; }
+
         public static bool InitialiseRepository() => InitialiseRepository(interactiveRecovery: true);
 
         public static bool InitialiseRepository(bool interactiveRecovery)
@@ -373,7 +375,7 @@ namespace DisplayMagicianShared
             if (ProfileItem.IsValidUUID(ProfileNameOrId))
                 foreach (ProfileItem testProfile in _allProfiles)
                 {
-                    if (testProfile.UUID.Equals(ProfileNameOrId))
+                    if (testProfile.UUID.Equals(ProfileNameOrId, StringComparison.OrdinalIgnoreCase))
                     {
                         SharedLogger.logger.Debug($"ProfileRepository/ContainsProfile2: Our profile repository does contain a profile with UUID {ProfileNameOrId}");
                         return true;
@@ -457,6 +459,66 @@ namespace DisplayMagicianShared
 
             SharedLogger.logger.Debug($"ProfileRepository/GetProfile: Didn't match any profiles with UUD or Name {ProfileNameOrId}");
             return null;
+        }
+
+        public static bool TryResolveShortcutProfile(string profileId, bool refreshFromStorage, out ProfileItem profile, out string error)
+        {
+            profile = null;
+            error = null;
+            bool loaded = refreshFromStorage
+                ? LoadProfiles(interactiveRecovery: false, onlyIfChanged: true)
+                : InitialiseRepository(interactiveRecovery: false);
+            if (!loaded)
+            {
+                error = $"The display profile library could not be read. {ProfileLoadError}";
+                return false;
+            }
+
+            if (refreshFromStorage)
+            {
+                string savedRevision = _loadedProfileJson;
+                if (savedRevision != null && ProfileItem.IsValidUUID(profileId ?? string.Empty))
+                {
+                    try
+                    {
+                        List<ProfileItem> matches = ReadProfiles(savedRevision, profileId);
+                        if (matches.Count > 1)
+                        {
+                            error = "More than one saved display profile has the ID assigned to this shortcut.";
+                            return false;
+                        }
+                        profile = matches.SingleOrDefault();
+                        if (profile != null)
+                            DisplayConfigurationNormalizer.Normalize(profile);
+                    }
+                    catch (Exception ex)
+                    {
+                        SharedLogger.logger.Warn(ex, $"ProfileRepository/TryResolveShortcutProfile: Could not read profile {profileId} from the saved revision.");
+                        profile = null;
+                        error = "The display profile assigned to this shortcut could not be read.";
+                        return false;
+                    }
+                }
+            }
+            else
+            {
+                profile = GetProfile(profileId);
+            }
+
+            if (profile == null)
+            {
+                error = "The display profile assigned to this shortcut no longer exists.";
+                return false;
+            }
+
+            if (!profile.HasUsableSavedConfiguration(out string configurationError))
+            {
+                error = $"The display profile '{profile.Name}' cannot be applied. {configurationError}";
+                profile = null;
+                return false;
+            }
+
+            return true;
         }
 
         public static string GetProfileName(string ProfileNameOrId)
@@ -621,42 +683,59 @@ namespace DisplayMagicianShared
         }
 
 
-        private static bool LoadProfiles(bool interactiveRecovery = true)
+        private static bool LoadProfiles(bool interactiveRecovery = true, bool onlyIfChanged = false)
         {
             SharedLogger.logger.Debug($"ProfileRepository/LoadProfiles: Loading profiles from {_profileStorageJsonFullFileName} into the Profile Repository");
 
-            _profilesLoaded = false;
+            ProfileLoadError = null;
             bool retryLoad = false;
+            bool refreshDisplayDetection = !_profilesLoaded || _profilesLoadFailed || !onlyIfChanged;
 
             try
             {
                 using IDisposable storageLock = AcquireProfileStorageLock();
-                if (!File.Exists(_profileStorageJsonFullFileName) && !File.Exists(_profileStorageJsonFullFileName + ".bak")
-                    && Utils.OldFileVersionsExist(AppProfileStoragePath, "DisplayProfiles_*.json")
-                    && !Utils.UpgradeOldFileVersions(AppProfileStoragePath, "DisplayProfiles_*.json", _profileStorageJsonFileName))
-                    SharedLogger.logger.Error("ProfileRepository/LoadProfiles: Could not upgrade the older profiles file.");
+                if (onlyIfChanged && _profilesLoaded && !_profilesLoadFailed)
+                {
+                    string currentJson = ReadPrimaryProfileFile();
+                    if (string.Equals(_loadedProfileJson, currentJson, StringComparison.Ordinal))
+                        return true;
+                }
+
+                RetireLegacyDisplayProfilesUnderLock(_profileStorageJsonFullFileName);
 
                 List<ProfileItem> profiles = AtomicFile.ReadWithBackup(_profileStorageJsonFullFileName, Encoding.Unicode, ReadProfiles,
                     backup => interactiveRecovery && MessageBox.Show(Form.ActiveForm, $"The Display Profiles file could not be loaded. Restore the validated backup at\n\n{backup}?",
                         "Display Profiles Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes);
-                _allProfiles = profiles ?? new List<ProfileItem>();
-                foreach (ProfileItem profile in _allProfiles)
+                List<ProfileItem> loaded = profiles ?? new List<ProfileItem>();
+                foreach (ProfileItem profile in loaded)
                     DisplayConfigurationNormalizer.Normalize(profile);
-                _allProfiles.Sort();
+                loaded.Sort();
                 _loadedProfileJson = profiles == null ? null : File.ReadAllText(_profileStorageJsonFullFileName, Encoding.Unicode);
+                _allProfiles = loaded;
                 _profilesLoadFailed = false;
                 return true;
+            }
+            catch (NotSupportedException ex)
+            {
+                _profilesLoadFailed = true;
+                ProfileLoadError = ex.Message;
+                SharedLogger.logger.Warn(ex, $"ProfileRepository/LoadProfiles: Unsupported profile data in {_profileStorageJsonFullFileName} or its backup.");
+                if (interactiveRecovery)
+                    MessageBox.Show(Form.ActiveForm, ex.Message, "Unsupported Display Profiles Version", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
             }
             catch (TimeoutException ex)
             {
                 retryLoad = true;
                 _profilesLoadFailed = true;
+                ProfileLoadError = "The profile file is busy. Try again shortly.";
                 SharedLogger.logger.Warn(ex, $"ProfileRepository/LoadProfiles: The profile file is busy at {_profileStorageJsonFullFileName}.");
                 return false;
             }
             catch (Exception ex)
             {
                 _profilesLoadFailed = true;
+                ProfileLoadError = ex.Message;
                 SharedLogger.logger.Error(ex, $"ProfileRepository/LoadProfiles: Could not load {_profileStorageJsonFullFileName}.");
                 if (interactiveRecovery)
                 {
@@ -668,8 +747,57 @@ namespace DisplayMagicianShared
             finally
             {
                 _profilesLoaded = !retryLoad;
-                RefreshDisplayDetectionState();
+                if (refreshDisplayDetection)
+                    RefreshDisplayDetectionState();
             }
+        }
+
+        public static bool RetireLegacyDisplayProfiles()
+        {
+            using IDisposable storageLock = AcquireProfileStorageLock();
+            return RetireLegacyDisplayProfilesUnderLock(_profileStorageJsonFullFileName);
+        }
+
+        private static bool RetireLegacyDisplayProfilesUnderLock(string profileFile)
+        {
+            bool retired = false;
+            foreach (string path in new[] { profileFile, profileFile + ".bak" })
+            {
+                JToken root;
+                try
+                {
+                    root = JToken.Parse(File.ReadAllText(path, Encoding.Unicode));
+                }
+                catch (FileNotFoundException)
+                {
+                    continue;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+                {
+                    // Leave data we cannot read for the normal profile recovery path.
+                    SharedLogger.logger.Debug(ex, $"ProfileRepository/RetireLegacyDisplayProfiles: Could not identify the format of {path}.");
+                    continue;
+                }
+
+                JArray legacyProfiles = root as JArray;
+                if (root is JObject wrapped && wrapped["ProfileFileVersion"]?.ToString() is "1" or "2" or "2.6" or "3")
+                {
+                    JToken entries = wrapped["Profiles"];
+                    legacyProfiles = entries as JArray ?? (entries as JObject)?["$values"] as JArray;
+                }
+
+                if (legacyProfiles == null || legacyProfiles.Any(entry => entry is not JObject))
+                    continue;
+
+                string backup = $"{path}.v3-legacy.bak";
+                if (File.Exists(backup))
+                    backup = $"{path}.v3-legacy.{Guid.NewGuid():N}.bak";
+                File.Move(path, backup);
+                retired = true;
+                SharedLogger.logger.Info($"ProfileRepository/RetireLegacyDisplayProfiles: Preserved legacy display profiles from {path} at {backup}.");
+            }
+
+            return retired;
         }
 
         private sealed class ProfileReadContractResolver : DefaultContractResolver
@@ -688,8 +816,21 @@ namespace DisplayMagicianShared
             }
         }
 
-        private static List<ProfileItem> ReadProfiles(string json)
+        private static List<ProfileItem> ReadProfiles(string json) => ReadProfiles(json, null);
+
+        private static List<ProfileItem> ReadProfiles(string json, string profileId)
         {
+            JToken root = JToken.Parse(json);
+            if (root is JArray)
+                throw new NotSupportedException("This is a legacy Display Profiles file. DisplayMagician v3 requires newly created display profiles.");
+
+            string fileVersion = GetProfileFileVersion(root);
+            if (string.IsNullOrWhiteSpace(fileVersion))
+                throw new InvalidDataException("The Display Profiles file is missing a valid profile format version.");
+
+            if (fileVersion != CurrentProfileFileVersion)
+                throw new NotSupportedException($"DisplayMagician expects display profile format {CurrentProfileFileVersion}, but found format {fileVersion}. The file has been preserved.");
+
             JsonSerializerSettings settings = new JsonSerializerSettings
             {
                 ContractResolver = ProfileReadContractResolver.Instance,
@@ -700,12 +841,31 @@ namespace DisplayMagicianShared
                 SerializationBinder = DisplayMagicianSerializationBinder.Instance,
                 ObjectCreationHandling = ObjectCreationHandling.Replace
             };
-            List<ProfileItem> profiles = json.TrimStart().StartsWith("[", StringComparison.Ordinal)
-                ? JsonConvert.DeserializeObject<List<ProfileItem>>(json, settings)
-                : JsonConvert.DeserializeObject<ProfileFile>(json, settings).Profiles;
+            JsonSerializer serializer = JsonSerializer.Create(settings);
+            if (profileId != null)
+            {
+                JToken collection = root[nameof(ProfileFile.Profiles)];
+                JArray entries = collection as JArray ?? (collection as JObject)?["$values"] as JArray;
+                if (entries == null)
+                    throw new InvalidDataException("The Display Profiles file did not contain a valid profile collection.");
+
+                // A run reads its own profile from the saved revision. UI editors can still hold mutable copies.
+                return entries.OfType<JObject>()
+                    .Where(entry => string.Equals(entry.GetValue(nameof(ProfileItem.UUID), StringComparison.OrdinalIgnoreCase)?.Value<string>(),
+                        profileId, StringComparison.OrdinalIgnoreCase))
+                    .Select(entry => entry.ToObject<ProfileItem>(serializer)).ToList();
+            }
+
+            List<ProfileItem> profiles = root.ToObject<ProfileFile>(serializer).Profiles;
             if (profiles == null || profiles.Any(profile => profile == null))
                 throw new InvalidDataException("The Display Profiles file did not contain a valid profile collection.");
             return profiles;
+        }
+
+        private static string GetProfileFileVersion(JToken root)
+        {
+            JToken version = (root as JObject)?[nameof(ProfileFile.ProfileFileVersion)];
+            return version?.Type == JTokenType.String ? version.Value<string>() : null;
         }
 
         public static bool CopyCurrentLayoutToProfile(ProfileItem profile)
@@ -844,15 +1004,7 @@ namespace DisplayMagicianShared
             try
             {
                 using IDisposable storageLock = AcquireProfileStorageLock();
-                string existingJson;
-                try
-                {
-                    existingJson = File.ReadAllText(_profileStorageJsonFullFileName, Encoding.Unicode);
-                }
-                catch (FileNotFoundException) when (!File.Exists(_profileStorageJsonFullFileName + ".bak"))
-                {
-                    existingJson = null;
-                }
+                string existingJson = ReadPrimaryProfileFile();
                 if (requireLoadedVersion && !string.Equals(_loadedProfileJson, existingJson, StringComparison.Ordinal))
                 {
                     SharedLogger.logger.Warn("ProfileRepository/CommitProfiles: The profiles changed on disk after they were loaded.");
@@ -886,12 +1038,13 @@ namespace DisplayMagicianShared
 
                 ProfileFile file = new ProfileFile
                 {
-                    ProfileFileVersion = _profileFileVersion,
+                    ProfileFileVersion = CurrentProfileFileVersion,
                     LastUpdated = DateTime.Now,
                     Profiles = staged
                 };
                 string json = JsonConvert.SerializeObject(file, Formatting.Indented, ProfileWriteSettings());
-                AtomicFile.WriteAllText(_profileStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadProfiles(candidate));
+                AtomicFile.WriteAllText(_profileStorageJsonFullFileName, json, Encoding.Unicode,
+                    candidate => ReadProfiles(candidate), preserveBackup: PreserveUnrecognizedProfileBackup());
                 for (int i = 0; i < staged.Count; i++)
                     latest[i].WallpaperConfiguration = staged[i].WallpaperConfiguration;
                 _allProfiles = latest;
@@ -915,6 +1068,36 @@ namespace DisplayMagicianShared
 
             RefreshDisplayDetectionState();
             return true;
+        }
+
+        private static string ReadPrimaryProfileFile()
+        {
+            try
+            {
+                return File.ReadAllText(_profileStorageJsonFullFileName, Encoding.Unicode);
+            }
+            catch (FileNotFoundException) when (!File.Exists(_profileStorageJsonFullFileName + ".bak"))
+            {
+                return null;
+            }
+        }
+
+        private static bool PreserveUnrecognizedProfileBackup()
+        {
+            string path = _profileStorageJsonFullFileName + ".bak";
+            try
+            {
+                return GetProfileFileVersion(JToken.Parse(File.ReadAllText(path, Encoding.Unicode))) != CurrentProfileFileVersion;
+            }
+            catch (FileNotFoundException)
+            {
+                return false;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+            {
+                SharedLogger.logger.Warn(ex, $"ProfileRepository/PreserveUnrecognizedProfileBackup: Could not verify the version of {path}. Keeping the existing backup.");
+                return true;
+            }
         }
 
         private static JsonSerializerSettings ProfileWriteSettings() => new JsonSerializerSettings
@@ -949,8 +1132,16 @@ namespace DisplayMagicianShared
                 }
 
                 CollectReferences(profiles);
+                if (Directory.EnumerateFiles(AppProfileStoragePath, "DisplayProfiles_*.json").Any())
+                    return;
+
                 foreach (string backup in Directory.EnumerateFiles(AppProfileStoragePath, _profileStorageJsonFileName + "*.bak"))
+                {
+                    // Legacy backups can still refer to cached wallpapers.
+                    if (Path.GetFileName(backup).Contains(".v3-legacy.", StringComparison.Ordinal))
+                        return;
                     CollectReferences(ReadProfiles(File.ReadAllText(backup, Encoding.Unicode)));
+                }
 
                 foreach (string path in Directory.EnumerateFiles(store, "wallpaper-*"))
                 {

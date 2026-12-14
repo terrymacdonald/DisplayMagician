@@ -1,6 +1,11 @@
 ﻿<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
 	 xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util" 
 	 xmlns:netfx="http://wixtoolset.org/schemas/v4/wxs/netfx">
+	<?define IdentityPowerShell = ""[System64Folder]WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass" ?>
+	<?define IdentityCommand = "$(var.IdentityPowerShell) -File "[INSTALLFOLDER]RegisterSparsePackage.ps1"" ?>
+	<?define IdentityPackageNameArgument = "-PackageName "50566LittleBitBig.DisplayMagician"" ?>
+	<?define IdentityStateArguments = "-RollbackStateKey "[ProductCode]" $(var.IdentityPackageNameArgument)" ?>
+	<?define IdentityPackageArguments = "-MsixPath "[INSTALLFOLDER]DisplayMagicianIdentityPkg.msix" -ExternalLocation "[INSTALLFOLDER]."" ?>
 	<Package Name="DisplayMagician" Manufacturer="LittleBitBig" Version="!(bind.fileVersion.DisplayMagicianExe)" UpgradeCode="33E22B4C-982F-4B02-A3DE-085693742DB5">
 		<Property Id="DISPLAYMAGICIANWINDOWSBUILD">
 			<RegistrySearch Id="FindWindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
@@ -8,7 +13,7 @@
 		</Property>
 		<Launch Condition="Installed OR (VersionNT64 AND DISPLAYMAGICIANWINDOWSBUILD &gt;= 19041)"
 			Message="DisplayMagician requires 64-bit Windows 10 version 2004 (build 19041) or later." />
-		<MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeError)" AllowSameVersionUpgrades="yes" />
+		<MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeError)" AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize" />
 
 		<!-- Make a single setup exe by embedding the cab within the setup.exe -->
 		<MediaTemplate EmbedCab="yes" />
@@ -52,12 +57,17 @@
 			<Custom Action="override Wix4CloseApplications_$(sys.BUILDARCHSHORT)" Before="RequireDisplayMagicianExit" />
 			<Custom Action="RequireDisplayMagicianExit" Before="InstallValidate" Condition="DisplayMagicianStillRunning" />
 
-			<!-- Register sparse MSIX after files are copied (install/upgrade only) -->
-			<Custom Action="SetRegisterIdentityPkgCommand" After="InstallFiles" Condition="NOT Installed OR REINSTALL" />
-			<Custom Action="RegisterIdentityPkg" After="SetRegisterIdentityPkgCommand" Condition="NOT Installed OR REINSTALL" />
-			<!-- Unregister sparse MSIX before files are removed (uninstall only) -->
+			<!-- Snapshot identity before changing it. Rollback of an uninstall runs after MSI has restored the files. -->
+			<Custom Action="SaveIdentityBeforeUnregister" Before="RestoreIdentityAfterUnregister" Condition='REMOVE~="ALL"' />
+			<Custom Action="RestoreIdentityAfterUnregister" Before="SetUnregisterIdentityPkgCommand" Condition='REMOVE~="ALL"' />
 			<Custom Action="SetUnregisterIdentityPkgCommand" Before="UnregisterIdentityPkg" Condition='REMOVE~="ALL"' />
 			<Custom Action="UnregisterIdentityPkg" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
+
+			<Custom Action="SaveIdentityBeforeRegister" After="InstallFiles" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"' />
+			<Custom Action="RestoreIdentityAfterRegister" After="SaveIdentityBeforeRegister" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"' />
+			<Custom Action="SetRegisterIdentityPkgCommand" After="RestoreIdentityAfterRegister" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"' />
+			<Custom Action="RegisterIdentityPkg" After="SetRegisterIdentityPkgCommand" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"' />
+			<Custom Action="ClearIdentityRollbackState" Before="InstallFinalize" Condition='NOT Installed OR REINSTALL OR REMOVE~="ALL"' />
 			<Custom Action="CleanUserData" After="RemoveFiles" Condition='REMOVE~="ALL" AND REMOVE_USER_DATA="1" AND NOT UPGRADINGPRODUCTCODE' />
 		</InstallExecuteSequence>
 
@@ -75,7 +85,7 @@
 		<CustomAction Id="SetRegisterIdentityPkgCommand"
 			Property="RegisterIdentityPkg"
 			Execute="immediate"
-			Value="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]RegisterSparsePackage.ps1&quot; -Action Register -MsixPath &quot;[INSTALLFOLDER]DisplayMagicianIdentityPkg.msix&quot; -ExternalLocation &quot;[INSTALLFOLDER].&quot; -PackageName &quot;50566LittleBitBig.DisplayMagician&quot;" />
+			Value="$(var.IdentityCommand) -Action Register $(var.IdentityPackageArguments) $(var.IdentityPackageNameArgument)" />
 		<CustomAction Id="RegisterIdentityPkg"
 			BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
 			DllEntry="WixQuietExec64"
@@ -87,13 +97,37 @@
 		<CustomAction Id="SetUnregisterIdentityPkgCommand"
 			Property="UnregisterIdentityPkg"
 			Execute="immediate"
-			Value="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]RegisterSparsePackage.ps1&quot; -Action Unregister -PackageName &quot;50566LittleBitBig.DisplayMagician&quot;" />
+			Value="$(var.IdentityCommand) -Action Unregister $(var.IdentityPackageNameArgument)" />
 		<CustomAction Id="UnregisterIdentityPkg"
 			BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
 			DllEntry="WixQuietExec64"
 			Execute="deferred"
 			Impersonate="yes"
 			Return="check" />
+
+		<SetProperty Id="SaveIdentityBeforeRegister" Before="SaveIdentityBeforeRegister" Sequence="execute" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"'
+			Value="$(var.IdentityCommand) -Action SaveRollbackState $(var.IdentityStateArguments)" />
+		<CustomAction Id="SaveIdentityBeforeRegister" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec64"
+			Execute="deferred" Impersonate="yes" Return="check" />
+		<SetProperty Id="RestoreIdentityAfterRegister" Before="RestoreIdentityAfterRegister" Sequence="execute" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"'
+			Value="$(var.IdentityCommand) -Action RestoreRollbackState $(var.IdentityStateArguments) $(var.IdentityPackageArguments)" />
+		<CustomAction Id="RestoreIdentityAfterRegister" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec64"
+			Execute="rollback" Impersonate="yes" Return="ignore" />
+
+		<SetProperty Id="SaveIdentityBeforeUnregister" Before="SaveIdentityBeforeUnregister" Sequence="execute" Condition='REMOVE~="ALL"'
+			Value="$(var.IdentityCommand) -Action SaveRollbackState $(var.IdentityStateArguments)" />
+		<CustomAction Id="SaveIdentityBeforeUnregister" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec64"
+			Execute="deferred" Impersonate="yes" Return="check" />
+		<SetProperty Id="RestoreIdentityAfterUnregister" Before="RestoreIdentityAfterUnregister" Sequence="execute" Condition='REMOVE~="ALL"'
+			Value="$(var.IdentityCommand) -Action RestoreRollbackState $(var.IdentityStateArguments) $(var.IdentityPackageArguments)" />
+		<CustomAction Id="RestoreIdentityAfterUnregister" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec64"
+			Execute="rollback" Impersonate="yes" Return="ignore" />
+
+		<SetProperty Id="ClearIdentityRollbackState" Before="ClearIdentityRollbackState" Sequence="execute"
+			Condition='NOT Installed OR REINSTALL OR REMOVE~="ALL"'
+			Value="$(var.IdentityPowerShell) -Command &quot;$key = [guid]'[ProductCode]'; $state = Join-Path ([IO.Path]::GetTempPath()) ('DisplayMagicianIdentity' + $key + '.json'); Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue&quot;" />
+		<CustomAction Id="ClearIdentityRollbackState" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec64"
+			Execute="commit" Impersonate="yes" Return="ignore" />
 
 		<SetProperty Id="CleanUserData"
 			Value="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command &quot;$ErrorActionPreference = 'Stop'; $appDataPath = Join-Path $env:LOCALAPPDATA 'DisplayMagician'; if (Test-Path -LiteralPath $appDataPath) { Remove-Item -LiteralPath $appDataPath -Recurse -Force; if (Test-Path -LiteralPath $appDataPath) { throw 'DisplayMagician user data could not be removed.' } }; if (Test-Path -LiteralPath 'HKCU:\Software\DisplayMagician') { Remove-Item -LiteralPath 'HKCU:\Software\DisplayMagician' -Recurse -Force; if (Test-Path -LiteralPath 'HKCU:\Software\DisplayMagician') { throw 'DisplayMagician user registry data could not be removed.' } }&quot;"

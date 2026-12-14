@@ -221,9 +221,8 @@ namespace DisplayMagicianShared.Windows
                 SharedLogger.logger.Trace($"WINDOWS_DISPLAY_CONFIG/Equals: DisplayIdentifiers are not equal.");
                 return false;
             }
-            // Now we need to go through the HDR states comparing vaues, as the order changes if there is a cloned display
-            //if (!CollectionComparer.AreEquivalent(DisplayHDRStates, other.DisplayHDRStates))
-            if (!CollectionComparer.EqualButDifferentOrder<ADVANCED_HDR_INFO_PER_PATH>(DisplayHDRStates, other.DisplayHDRStates))                
+            // Compare the setting we apply, on the target we apply it to. SDR white level is captured for diagnostics.
+            if (!CollectionComparer.EqualButDifferentOrder(GetHdrSettingKeys(), other.GetHdrSettingKeys()))
             {
                 SharedLogger.logger.Trace($"WINDOWS_DISPLAY_CONFIG/Equals: DisplayHDRStates is not equal.");
                 return false;
@@ -363,19 +362,21 @@ namespace DisplayMagicianShared.Windows
             return normalized && Equals(actual);
         }
 
+        private List<(string AdapterPath, ulong AdapterId, uint TargetId, bool Enabled)> GetHdrSettingKeys()
+        {
+            Dictionary<ulong, string> adapters = DisplayAdapters;
+            return DisplayHDRStates.Select(state =>
+            {
+                string adapterPath = adapters?.GetValueOrDefault(state.AdapterId.Value);
+                return string.IsNullOrWhiteSpace(adapterPath)
+                    ? (string.Empty, state.AdapterId.Value, state.Id, state.AdvancedColorInfo.AdvancedColorEnabled)
+                    : (adapterPath.ToUpperInvariant(), 0UL, state.Id, state.AdvancedColorInfo.AdvancedColorEnabled);
+            }).ToList();
+        }
+
         internal bool MatchesVerifiedLayout(WINDOWS_DISPLAY_CONFIG actual)
         {
-            if (!MonitorTargetsMatch(actual, requireExactDevicePaths: true) || !Equals(actual, remapped: false, verifiedTargets: true))
-                return false;
-
-            // HDR is per target. Two monitors exchanging HDR settings still have different layouts.
-            var actualHdr = actual.DisplayHDRStates.ToLookup(state => (state.AdapterId.Value, state.Id));
-            foreach (var states in DisplayHDRStates.GroupBy(state => (state.AdapterId.Value, state.Id)))
-            {
-                if (!states.SequenceEqual(actualHdr[states.Key]))
-                    return false;
-            }
-            return true;
+            return MonitorTargetsMatch(actual, requireExactDevicePaths: true) && Equals(actual, remapped: false, verifiedTargets: true);
         }
 
         internal bool MatchesRemappedLayout(WINDOWS_DISPLAY_CONFIG actual)
@@ -2558,15 +2559,20 @@ namespace DisplayMagicianShared.Windows
             return displayIdentifiers;
         }
 
-        public static List<string> GetAllPCIVideoCardVendors()
+        public static List<string> GetAllPCIVideoCardVendors() => GetAllPCIVideoCardVendors(out _);
+
+        public static List<string> GetAllPCIVideoCardVendors(out bool detectionComplete)
         {
             lock (PciVendorCacheLock)
             {
                 if (_cachedPciVideoCardVendors != null)
                 {
+                    detectionComplete = true;
                     return new List<string>(_cachedPciVideoCardVendors);
                 }
 
+                bool adaptersComplete = true;
+                bool detectedPciVendor = false;
                 SharedLogger.logger.Debug($"WinLibrary/GetCurrentPCIVideoCardVendors: Querying Windows display paths for video adapter vendor IDs.");
                 List<string> videoCardVendorIds = new List<string>();
                 HashSet<string> adapterDevicePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -2620,83 +2626,56 @@ namespace DisplayMagicianShared.Windows
 
                 for (int pathIndex = 0; pathIndex < pathCount; pathIndex++)
                 {
-                    DISPLAYCONFIG_PATH_INFO path = paths[pathIndex];
-
-                // get display adapter name
-                var adapterInfo = new DISPLAYCONFIG_ADAPTER_NAME();
-                adapterInfo.Header.Type = DISPLAYCONFIG_DEVICE_INFO_TYPE.DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME;
-                adapterInfo.Header.Size = (uint)Marshal.SizeOf<DISPLAYCONFIG_ADAPTER_NAME>();
-                adapterInfo.Header.AdapterId = path.TargetInfo.AdapterId;
-                adapterInfo.Header.Id = path.TargetInfo.Id;
+                    DISPLAYCONFIG_PATH_TARGET_INFO target = paths[pathIndex].TargetInfo;
+                    var adapterInfo = new DISPLAYCONFIG_ADAPTER_NAME();
+                    adapterInfo.Header.Type = DISPLAYCONFIG_DEVICE_INFO_TYPE.DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME;
+                    adapterInfo.Header.Size = (uint)Marshal.SizeOf<DISPLAYCONFIG_ADAPTER_NAME>();
+                    adapterInfo.Header.AdapterId = target.AdapterId;
+                    adapterInfo.Header.Id = target.Id;
                     err = CCDImport.DisplayConfigGetDeviceInfo(ref adapterInfo);
-                    if (err != WIN32STATUS.ERROR_SUCCESS)
+                    if (err != WIN32STATUS.ERROR_SUCCESS || string.IsNullOrWhiteSpace(adapterInfo.AdapterDevicePath))
                     {
-                        SharedLogger.logger.Warn($"WinLibrary/GetCurrentPCIVideoCardVendors: DisplayConfigGetDeviceInfo returned WIN32STATUS {err} when trying to get adapter info for display #{path.TargetInfo.Id}.");
+                        adaptersComplete = false;
+                        SharedLogger.logger.Warn($"WinLibrary/GetAllPCIVideoCardVendors: No adapter name for display {target.Id} (Windows status {err}).");
                         continue;
                     }
 
-                    try
-                    {
-                    // The AdapterDevicePath is something like "\\?\PCI#VEN_10DE&DEV_2482&SUBSYS_408E1458&REV_A1#4&2283f625&0&0019#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}" if it's a PCI card
-                    // or it is something like "\\?\USB#VID_17E9&PID_430C&MI_00#8&d6f23a6&1&0000#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}" if it's a USB card (or USB emulating)
-                    // or it is something like "\\?\SuperDisplay#Display#1&3343b12b&0&1234#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}" if it's a SuperDisplay device (allows Android tablet device to be used as directly attached screen)
-                    // or it is something like "\\\\?\\SWD#{1BAAD4AC-CD9D-4207-B4FF-C4F160604B13}#0000#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}" if it is a SpaceDesk Monitor
-                    // We only want the vendor ID
-                    adapterDevicePaths.Add(adapterInfo.AdapterDevicePath);
-                    // Match against the vendor ID
-                    string pattern = @"(PCI|USB)#(?:VEN|VID)_([\d\w]{4})&";
-                    Match match = Regex.Match(adapterInfo.AdapterDevicePath, pattern);
+                    string adapterPath = adapterInfo.AdapterDevicePath;
+                    if (!adapterDevicePaths.Add(adapterPath))
+                        continue;
+
+                    // Windows paths can describe PCI, USB, or software display adapters.
+                    Match match = Regex.Match(adapterPath, @"(PCI|USB)#(?:VEN|VID)_([0-9A-F]{4})(?:&|#|$)", RegexOptions.IgnoreCase);
+                    string vendor;
                     if (match.Success)
                     {
-                        string vendorId = match.Groups[2].Value;
-                        if (!videoCardVendorIds.Contains(vendorId))
-                        {
-                            videoCardVendorIds.Add(vendorId);
-                        }
+                        vendor = match.Groups[2].Value;
+                        detectedPciVendor |= string.Equals(match.Groups[1].Value, "PCI", StringComparison.OrdinalIgnoreCase);
                     }
+                    else if (adapterPath.Contains("SuperDisplay#", StringComparison.OrdinalIgnoreCase))
+                        vendor = "SuperDisplay";
+                    else if (adapterPath.Contains("SWD#", StringComparison.OrdinalIgnoreCase))
+                        vendor = "SWD";
                     else
                     {
-                        string pattern2 = @"SuperDisplay#";
-                        Match match2 = Regex.Match(adapterInfo.AdapterDevicePath, pattern2);
-                        if (match2.Success)
-                        {
-                            string vendorId = "SuperDisplay";
-                            if (!videoCardVendorIds.Contains(vendorId))
-                            {
-                                videoCardVendorIds.Add(vendorId);
-                            }
-                        }
-                        else
-                        {
-                            string pattern3 = @"SWD#";
-                            Match match3 = Regex.Match(adapterInfo.AdapterDevicePath, pattern3);
-                            if (match3.Success)
-                            {
-                                string vendorId = "SWD";
-                                if (!videoCardVendorIds.Contains(vendorId))
-                                {
-                                    videoCardVendorIds.Add(vendorId);
-                                }
-                            }
-                            else
-                            {
-                                SharedLogger.logger.Debug($"WinLibrary/GetCurrentPCIVideoCardVendors: No supported vendor pattern matched adapter path {adapterInfo.AdapterDevicePath}.");
-                            }
-                        }
-                    }
-                    }
-                    catch (Exception ex)
-                    {
-                        SharedLogger.logger.Warn(ex, $"WinLibrary/GetCurrentPCIVideoCardVendors: Exception getting PCI Vendor ID from Display Adapter {path.SourceInfo.AdapterId}.");
+                        adaptersComplete = false;
+                        SharedLogger.logger.Debug($"WinLibrary/GetAllPCIVideoCardVendors: Could not identify a vendor from {adapterPath}.");
+                        continue;
                     }
 
+                    if (!videoCardVendorIds.Contains(vendor, StringComparer.OrdinalIgnoreCase))
+                        videoCardVendorIds.Add(vendor);
                 }
 
                 videoCardVendorIds.Sort(StringComparer.OrdinalIgnoreCase);
-                _cachedPciVideoCardVendors = new List<string>(videoCardVendorIds);
+                // A session that only exposes virtual or USB displays cannot rule out an installed PCI GPU.
+                detectionComplete = adaptersComplete && detectedPciVendor;
+                if (detectionComplete)
+                    _cachedPciVideoCardVendors = new List<string>(videoCardVendorIds);
+
                 SharedLogger.logger.Trace($"WinLibrary/GetCurrentPCIVideoCardVendors: Detected vendor IDs [{string.Join(", ", videoCardVendorIds)}] from {adapterDevicePaths.Count} unique adapter paths across {pathCount} returned display paths.");
                 SharedLogger.logger.Debug($"WinLibrary/GetCurrentPCIVideoCardVendors: Unique adapter paths: {string.Join("; ", adapterDevicePaths)}");
-                return new List<string>(_cachedPciVideoCardVendors);
+                return videoCardVendorIds;
             }
 
         }

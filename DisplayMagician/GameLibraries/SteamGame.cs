@@ -233,45 +233,15 @@ namespace DisplayMagician.GameLibraries
             processesStarted = new List<Process>();
             BeginProcessTreeMonitoring(timeout);
 
-            // CASE 1: Custom arguments provided -> Use steam.exe command-line launch sequence
             if (!string.IsNullOrWhiteSpace(gameArguments))
             {
                 string steamExePath = _steamGameLibrary.GameLibraryExe;
-                string launchArgs = $"-applaunch {Id} {gameArguments}";
-                
-                logger.Info($"SteamGame/Start: Arguments detected. Launching via Steam CLI: {steamExePath} {launchArgs}");
-                
-                var directProcesses = ProcessUtils.StartProcess(steamExePath, launchArgs, priority, timeout, runExeAsAdmin);
-                if (directProcesses != null && directProcesses.Count > 0)
-                {
-                    processesStarted.AddRange(directProcesses);
-                }
-                return processesStarted.Count > 0;
+                logger.Info($"SteamGame/Start: Requesting Steam command-line launch for {Name}.");
+                return File.Exists(steamExePath) && ProcessUtils.TryDispatchLaunch(steamExePath, $"-applaunch {Id} {gameArguments}", runExeAsAdmin);
             }
 
-            // CASE 2: No arguments -> Use standard Windows shell URI Protocol handler
-            string address = $@"steam://rungameid/{Id}";
-            logger.Info($"SteamGame/Start: No arguments. Requesting standard URI Protocol: {address}");
-
-            var launcherProcesses = ProcessUtils.StartProcess(address, null, priority, timeout, runExeAsAdmin);
-            if (launcherProcesses != null && launcherProcesses.Count > 0)
-            {
-                processesStarted.AddRange(launcherProcesses);
-            }
-
-            // SAFEGUARD: Because tracking asynchronous launchers through Steam often drops the initial handle,
-            // look up the process instantly by its engine executable name so DisplayMagician captures it.
-            if (processesStarted.Count == 0 && !string.IsNullOrWhiteSpace(_steamGameProcessName))
-            {
-                var activeGameProcesses = Process.GetProcessesByName(_steamGameProcessName).ToList();
-                if (activeGameProcesses.Count > 0)
-                {
-                    logger.Debug($"SteamGame/Start: Captured active background engine process '{_steamGameProcessName}' for tracking.");
-                    processesStarted.AddRange(activeGameProcesses);
-                }
-            }
-
-            return true;
+            logger.Info($"SteamGame/Start: Requesting Steam protocol launch for {Name}.");
+            return ProcessUtils.TryDispatchLaunch($"steam://rungameid/{Id}");
         }
 
         public override bool Stop()

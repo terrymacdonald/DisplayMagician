@@ -702,17 +702,15 @@ namespace DisplayMagician
                 {
                     foreach (var updatedHotkey in updatedKeyboardHotkeys)
                     {
-                        // check if the hotkey is already in the list, and if so, remove it
-                        // Remove it from the stored list
-                        int numRemoved = Program.AppProgramSettings.KeyboardHotkeys.RemoveAll(k => k.Equals(updatedHotkey));
-                        // If it is currently registered, then deregister it
-                        if (numRemoved > 0)
+                        int numRemoved;
+                        lock (ProgramSettings.SettingsWriteLock)
                         {
-                            RemoveKeyCombination(updatedHotkey.KeyCodes);
-                        }                        
+                            numRemoved = Program.AppProgramSettings.KeyboardHotkeys.RemoveAll(k => k.Equals(updatedHotkey));
+                            Program.AppProgramSettings.KeyboardHotkeys.Add(updatedHotkey);
+                        }
 
-                        // Add the key combination to the store of keyboard hotkeys
-                        Program.AppProgramSettings.KeyboardHotkeys.Add(updatedHotkey);
+                        if (numRemoved > 0)
+                            RemoveKeyCombination(updatedHotkey.KeyCodes);
 
                         if (updatedHotkey.Task == HotkeyTask.OpenMainWindow)
                         {
@@ -750,17 +748,15 @@ namespace DisplayMagician
                 {
                     foreach (var updatedHotkey in updatedJoystickHotkeys)
                     {
-                        // check if the hotkey is already in the list, and if so, remove it
-                        // Remove it from the stored list
-                        int numRemoved = Program.AppProgramSettings.JoystickHotkeys.RemoveAll(k => k.Equals(updatedHotkey));
-                        // If it is currently registered, then deregister it
-                        if (numRemoved > 0)
+                        int numRemoved;
+                        lock (ProgramSettings.SettingsWriteLock)
                         {
-                            RemoveJoystickButtons(updatedHotkey.Buttons);
+                            numRemoved = Program.AppProgramSettings.JoystickHotkeys.RemoveAll(k => k.Equals(updatedHotkey));
+                            Program.AppProgramSettings.JoystickHotkeys.Add(updatedHotkey);
                         }
 
-                        // Add the button combination to the store of joystick hotkeys
-                        Program.AppProgramSettings.JoystickHotkeys.Add(updatedHotkey);
+                        if (numRemoved > 0)
+                            RemoveJoystickButtons(updatedHotkey.Buttons);
 
                         if (updatedHotkey.Task == HotkeyTask.OpenMainWindow)
                         {
@@ -813,12 +809,13 @@ namespace DisplayMagician
             {
                 if (Program.AppProgramSettings.KeyboardHotkeys != null && Program.AppProgramSettings.KeyboardHotkeys is List<HotkeyKeyboard> && Program.AppProgramSettings.KeyboardHotkeys.Count > 0)
                 {
-                    foreach (var hotkey in Program.AppProgramSettings.KeyboardHotkeys)
+                    foreach (var hotkey in Program.AppProgramSettings.KeyboardHotkeys.ToArray())
                     {
                         if (GetNameOfKeyboardHotkey(hotkey) == hotkeyName)
                         {
                             // Remove it from the stored list
-                            Program.AppProgramSettings.KeyboardHotkeys.Remove(hotkey);
+                            lock (ProgramSettings.SettingsWriteLock)
+                                Program.AppProgramSettings.KeyboardHotkeys.Remove(hotkey);
 
                             // If it is currently registered, then deregister it
                             RemoveKeyCombination(hotkey.KeyCodes);
@@ -837,12 +834,13 @@ namespace DisplayMagician
 
             if (Program.AppProgramSettings.JoystickHotkeys != null && Program.AppProgramSettings.JoystickHotkeys is List<HotkeyJoystick> && Program.AppProgramSettings.JoystickHotkeys.Count > 0)
             {
-                foreach (var hotkey in Program.AppProgramSettings.JoystickHotkeys)
+                foreach (var hotkey in Program.AppProgramSettings.JoystickHotkeys.ToArray())
                 {
                     if (GetNameOfJoystickHotkey(hotkey) == hotkeyName)
                     {
                         // Remove it from the stored list
-                        Program.AppProgramSettings.JoystickHotkeys.Remove(hotkey);
+                        lock (ProgramSettings.SettingsWriteLock)
+                            Program.AppProgramSettings.JoystickHotkeys.Remove(hotkey);
 
                         // If it is currently registered, then deregister it
                         RemoveJoystickButtons(hotkey.Buttons);
@@ -868,12 +866,13 @@ namespace DisplayMagician
             {
                 if (Program.AppProgramSettings.KeyboardHotkeys != null && Program.AppProgramSettings.KeyboardHotkeys is List<HotkeyKeyboard> && Program.AppProgramSettings.KeyboardHotkeys.Count > 0)
                 {
-                    foreach (var hotkey in Program.AppProgramSettings.KeyboardHotkeys)
+                    foreach (var hotkey in Program.AppProgramSettings.KeyboardHotkeys.ToArray())
                     {
                         if (hotkey.UUID.ToString() == uuid)
                         {
                             // Remove it from the stored list
-                            Program.AppProgramSettings.KeyboardHotkeys.Remove(hotkey);
+                            lock (ProgramSettings.SettingsWriteLock)
+                                Program.AppProgramSettings.KeyboardHotkeys.Remove(hotkey);
 
                             // If it is currently registered, then deregister it
                             RemoveKeyCombination(hotkey.KeyCodes);
@@ -892,12 +891,13 @@ namespace DisplayMagician
 
             if (Program.AppProgramSettings.JoystickHotkeys != null && Program.AppProgramSettings.JoystickHotkeys is List<HotkeyJoystick> && Program.AppProgramSettings.JoystickHotkeys.Count > 0)
             {
-                foreach (var hotkey in Program.AppProgramSettings.JoystickHotkeys)
+                foreach (var hotkey in Program.AppProgramSettings.JoystickHotkeys.ToArray())
                 {
                     if (hotkey.UUID.ToString() == uuid)
                     {
                         // Remove it from the stored list
-                        Program.AppProgramSettings.JoystickHotkeys.Remove(hotkey);
+                        lock (ProgramSettings.SettingsWriteLock)
+                            Program.AppProgramSettings.JoystickHotkeys.Remove(hotkey);
 
                         // If it is currently registered, then deregister it
                         RemoveJoystickButtons(hotkey.Buttons);

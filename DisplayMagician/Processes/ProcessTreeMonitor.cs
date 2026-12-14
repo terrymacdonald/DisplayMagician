@@ -16,34 +16,38 @@ namespace DisplayMagician.Processes
         private const uint ProcessQueryLimitedInformation = 0x00001000;
         private const uint Synchronize = 0x00100000;
         private const uint WaitTimeout = 258;
+        private const int NoApplicationIdentity = 15703;
         private const int MaximumPathLength = 32768;
         private static readonly IntPtr InvalidHandle = new IntPtr(-1);
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly object _syncRoot = new object();
         private readonly string _expectedExecutablePath;
         private readonly string _expectedExecutableName;
+        private readonly string _expectedApplicationId;
         private readonly HashSet<int> _existingExpectedProcessIds = new HashSet<int>();
         private readonly Dictionary<int, TrackedProcess> _trackedProcesses = new Dictionary<int, TrackedProcess>();
         private readonly bool _trackIndependentLaunches;
         private readonly int _sessionId;
-        private readonly DateTime _deadlineUtc;
+        private DateTime _deadlineUtc;
         private Timer _snapshotTimer;
         private int _snapshotInProgress;
         private int _completedSnapshotCount;
-        private int _minimumSnapshotCountForDirectLaunch;
+        private int _minimumSnapshotCountAfterObservation;
         private bool _hasObservedExpectedProcess;
         private bool _discoveryComplete;
         private bool _disposed;
 
-        private ProcessTreeMonitor(string expectedExecutablePath, int startTimeout, bool trackIndependentLaunches)
+        private ProcessTreeMonitor(string expectedExecutablePath, int startTimeout, bool trackIndependentLaunches,
+            bool includeExisting, string expectedApplicationId = null)
         {
-            _expectedExecutablePath = Path.GetFullPath(expectedExecutablePath);
-            _expectedExecutableName = Path.GetFileName(expectedExecutablePath);
-            _deadlineUtc = DateTime.UtcNow.AddSeconds(Math.Clamp(startTimeout, 1, 30));
+            _expectedExecutablePath = expectedExecutablePath == null ? null : Path.GetFullPath(expectedExecutablePath);
+            _expectedExecutableName = Path.GetFileName(_expectedExecutablePath);
+            _expectedApplicationId = expectedApplicationId;
+            _deadlineUtc = DateTime.UtcNow.AddSeconds(startTimeout);
             _trackIndependentLaunches = trackIndependentLaunches;
             using Process current = Process.GetCurrentProcess();
             _sessionId = current.SessionId;
-            if (!trackIndependentLaunches)
+            if (!trackIndependentLaunches || includeExisting)
                 return;
 
             foreach (Process process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(_expectedExecutableName)))
@@ -91,7 +95,7 @@ namespace DisplayMagician.Processes
                     if (_disposed)
                         return false;
                     return _trackedProcesses.Values.Any(process => WaitForSingleObject(process.Handle, 0) == WaitTimeout)
-                        || (_hasObservedExpectedProcess && !_discoveryComplete && _completedSnapshotCount < _minimumSnapshotCountForDirectLaunch);
+                        || (_hasObservedExpectedProcess && !_discoveryComplete && _completedSnapshotCount < _minimumSnapshotCountAfterObservation);
                 }
             }
         }
@@ -131,7 +135,10 @@ namespace DisplayMagician.Processes
             return processes;
         }
 
-        public void RegisterLaunchedProcesses(IEnumerable<Process> launchedProcesses)
+        public void RegisterLaunchedProcesses(IEnumerable<Process> launchedProcesses) =>
+            RegisterLaunchedProcesses(launchedProcesses, requireExpectedIdentity: false);
+
+        internal void RegisterLaunchedProcesses(IEnumerable<Process> launchedProcesses, bool requireExpectedIdentity)
         {
             if (launchedProcesses == null)
                 return;
@@ -148,12 +155,12 @@ namespace DisplayMagician.Processes
                     _ = process.SafeHandle;
                     lock (_syncRoot)
                     {
-                        if (TryTrackProcess(process.Id, null, long.MaxValue))
+                        if (TryTrackProcess(process.Id, null, long.MaxValue, requireExpectedIdentity))
                         {
                             _hasObservedExpectedProcess = true;
                             int snapshotsRequired = _completedSnapshotCount +
                                 (Volatile.Read(ref _snapshotInProgress) != 0 ? 2 : 1);
-                            _minimumSnapshotCountForDirectLaunch = Math.Max(_minimumSnapshotCountForDirectLaunch, snapshotsRequired);
+                            _minimumSnapshotCountAfterObservation = Math.Max(_minimumSnapshotCountAfterObservation, snapshotsRequired);
                             registeredLaunchedProcess = true;
                             // A bootstrapper can exit before Process.Start returns its handle. Keep its
                             // PID so the following native snapshots can still identify its live children.
@@ -182,7 +189,23 @@ namespace DisplayMagician.Processes
             if (string.IsNullOrWhiteSpace(expectedExecutablePath) || !File.Exists(expectedExecutablePath))
                 return null;
 
-            ProcessTreeMonitor monitor = new ProcessTreeMonitor(expectedExecutablePath, startTimeout, trackIndependentLaunches);
+            ProcessTreeMonitor monitor = new ProcessTreeMonitor(expectedExecutablePath, Math.Clamp(startTimeout, 1, 30), trackIndependentLaunches, includeExisting: false);
+            monitor.Start();
+            return monitor;
+        }
+
+        internal static ProcessTreeMonitor BeginWatchingGame(string executablePath, string applicationId, int startupSeconds, bool includeExisting)
+        {
+            string expectedPath = Path.IsPathFullyQualified(executablePath ?? string.Empty) && File.Exists(executablePath)
+                ? executablePath
+                : null;
+            if (string.IsNullOrWhiteSpace(applicationId))
+                applicationId = null;
+            if (expectedPath == null && applicationId == null)
+                return null;
+
+            ProcessTreeMonitor monitor = new ProcessTreeMonitor(expectedPath, Math.Clamp(startupSeconds, 1, 1440),
+                trackIndependentLaunches: true, includeExisting, applicationId);
             monitor.Start();
             return monitor;
         }
@@ -220,10 +243,24 @@ namespace DisplayMagician.Processes
             }
         }
 
+        internal void ContinueGameDiscovery(int seconds)
+        {
+            lock (_syncRoot)
+            {
+                if (_disposed)
+                    return;
+
+                _deadlineUtc = DateTime.UtcNow.AddSeconds(Math.Clamp(seconds, 1, 1440));
+                if (_discoveryComplete)
+                    Start();
+            }
+        }
+
         private void Start()
         {
+            _discoveryComplete = false;
             _snapshotTimer = new Timer(CaptureProcessTree, null, TimeSpan.Zero, TimeSpan.FromMilliseconds(250));
-            logger.Debug($"ProcessTreeMonitor/Start: Capturing native process snapshots for {_expectedExecutablePath} until {_deadlineUtc:O}.");
+            logger.Debug($"ProcessTreeMonitor/Start: Capturing native process snapshots for {_expectedApplicationId ?? _expectedExecutablePath} until {_deadlineUtc:O}.");
         }
 
         private void CaptureProcessTree(object state)
@@ -233,10 +270,15 @@ namespace DisplayMagician.Processes
 
             try
             {
-                if (DateTime.UtcNow > _deadlineUtc)
+                lock (_syncRoot)
                 {
-                    CompleteDiscovery();
-                    return;
+                    if (_disposed)
+                        return;
+                    if (DateTime.UtcNow > _deadlineUtc)
+                    {
+                        CompleteDiscovery();
+                        return;
+                    }
                 }
 
                 long snapshotStarted = DateTime.UtcNow.ToFileTimeUtc();
@@ -247,10 +289,13 @@ namespace DisplayMagician.Processes
                     {
                         foreach (ProcessSnapshot process in runningProcesses)
                         {
-                            if (string.Equals(process.ExecutableName, _expectedExecutableName, StringComparison.OrdinalIgnoreCase)
+                            if ((_expectedApplicationId != null || string.Equals(process.ExecutableName, _expectedExecutableName, StringComparison.OrdinalIgnoreCase))
                                 && !_existingExpectedProcessIds.Contains(process.ProcessId)
-                                && TryTrackProcess(process.ProcessId, null, snapshotStarted, _expectedExecutablePath))
+                                && TryTrackProcess(process.ProcessId, null, snapshotStarted, requireExpectedIdentity: true))
+                            {
                                 _hasObservedExpectedProcess = true;
+                                _minimumSnapshotCountAfterObservation = Math.Max(_minimumSnapshotCountAfterObservation, _completedSnapshotCount + 2);
+                            }
                         }
                     }
                     if (_hasObservedExpectedProcess)
@@ -269,7 +314,7 @@ namespace DisplayMagician.Processes
             }
         }
 
-        private bool TryTrackProcess(int processId, TrackedProcess parent, long snapshotStarted, string expectedPath = null)
+        private bool TryTrackProcess(int processId, TrackedProcess parent, long snapshotStarted, bool requireExpectedIdentity = false)
         {
             if (_disposed || _trackedProcesses.ContainsKey(processId))
                 return false;
@@ -280,7 +325,7 @@ namespace DisplayMagician.Processes
                 || created > snapshotStarted
                 || (parent != null && (!GetProcessTimes(parent.Handle, out long parentCreated, out long parentExited, out _, out _)
                     || created < parentCreated || (WaitForSingleObject(parent.Handle, 0) != WaitTimeout && created > parentExited)))
-                || (expectedPath != null && !string.Equals(GetProcessImagePath(handle.DangerousGetHandle()), expectedPath, StringComparison.OrdinalIgnoreCase)))
+                || (requireExpectedIdentity && !MatchesExpectedIdentity(handle)))
             {
                 handle.Dispose();
                 return false;
@@ -341,6 +386,24 @@ namespace DisplayMagician.Processes
             return processes;
         }
 
+        private bool MatchesExpectedIdentity(SafeProcessHandle handle)
+        {
+            if (_expectedApplicationId != null)
+            {
+                // A shared executable can host several apps in the same package.
+                uint length = (uint)_expectedApplicationId.Length + 1;
+                StringBuilder applicationId = new StringBuilder((int)length);
+                int result = GetApplicationUserModelId(handle, ref length, applicationId);
+                if (result == 0)
+                    return string.Equals(applicationId.ToString(), _expectedApplicationId, StringComparison.OrdinalIgnoreCase);
+                if (result != NoApplicationIdentity)
+                    return false;
+            }
+
+            return _expectedExecutablePath != null && string.Equals(GetProcessImagePath(handle.DangerousGetHandle()),
+                _expectedExecutablePath, StringComparison.OrdinalIgnoreCase);
+        }
+
         private bool PathsMatch(int processId)
         {
             string processPath = GetProcessImagePath(processId);
@@ -378,28 +441,27 @@ namespace DisplayMagician.Processes
                 if (_discoveryComplete || _disposed)
                     return;
                 _discoveryComplete = true;
+                _snapshotTimer?.Dispose();
+                _snapshotTimer = null;
             }
-
-            _snapshotTimer?.Dispose();
-            _snapshotTimer = null;
             if (!HasObservedExpectedProcess)
             {
-                logger.Warn($"ProcessTreeMonitor/CompleteDiscovery: Native startup discovery ended without observing {_expectedExecutablePath}. The snapshot timer has stopped; the shortcut may need a different executable selected for monitoring.");
+                logger.Warn($"ProcessTreeMonitor/CompleteDiscovery: Native startup discovery ended without observing {_expectedApplicationId ?? _expectedExecutablePath}. The snapshot timer has stopped; the shortcut may need a different executable selected for monitoring.");
             }
             else
             {
-                logger.Debug($"ProcessTreeMonitor/CompleteDiscovery: Native startup discovery completed for {_expectedExecutablePath}. Retaining the captured process tree for lifetime tracking.");
+                logger.Debug($"ProcessTreeMonitor/CompleteDiscovery: Native startup discovery completed for {_expectedApplicationId ?? _expectedExecutablePath}. Retaining the captured process tree for lifetime tracking.");
             }
         }
 
         public void Dispose()
         {
-            if (_disposed)
-                return;
-
-            CompleteDiscovery();
             lock (_syncRoot)
             {
+                if (_disposed)
+                    return;
+
+                CompleteDiscovery();
                 _disposed = true;
                 foreach (TrackedProcess process in _trackedProcesses.Values)
                     process.Handle.Dispose();
@@ -440,6 +502,9 @@ namespace DisplayMagician.Processes
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool Process32Next(IntPtr snapshot, ref ProcessEntry32 processEntry);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern int GetApplicationUserModelId(SafeProcessHandle process, ref uint length, StringBuilder applicationId);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool ProcessIdToSessionId(int processId, out int sessionId);

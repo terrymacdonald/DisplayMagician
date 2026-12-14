@@ -597,7 +597,7 @@ namespace DisplayMagician
             Program.RefreshAudioAccessStatus();
 
             // Check the shortcut is still valid.
-            shortcutToUse.RefreshValidity();
+            ProfileItem displayProfile = shortcutToUse.RefreshValidity(resolveForRun: true);
 
             if (shortcutToUse.IsValid == ShortcutValidity.Error)
             {
@@ -628,7 +628,7 @@ namespace DisplayMagician
             var doc = new Windows.Data.Xml.Dom.XmlDocument();
             var toast = new ToastNotification(doc);
 
-            bool changeDisplay = !string.Equals(shortcutToUse.ProfileUUID, ProfileItem.SkipDisplayChangeUUID, StringComparison.OrdinalIgnoreCase);
+            bool changeDisplay = displayProfile != null;
             using ProfileRepository.DisplayOperation displayOperation = changeDisplay ? ProfileRepository.TryBeginDisplayOperation() : null;
             if (changeDisplay && displayOperation == null)
             {
@@ -644,10 +644,51 @@ namespace DisplayMagician
             bool restoreAudio = false;
             Func<bool> restoreAudioEndpoints = null;
             bool cleanupComplete = false;
+            bool wallpaperRestoreFailed = false;
+            string displayRestoreCheckpoint = null;
+            string audioRestoreCheckpoint = null;
+            string restoreCheckpointId = $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}";
+
+            string SaveRestoreCheckpoint<TProfile>(string kind, TProfile originalProfile)
+            {
+                string path = Path.Combine(Program.AppDataPath, "Recovery", $"{restoreCheckpointId}-{kind}.json");
+                try
+                {
+                    string json = JsonConvert.SerializeObject(new { Shortcut = shortcutToUse.Name, SavedUtc = DateTime.UtcNow, Profile = originalProfile },
+                        Formatting.Indented, new JsonSerializerSettings
+                        {
+                            TypeNameHandling = TypeNameHandling.Auto,
+                            SerializationBinder = DisplayMagicianSerializationBinder.Instance,
+                        });
+                    AtomicFile.WriteAllText(path, json, Encoding.Unicode);
+                    return path;
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not save the original {kind} settings for {shortcutToUse.Name} to {path}.");
+                    return null;
+                }
+            }
+
+            void ClearRestoreCheckpoint(ref string path)
+            {
+                if (path == null)
+                    return;
+
+                try
+                {
+                    File.Delete(path);
+                    path = null;
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not remove the completed restore checkpoint at {path}.");
+                }
+            }
 
             // Run pre-game start/stop programs in UI Priority order (interleaved)
-            List<(int Priority, List<Process> Processes, ProcessTreeMonitor Monitor)> startedProgramsForCleanup = new List<(int Priority, List<Process> Processes, ProcessTreeMonitor Monitor)>();
-            List<(int Priority, Func<bool> Close)> startedUwpProgramsForCleanup = new List<(int Priority, Func<bool> Close)>();
+            List<(int Priority, string Name, List<Process> Processes, ProcessTreeMonitor Monitor)> startedProgramsForCleanup = new();
+            List<(int Priority, string Name, Func<bool> Close)> startedUwpProgramsForCleanup = new();
             List<StopProgram> stopProgramsToRestart = new List<StopProgram>();
             List<Process> monitoredProcessHandles = new List<Process>();
             List<Action> monitorCleanupActions = new List<Action>();
@@ -756,13 +797,13 @@ namespace DisplayMagician
                     {
                         logger.Debug($"ShortcutRepository/RunShortcut: We started {startedProgramsForCleanup.Count} executable program(s), {startedUwpProgramsForCleanup.Count} UWP program(s), and stopped {stopProgramsToRestart.Count} program(s) before the main executable or game — now performing post-game cleanup in the same order");
 
-                        var postGameActions = new List<(int Priority, bool IsRestart, List<Process> ToStop, StopProgram ToRestart, ProcessTreeMonitor Monitor, Func<bool> CloseUwpInstance)>();
+                        var postGameActions = new List<(int Priority, string Name, bool IsRestart, List<Process> ToStop, StopProgram ToRestart, ProcessTreeMonitor Monitor, Func<bool> CloseUwpInstance)>();
                         foreach (var entry in startedProgramsForCleanup)
-                            postGameActions.Add((entry.Priority, false, entry.Processes, default, entry.Monitor, null));
+                            postGameActions.Add((entry.Priority, entry.Name, false, entry.Processes, default, entry.Monitor, null));
                         foreach (var entry in startedUwpProgramsForCleanup)
-                            postGameActions.Add((entry.Priority, false, null, default, null, entry.Close));
+                            postGameActions.Add((entry.Priority, entry.Name, false, null, default, null, entry.Close));
                         foreach (StopProgram sp in stopProgramsToRestart)
-                            postGameActions.Add((sp.Priority, true, null, sp, null, null));
+                            postGameActions.Add((sp.Priority, sp.Executable, true, null, sp, null, null));
                         if (gameFinished)
                             postGameActions.Sort((a, b) => a.Priority.CompareTo(b.Priority));
                         else
@@ -771,55 +812,45 @@ namespace DisplayMagician
 
                         foreach (var action in postGameActions)
                         {
-                            if (action.IsRestart)
+                            if (Program.IsWindowsSessionEnding)
+                                break;
+
+                            try
                             {
-                                try
+                                bool succeeded;
+                                if (action.IsRestart)
                                 {
-                                    logger.Info($"ShortcutRepository/RunShortcut: Restarting '{action.ToRestart.Executable}'.");
-                                    List<Process> restartedProcesses = ProcessUtils.StartProcess(action.ToRestart.Executable, "", action.ToRestart.RestartProcessPriority, 10, action.ToRestart.RunAsAdministrator);
-                                    try
-                                    {
-                                        if (restartedProcesses.Count == 0)
-                                            logger.Warn($"ShortcutRepository/RunShortcut: No processes were created when restarting '{action.ToRestart.Executable}'.");
-                                    }
-                                    finally
-                                    {
-                                        ProcessUtils.DisposeProcesses(restartedProcesses);
-                                    }
+                                    logger.Info($"ShortcutRepository/RunShortcut: Restarting '{action.Name}'.");
+                                    List<Process> restartedProcesses = ProcessUtils.StartProcess(action.Name, "", action.ToRestart.RestartProcessPriority, 10, action.ToRestart.RunAsAdministrator);
+                                    succeeded = restartedProcesses.Count > 0;
+                                    ProcessUtils.DisposeProcesses(restartedProcesses);
                                 }
-                                catch (Exception ex)
+                                else
                                 {
-                                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Exception while restarting program '{action.ToRestart.Executable}'.");
+                                    succeeded = action.CloseUwpInstance != null
+                                        ? action.CloseUwpInstance()
+                                        : StopStartedProgram(action.ToStop, action.Monitor);
                                 }
+
+                                if (!succeeded)
+                                    failures.Add(action.IsRestart ? $"Could not restart '{action.Name}'." : $"Could not stop '{action.Name}'.");
                             }
-                            else
+                            catch (Exception ex)
                             {
-                                try
-                                {
-                                    if (action.CloseUwpInstance != null)
-                                    {
-                                        if (!action.CloseUwpInstance())
-                                            logger.Warn("ShortcutRepository/RunShortcut: A UWP start program could not be stopped during post-game cleanup.");
-                                    }
-                                    else if (!StopStartedProgram(action.ToStop, action.Monitor))
-                                    {
-                                        logger.Warn($"ShortcutRepository/RunShortcut: One or more started programs could not be stopped during post-game cleanup.");
-                                    }
-                                }
-                                catch (Exception ex)
-                                {
-                                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Exception while stopping started programs during post-game cleanup.");
-                                }
+                                logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not clean up '{action.Name}'.");
+                                failures.Add(action.IsRestart ? $"Could not restart '{action.Name}'." : $"Could not stop '{action.Name}'.");
                             }
                         }
 
                         // Refresh the system tray / notification tray area to clean out any applications we stopped
-                        WinLibrary.RefreshTrayArea();
+                        if (!Program.IsWindowsSessionEnding)
+                            WinLibrary.RefreshTrayArea();
                     }
                 }
                 catch (Exception ex)
                 {
                     logger.Warn(ex, $"ShortcutRepository/RunShortcut: Program cleanup failed for {shortcutToUse.Name}.");
+                    failures.Add("Cleanup of the shortcut's programs did not finish.");
                 }
                 finally
                 {
@@ -827,15 +858,29 @@ namespace DisplayMagician
                 }
 
                 // Audio endpoints supplied by HDMI or DisplayPort may disappear during display rollback.
-                if (restoreAudioEndpoints != null && !restoreAudioEndpoints())
+                bool audioEndpointsRestored = false;
+                try
+                {
+                    audioEndpointsRestored = restoreAudioEndpoints == null || restoreAudioEndpoints();
+                    if (!audioEndpointsRestored)
+                        failures.Add("Settings on one or more audio devices used by the shortcut could not be restored.");
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not restore audio endpoint settings for {shortcutToUse.Name}.");
                     failures.Add("Settings on one or more audio devices used by the shortcut could not be restored.");
-                restoreAudioEndpoints = null;
+                }
+                finally
+                {
+                    restoreAudioEndpoints = null;
+                }
 
                 if (restoreDisplay)
                 {
                     try
                     {
-                        if (!RestoreOriginalDisplayProfile())
+                        restoreDisplay = !RestoreOriginalDisplayProfile();
+                        if (restoreDisplay)
                             failures.Add("The original display layout could not be restored.");
                     }
                     catch (Exception ex)
@@ -845,21 +890,34 @@ namespace DisplayMagician
                     }
                 }
 
-                if (restoreAudio && !RestoreOriginalAudioProfile(out List<string> missingDevices))
+                if (restoreAudio)
                 {
-                    string details = missingDevices.Count > 0 ? $" Missing audio devices: {string.Join(", ", missingDevices)}." : string.Empty;
-                    failures.Add($"The original audio settings could not be restored.{details}");
+                    restoreAudio = !RestoreOriginalAudioProfile(out List<string> missingDevices);
+                    if (restoreAudio)
+                    {
+                        string details = missingDevices.Count > 0 ? $" Missing audio devices: {string.Join(", ", missingDevices)}." : string.Empty;
+                        failures.Add($"The original audio settings could not be restored.{details}");
+                    }
                 }
+
+                if (!restoreDisplay && !wallpaperRestoreFailed)
+                    ClearRestoreCheckpoint(ref displayRestoreCheckpoint);
+                if (!restoreAudio && audioEndpointsRestored)
+                    ClearRestoreCheckpoint(ref audioRestoreCheckpoint);
 
                 if (failures.Count > 0)
                 {
                     string message = string.Join(Environment.NewLine, failures);
                     logger.Warn($"ShortcutRepository/RunShortcut: Cleanup for {shortcutToUse.Name}: {message}");
-                    if (myMainForm != null && !myMainForm.IsDisposed && myMainForm.IsHandleCreated)
+                    if (!Program.IsWindowsSessionEnding && myMainForm != null && !myMainForm.IsDisposed && myMainForm.IsHandleCreated)
                     {
                         try
                         {
-                            myMainForm.BeginInvoke(() => MessageBox.Show(myMainForm, message, "Shortcut Restore Incomplete", MessageBoxButtons.OK, MessageBoxIcon.Warning));
+                            myMainForm.BeginInvoke(() =>
+                            {
+                                if (!Program.IsWindowsSessionEnding)
+                                    MessageBox.Show(myMainForm, message, "Shortcut Cleanup Incomplete", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            });
                         }
                         catch (InvalidOperationException ex)
                         {
@@ -881,12 +939,16 @@ namespace DisplayMagician
                 bool captured = currentDisplayProfile.CreateProfileFromCurrentDisplaySettings(captureWallpaper);
                 bool restoreLayout = !captured || !rollbackProfile.Equals(currentDisplayProfile);
                 if (!restoreLayout && Wallpaper.Matches(rollbackProfile.WallpaperConfiguration, currentDisplayProfile.WallpaperConfiguration))
+                {
+                    wallpaperRestoreFailed = false;
                     return true;
+                }
 
                 ApplyProfileResult rollbackResult = displayOperation.Apply(rollbackProfile, CancellationToken.None, restoreLayout);
                 if (ProfileRepository.IsLayoutApplied(rollbackResult))
                 {
-                    if (rollbackResult == ApplyProfileResult.WallpaperUnavailable)
+                    wallpaperRestoreFailed = rollbackResult == ApplyProfileResult.WallpaperUnavailable;
+                    if (wallpaperRestoreFailed)
                         ReportWallpaperWarning("The original display layout was restored, but its wallpaper could not be restored.");
                     return true;
                 }
@@ -909,7 +971,7 @@ namespace DisplayMagician
                     currentAudioProfile.CreateProfileFromCurrentAudioSettings();
                     if (currentAudioProfile.WindowsAudioConfig != null && rollbackAudioProfile.WindowsAudioConfig != null)
                     {
-                        if (currentAudioProfile.WindowsAudioConfig.Equals(rollbackAudioProfile.WindowsAudioConfig))
+                        if (rollbackAudioProfile.MatchesCurrentAudioSettings(currentAudioProfile.WindowsAudioConfig))
                         {
                             logger.Debug($"ShortcutRepository/RestoreOriginalAudioProfile: The original '{rollbackAudioProfile.Name}' audio profile is already active. Skipping restore.");
                             return true;
@@ -922,7 +984,7 @@ namespace DisplayMagician
                         logger.Warn($"ShortcutRepository/RestoreOriginalAudioProfile: Could not determine the current audio configuration. Attempting to restore the original '{rollbackAudioProfile.Name}' audio profile anyway.");
                     }
 
-                    int rollbackAudioTimeoutInMs = Program.AppProgramSettings.AudioDeviceWaitSecs * 1000;
+                    int rollbackAudioTimeoutInMs = Program.IsWindowsSessionEnding ? 0 : Program.AppProgramSettings.AudioDeviceWaitSecs * 1000;
                     bool rollbackResult = rollbackAudioProfile.TrySetActive(rollbackAudioTimeoutInMs, 500, out missingAudioDeviceNames);
                     if (!rollbackResult)
                         logger.Warn($"ShortcutRepository/RunShortcut: Could not fully restore the original '{rollbackAudioProfile.Name}' audio profile.");
@@ -983,7 +1045,7 @@ namespace DisplayMagician
                 {
                     if (myMainForm == null || myMainForm.IsDisposed)
                     {
-                        using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(shortcutToUse.ProfileToUse.Name, timedOut, timeoutSeconds))
+                        using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(displayProfile.Name, timedOut, timeoutSeconds))
                         {
                             failureForm.ShowDialog();
                             return failureForm.SelectedAction;
@@ -992,7 +1054,7 @@ namespace DisplayMagician
 
                     if (!myMainForm.InvokeRequired)
                     {
-                        using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(shortcutToUse.ProfileToUse.Name, timedOut, timeoutSeconds))
+                        using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(displayProfile.Name, timedOut, timeoutSeconds))
                         {
                             failureForm.ShowDialog(myMainForm);
                             return failureForm.SelectedAction;
@@ -1004,7 +1066,7 @@ namespace DisplayMagician
                     {
                         try
                         {
-                            using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(shortcutToUse.ProfileToUse.Name, timedOut, timeoutSeconds))
+                            using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(displayProfile.Name, timedOut, timeoutSeconds))
                             {
                                 failureForm.ShowDialog(myMainForm);
                                 dialogResult.TrySetResult(failureForm.SelectedAction);
@@ -1079,6 +1141,8 @@ namespace DisplayMagician
             void ReportWallpaperWarning(string message)
             {
                 logger.Warn($"ShortcutRepository/RunShortcut: {shortcutToUse.Name}: {message}");
+                if (Program.IsWindowsSessionEnding)
+                    return;
                 if (!Program.AppProgramSettings.ShowStatusMessageInActionCenter)
                     return;
 
@@ -1098,7 +1162,7 @@ namespace DisplayMagician
             if (changeDisplay)
             {
                 rollbackProfile = new ProfileItem();
-                bool captureWallpaper = shortcutToUse.ProfileToUse.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
+                bool captureWallpaper = displayProfile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
                 if (!rollbackProfile.CreateProfileFromCurrentDisplaySettings(captureWallpaper) || !rollbackProfile.HasUsableSavedConfiguration(out _))
                 {
                     if (!AskToContinue("The current display layout could not be saved for restoration. Run the shortcut without changing displays?", "Display Snapshot Failed"))
@@ -1125,21 +1189,23 @@ namespace DisplayMagician
                 }
             }
 
-            bool changeLayout = changeDisplay && !rollbackProfile.Equals(shortcutToUse.ProfileToUse);
-            if (changeDisplay && (changeLayout || !Wallpaper.Matches(shortcutToUse.ProfileToUse.WallpaperConfiguration, rollbackProfile.WallpaperConfiguration)))
+            bool changeLayout = changeDisplay && !rollbackProfile.Equals(displayProfile);
+            if (changeDisplay && (changeLayout || !Wallpaper.Matches(displayProfile.WallpaperConfiguration, rollbackProfile.WallpaperConfiguration)))
             {
                 int timeout = Math.Clamp(Program.AppProgramSettings.DisplayProfileWaitSecs, 5, 120);
+                if (shortcutToUse.DisplayPermanence == ShortcutPermanence.Temporary && !cancelToken.IsCancellationRequested)
+                    displayRestoreCheckpoint = SaveRestoreCheckpoint("display", rollbackProfile);
                 while (!cancelToken.IsCancellationRequested)
                 {
                     bool restorePreviousAttempt = restoreDisplay;
                     restoreDisplay = true;
                     SetTrayText(myMainForm, "DisplayMagician (Changing displays)");
-                    Task<ApplyProfileResult> apply = Task.Run(() => displayOperation.Apply(shortcutToUse.ProfileToUse, cancelToken, changeLayout, applyWallpaper));
+                    Task<ApplyProfileResult> apply = Task.Run(() => displayOperation.Apply(displayProfile, cancelToken, changeLayout, applyWallpaper));
                     bool timedOut = !apply.Wait(TimeSpan.FromSeconds(timeout));
                     DisplayApplyFailureAction action = DisplayApplyFailureAction.Retry;
                     if (timedOut)
                     {
-                        logger.Warn($"ShortcutRepository/RunShortcut: Display profile {shortcutToUse.ProfileToUse.Name} is still applying after {timeout} seconds.");
+                        logger.Warn($"ShortcutRepository/RunShortcut: Display profile {displayProfile.Name} is still applying after {timeout} seconds.");
                         SetTrayText(myMainForm, "DisplayMagician (Display change still running)");
                         action = AskDisplayApplyFailureAction(true, timeout);
                     }
@@ -1184,18 +1250,39 @@ namespace DisplayMagician
                 return RunShortcutResult.Cancelled;
 
             if (!restoreDisplay)
+            {
+                if (!wallpaperRestoreFailed)
+                    ClearRestoreCheckpoint(ref displayRestoreCheckpoint);
                 displayOperation?.Dispose();
+            }
 
             AudioProfileItem targetAudio = changeAudio ? shortcutToUse.AudioProfileToUse.WithVolumeOverrides(
                 shortcutToUse.OverrideAudioSpeakerVolume ? shortcutToUse.OverrideAudioSpeakerVolumeLevel : null,
                 shortcutToUse.OverrideAudioMicrophoneVolume ? shortcutToUse.OverrideAudioMicrophoneVolumeLevel : null) : null;
-            if (changeAudio && !rollbackAudioProfile.Equals(targetAudio))
+            bool audioAlreadyApplied = false;
+            if (changeAudio && !cancelToken.IsCancellationRequested)
+            {
+                // Changing the display layout can also change the available audio endpoints and defaults.
+                AudioProfileItem currentAudioProfile = new AudioProfileItem();
+                audioAlreadyApplied = currentAudioProfile.CreateProfileFromCurrentAudioSettings()
+                    && targetAudio.MatchesCurrentAudioSettings(currentAudioProfile.WindowsAudioConfig);
+                if (audioAlreadyApplied && shortcutToUse.AudioPermanence == ShortcutPermanence.Temporary
+                    && !rollbackAudioProfile.MatchesCurrentAudioSettings(currentAudioProfile.WindowsAudioConfig))
+                {
+                    restoreAudio = true;
+                    audioRestoreCheckpoint = SaveRestoreCheckpoint("audio", rollbackAudioProfile);
+                }
+            }
+
+            if (changeAudio && !audioAlreadyApplied)
             {
                 int timeout = Math.Clamp(Program.AppProgramSettings.AudioDeviceWaitSecs, 0, 120) * 1000;
+                if (shortcutToUse.AudioPermanence == ShortcutPermanence.Temporary && !cancelToken.IsCancellationRequested)
+                    audioRestoreCheckpoint = SaveRestoreCheckpoint("audio", rollbackAudioProfile);
                 while (!cancelToken.IsCancellationRequested)
                 {
                     restoreAudio = true;
-                    bool applied = targetAudio.TrySetActive(timeout, 500, out List<string> missingAudioDeviceNames, out restoreAudioEndpoints);
+                    bool applied = targetAudio.TrySetActive(timeout, 500, out List<string> missingAudioDeviceNames, out restoreAudioEndpoints, cancelToken);
                     if (cancelToken.IsCancellationRequested)
                         return RunShortcutResult.Cancelled;
                     if (applied)
@@ -1323,7 +1410,7 @@ namespace DisplayMagician
                             else
                             {
                                 if (closeUwpInstance != null)
-                                    startedUwpProgramsForCleanup.Add((processToStart.Priority, closeUwpInstance));
+                                    startedUwpProgramsForCleanup.Add((processToStart.Priority, processToStart.ApplicationName, closeUwpInstance));
 
                                 if (!String.IsNullOrWhiteSpace(processToStart.Arguments) ||
                                     processToStart.ProcessPriority != ProcessPriority.Normal ||
@@ -1388,7 +1475,7 @@ namespace DisplayMagician
                                     {
                                         logger.Debug($"ShortcutRepository/RunShortcut: We need to stop launched PID {p.Id} after the main game or executable is closed.");
                                     }
-                                    startedProgramsForCleanup.Add((processToStart.Priority, processesCreated, startProgramMonitor));
+                                    startedProgramsForCleanup.Add((processToStart.Priority, processToStart.Executable, processesCreated, startProgramMonitor));
                                     startProgramMonitor = null;
                                 }
                                 else
@@ -2072,578 +2159,130 @@ namespace DisplayMagician
                 // If the GameAppID is not null, then we've matched a game! Lets run it.
                 if (gameToRun != null)
                 {
-                    logger.Info($"ShortcutRepository/RunShortcut: Starting the {gameToRun.Name} {gameToRun.GameLibrary.GameLibraryName} Game, and then we're going to monitor it to wait for it to close.");
+                    int startupSeconds = Math.Clamp(shortcutToUse.StartTimeout, 1, 1440);
+                    string alternativePath = shortcutToUse.MonitorDifferentGameExe ? shortcutToUse.DifferentGameExeToMonitor : null;
+                    using ProcessTreeMonitor alternative = ProcessTreeMonitor.BeginWatchingGame(alternativePath, null, startupSeconds, includeExisting: false);
 
-                    string processToMonitorName;
-                    if (shortcutToUse.MonitorDifferentGameExe)
+                    void ContinueGameDiscovery(int seconds)
                     {
-                        processToMonitorName = shortcutToUse.DifferentGameExeToMonitor;
-                    }
-                    else
-                    {
-                        processToMonitorName = gameToRun.ExePath;
+                        gameToRun.RestartProcessTreeMonitoring(seconds);
+                        alternative?.ContinueGameDiscovery(seconds);
                     }
 
-                    ProcessTreeMonitor alternativeGameProcessMonitor = shortcutToUse.MonitorDifferentGameExe
-                        ? ProcessTreeMonitor.BeginWatching(shortcutToUse.DifferentGameExeToMonitor, shortcutToUse.StartTimeout)
-                        : null;
-                    if (alternativeGameProcessMonitor != null)
-                        monitorCleanupActions.Add(alternativeGameProcessMonitor.Dispose);
+                    bool WaitForUpdate(string name, Func<bool> updating, int limitSeconds)
+                    {
+                        if (!AskToContinue($"'{name}' is updating. Continue waiting for the game?", "Game Updating"))
+                            return false;
 
-                    // Add a status notification icon in the status area
-                    SetTrayText(myMainForm, $"DisplayMagician: Starting {gameToRun.GameLibrary.GameLibraryName}...");
+                        logger.Info($"ShortcutRepository/RunShortcut: Waiting for {name} to update.");
+                        ContinueGameDiscovery(limitSeconds + startupSeconds);
+                        Stopwatch updateWait = Stopwatch.StartNew();
+                        while (updateWait.Elapsed.TotalSeconds < limitSeconds && updating()
+                            && !gameToRun.HasObservedProcessTreeRoot && alternative?.HasObservedExpectedProcess != true)
+                        {
+                            if (cancelToken.WaitHandle.WaitOne(500))
+                                return false;
+                        }
+
+                        return !cancelToken.IsCancellationRequested;
+                    }
+
+                    SetTrayText(myMainForm, $"DisplayMagician: Starting {gameToRun.Name}...");
+                    monitorCleanupActions.Add(gameToRun.EndProcessTreeMonitoring);
+                    bool accepted = gameToRun.Start(out List<Process> gameProcesses, shortcutToUse.GameArguments,
+                        shortcutToUse.ProcessPriority, startupSeconds, shortcutToUse.RunExeAsAdministrator);
+                    monitoredProcessHandles.AddRange(gameProcesses);
+                    if (!accepted)
+                    {
+                        logger.Warn($"ShortcutRepository/RunShortcut: Windows or the launcher rejected the request to start {gameToRun.Name}.");
+                        if (!AskToContinue(
+                            $"The launch request for '{gameToRun.Name}' failed. Start it manually if needed, then select Continue to wait for it.",
+                            "Game Failed to Start"))
+                            return RunShortcutResult.Cancelled;
+                    }
+
+                    ContinueGameDiscovery(startupSeconds);
+                    Stopwatch startupWait = Stopwatch.StartNew();
+                    TimeSpan nextUpdateCheck = TimeSpan.Zero;
+                    bool waitedForLauncherUpdate = false;
+                    bool waitedForGameUpdate = false;
+                    while (!cancelToken.IsCancellationRequested)
+                    {
+                        if (alternative?.HasObservedExpectedProcess == true || (alternative == null && gameToRun.HasObservedProcessTreeRoot))
+                            break;
+
+                        if (!gameToRun.HasObservedProcessTreeRoot && startupWait.Elapsed >= nextUpdateCheck)
+                        {
+                            if (!waitedForLauncherUpdate && gameToRun.GameLibrary.IsUpdating)
+                            {
+                                waitedForLauncherUpdate = true;
+                                if (!WaitForUpdate(gameToRun.GameLibrary.GameLibraryName, () => gameToRun.GameLibrary.IsUpdating, limitSeconds: 300))
+                                    return RunShortcutResult.Cancelled;
+                                startupWait.Restart();
+                                ContinueGameDiscovery(startupSeconds);
+                            }
+                            else if (!waitedForGameUpdate && gameToRun.IsUpdating)
+                            {
+                                waitedForGameUpdate = true;
+                                if (!WaitForUpdate(gameToRun.Name, () => gameToRun.IsUpdating, limitSeconds: 900))
+                                    return RunShortcutResult.Cancelled;
+                                startupWait.Restart();
+                                ContinueGameDiscovery(startupSeconds);
+                            }
+                            nextUpdateCheck = startupWait.Elapsed + TimeSpan.FromSeconds(1);
+                        }
+
+                        if (startupWait.Elapsed.TotalSeconds >= startupSeconds)
+                        {
+                            if (gameToRun.HasObservedProcessTreeRoot || alternative?.HasObservedExpectedProcess == true)
+                                break;
+
+                            logger.Warn($"ShortcutRepository/RunShortcut: No verified process started for {gameToRun.Name} after {startupSeconds} seconds. Expected '{gameToRun.ProcessTrackingIdentity}' or the configured alternative '{alternativePath}'.");
+                            if (!AskToContinue(
+                                $"DisplayMagician could not verify that '{gameToRun.Name}' started. Start it manually if needed, then select Continue to keep waiting.",
+                                "Game Launch Timeout"))
+                                return RunShortcutResult.Cancelled;
+
+                            ContinueGameDiscovery(startupSeconds);
+                            startupWait.Restart();
+                            nextUpdateCheck = TimeSpan.Zero;
+                        }
+
+                        cancelToken.WaitHandle.WaitOne(250);
+                    }
+
+                    if (cancelToken.IsCancellationRequested)
+                        return RunShortcutResult.Cancelled;
+
+                    bool monitorAlternative = alternative?.HasObservedExpectedProcess == true;
+                    logger.Info($"ShortcutRepository/RunShortcut: Verified the process for {gameToRun.Name} using {(monitorAlternative ? alternativePath : gameToRun.ProcessTrackingIdentity)}.");
+                    SetGameProcessTreePriority(gameToRun);
+                    SetTrayText(myMainForm, $"DisplayMagician: Running {gameToRun.Name}...");
 
                     if (Program.AppProgramSettings.ShowStatusMessageInActionCenter)
                     {
-                        // Now we want to tell the user we're start a game
-                        // Construct the Windows toast content
-                        tcBuilder = new ToastContentBuilder()
-                        .AddText($"Starting {gameToRun.GameLibraryType}", hintMaxLines: 1)
-                        .AddText($"Waiting for {gameToRun.GameLibraryType} Game Library to start (and update if needed)...")
-                        .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                        .SetToastDuration(ToastDuration.Short);
-                        ShowStatusToast(tcBuilder);
+                        ShowStatusToast(new ToastContentBuilder()
+                            .AddText($"Running {gameToRun.Name}", hintMaxLines: 1)
+                            .AddText($"Waiting for {(monitorAlternative ? Path.GetFileName(alternativePath) : gameToRun.Name)} to exit.")
+                            .AddButton(new ToastButton().SetContent("Cancel").AddArgument("action", "stopWaiting").SetBackgroundActivation())
+                            .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true));
                     }
 
-
-                    // Start the game!
-                    // NOTE: We now have to try and find the processes, as the game library will start to run the game itself, and we have no idea what process it is
-                    // We'll have to look for the game exe later on in this process...
-                    List<Process> gameProcesses;
-                    monitorCleanupActions.Add(gameToRun.EndProcessTreeMonitoring);
-                    if (gameToRun.Start(out gameProcesses, shortcutToUse.GameArguments, shortcutToUse.ProcessPriority, shortcutToUse.StartTimeout, shortcutToUse.RunExeAsAdministrator))
+                    while (monitorAlternative ? alternative.IsRunning : gameToRun.IsProcessTreeRunning)
                     {
-                        logger.Debug($"ShortcutRepository/RunShortcut: Starting the {gameToRun.GameLibrary.GameLibraryName} game {gameToRun.Name}");
-                    }
-                    else
-                    {
-                        logger.Error($"ShortcutRepository/RunShortcut: Unable to start the {gameToRun.GameLibrary.GameLibraryName} game {gameToRun.Name}");
-                        if (!AskToContinue(
-                            $"The game '{gameToRun.Name}' could not be started. Do you want to continue running the shortcut anyway?",
-                            "Game Failed to Start"))
-                        {
-                            return RunShortcutResult.Cancelled;
-                        }
-                    }
-                    monitoredProcessHandles.AddRange(gameProcesses);
-
-                    // Delay 500ms
-                    Thread.Sleep(500);
-
-                    /*if (gameProcesses.Count == 0)
-                    {
-                        // If there are no children found, then try to find all the running programs with the same names
-                        // (Some games relaunch themselves!)
-                        List<Process> sameNamedProcesses = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(gameToRun.Executable)).ToList();
-                        gameProcesses.AddRange(sameNamedProcesses);
-                    }*/
-
-
-                    // Wait for GameLibrary to start
-                    bool libraryRunning = false;
-                    for (int secs = 0; secs <= (shortcutToUse.StartTimeout * 1000); secs += 500)
-                    {
-
-                        // If we have found one or more processes then we should be good to go
-                        // so let's break, and get to the next step....
-                        if (gameToRun.GameLibrary.IsRunning)
-                        {
-                            logger.Debug($"ShortcutRepository/RunShortcut: Found at least one GameLibrary process has started");
-                            libraryRunning = true;
+                        if (cancelToken.WaitHandle.WaitOne(500))
                             break;
-                        }
-
-                        // Let's wait a little while if we couldn't find
-                        // any processes yet
-                        Thread.Sleep(500);
-
                     }
 
-                    if (!libraryRunning)
+                    if (Program.AppProgramSettings.ShowStatusMessageInActionCenter && !Program.IsWindowsSessionEnding)
                     {
-                        bool continueAnyway = AskToContinue(
-                            $"The Game Library '{gameToRun.GameLibrary.GameLibraryName}' took a long time to start (timeout exceeded).\n\nDo you want to continue waiting/running the shortcut?",
-                            "Game Library Launch Timeout");
-
-                        if (!continueAnyway)
-                        {
-                            return RunShortcutResult.Cancelled;
-                        }
-                    }
-
-                    // Check whether GameLibrary is updating (if it supports finding that out!)
-                    // Note - this is the scaffolding in place for the future. It will allow future ability to
-                    // detect game library updates if I can find a way of developing them per library in the future.
-                    if (gameToRun.GameLibrary.IsUpdating)
-                    {
-                        bool continueUpdating = AskToContinue(
-                            $"The Game Library '{gameToRun.GameLibrary.GameLibraryName}' is currently updating.\n\nDo you want to continue waiting?",
-                            "Game Library Updating");
-
-                        if (!continueUpdating)
-                        {
-                            return RunShortcutResult.Cancelled;
-                        }
-
-                        logger.Info($"ShortcutRepository/RunShortcut: GameLibrary {gameToRun.GameLibrary.GameLibraryName} has started updating itself.");
-
-                        if (Program.AppProgramSettings.ShowStatusMessageInActionCenter)
-                        {
-                            // Now we want to tell the user we're updating the game library
-                            // Construct the Windows toast content
-                            tcBuilder = new ToastContentBuilder()
-                            .AddToastActivationInfo($"notify=updatingGameLibrary", ToastActivationType.Foreground)
-                            .AddText($"Updating {gameToRun.GameLibrary.GameLibraryName}", hintMaxLines: 1)
-                            .AddText($"Waiting for {gameToRun.GameLibrary.GameLibraryName} Game Library to update itself...")
-                            .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true);
-                            //.AddButton("Stop", ToastActivationType.Background, "notify=runningGame&action=stop");
-                            ShowStatusToast(tcBuilder);
-                        }
-
-                        // Wait for up to 5 minutes for GameLibrary to update
-                        for (int secs = 0; secs <= 300000; secs += 500)
-                        {
-
-                            // If the game library has finished updating then let's break, and get to the next step....
-                            if (!gameToRun.GameLibrary.IsUpdating)
-                            {
-                                logger.Info($"ShortcutRepository/RunShortcut: GameLibrary {gameToRun.GameLibrary.GameLibraryName} has finished updating.");
-                                break;
-                            }
-
-                            // Let's wait a little while while the GameLibrary is updating
-                            Thread.Sleep(500);
-                        }
-
-                    }
-
-                    // Delay 5secs
-                    logger.Debug($"ShortcutRepository/RunShortcut: Pausing to let the game library start the game.");
-                    Thread.Sleep(5000);
-
-                    // Store the Process ID for later
-                    //IPCService.GetInstance().HoldProcessId = gameLibraryProcesses.FirstOrDefault()?.Id ?? 0;
-                    //IPCService.GetInstance().Status = InstanceStatus.OnHold;
-
-                    // Check whether Game itself is updating (if it supports finding that out!)
-                    // Note - this is the scaffolding in place for the future. It will allow future ability to
-                    // detect game library updates if I can find a way of developing them per library in the future.
-                    if (gameToRun.IsUpdating)
-                    {
-                        bool continueUpdating = AskToContinue(
-                            $"The Game '{gameToRun.Name}' is currently updating.\n\nDo you want to continue waiting?",
-                            "Game Updating");
-
-                        if (!continueUpdating)
-                        {
-                            return RunShortcutResult.Cancelled;
-                        }
-
-                        logger.Info($"ShortcutRepository/RunShortcut: Game {gameToRun.Name} is being updated so we'll wait up to 15 mins until it's finished.");
-                        if (Program.AppProgramSettings.ShowStatusMessageInActionCenter)
-                        {
-                            // Now we want to tell the user we're updating the game
-                            // Construct the Windows toast content
-                            tcBuilder = new ToastContentBuilder()
-                            .AddText($"Updating {gameToRun.Name}", hintMaxLines: 1)
-                            .AddText($"Waiting for {gameToRun.Name} Game to update...")
-                            .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                            .SetToastDuration(ToastDuration.Short);
-                            ShowStatusToast(tcBuilder);
-                        }
-
-                        // Wait for up to 15 minutes for the Game to update
-                        for (int secs = 0; secs <= 900000; secs += 500)
-                        {
-
-                            // If the game library has finished updating then let's break, and get to the next step....
-                            if (!gameToRun.IsUpdating)
-                            {
-                                logger.Info($"ShortcutRepository/RunShortcut: Game {gameToRun.Name} has finished updating.");
-                                break;
-                            }
-
-                            // Let's wait a little while while the GameLibrary is updating
-                            Thread.Sleep(500);
-                        }
-
-                    }
-
-                    // Now we actually start looking for and monitoring the game!
-                    SetTrayText(myMainForm, $"DisplayMagician: Running {gameToRun.Name}...");
-
-                    // At this point, if the user wants to actually monitor a different process,
-                    // then we actually need to monitor that instead
-                    if (shortcutToUse.MonitorDifferentGameExe)
-                    {
-                        // If we are monitoring a different executable rather than the game itself, then lets get that name ready instead
-                        string altGameProcessToMonitor = ProcessUtils.GetProcessName(shortcutToUse.DifferentGameExeToMonitor);
-
-                        // Now look for the thing we're supposed to monitor
-                        // and wait until it starts up
-                        for (int secs = 0; secs <= (shortcutToUse.StartTimeout * 1000); secs += 500)
-                        {
-                            if (alternativeGameProcessMonitor != null && alternativeGameProcessMonitor.HasObservedExpectedProcess)
-                            {
-                                logger.Debug($"ShortcutRepository/RunShortcut: Found the new alternative game executable '{altGameProcessToMonitor}' and its process tree.");
-                                break;
-                            }
-                            Thread.Sleep(500);
-                        }
-                        //  if none of the different game exe files are running, then we need a fallback
-                        if (alternativeGameProcessMonitor == null || !alternativeGameProcessMonitor.HasObservedExpectedProcess)
-                        {
-                            // if we didn't find an alternative game exectuable to monitor, then we need to go for the game executable itself as a fall back
-                            logger.Error($"ShortcutRepository/RunShortcut: No Alternative Game Executable '{altGameProcessToMonitor}' processes found before waiting timeout. DisplayMagician was unable to find any alternative processes before the {shortcutToUse.StartTimeout} second timeout");
-                            logger.Info($"ShortcutRepository/RunShortcut: Ignoring monitoring Alternative Game Executable '{altGameProcessToMonitor}' processes. Reverting back to monitoring Game executables '{gameToRun.ProcessName}' instead.");
-
-                        RetryFallbackGameDetection:
-                            // Wait until the game has started running. If the user chooses
-                            // Continue after a timeout, repeat this check so a manually
-                            // restarted game is detected and monitored.
-                            for (int secs = 0; secs <= (shortcutToUse.StartTimeout * 1000); secs += 500)
-                            {
-
-                                if (gameToRun.IsRunning)
-                                {
-                                    // The game is running! So now we continue processing
-                                    logger.Debug($"ShortcutRepository/RunShortcut: Found the '{gameToRun.Name}' process has started");
-
-                                    SetGameProcessTreePriority(gameToRun);
-
-                                    break;
-                                }
-
-                                // Delay 500ms
-                                Thread.Sleep(500);
-
-                            }
-
-                            // If the game still isn't running then there is an issue so tell the user and revert things back
-                            if (!gameToRun.IsRunning)
-                            {
-                                logger.Error($"ShortcutRepository/RunShortcut: The Game {gameToRun.Name} didn't start for some reason (or the game uses a starter exe that launches the game itself)! so reverting changes back if needed...");
-                                logger.Warn($"ShortcutRepository/RunShortcut: We were monitoring {gameToRun.ExePath}. You may need to manually add an alternative game executable to monitor - please run the game manually and check if another executable in {Path.GetDirectoryName(gameToRun.ExePath)} is run, and then monitor that instead.");
-
-                                bool continueWaiting = AskToContinue(
-                                    $"The game '{gameToRun.Name}' took a long time to start (timeout exceeded).\n\nDo you want to continue waiting/running the shortcut?",
-                                    "Game Launch Timeout");
-
-                                if (!continueWaiting)
-                                {
-                                    return RunShortcutResult.Cancelled;
-                                }
-
-                                if (!gameToRun.HasObservedProcessTreeRoot)
-                                    gameToRun.RestartProcessTreeMonitoring(shortcutToUse.StartTimeout);
-
-                                if (Program.AppProgramSettings.ShowStatusMessageInActionCenter)
-                                {
-                                    // Now we want to tell the user we couldn't start the game!
-                                    // Construct the Windows toast content
-                                    tcBuilder = new ToastContentBuilder()
-                                    .AddText($"Could not detect {shortcutToUse.GameName} starting", hintMaxLines: 1)
-                                    .AddText($"Could not detect {shortcutToUse.GameName} Game starting, so reverting changes back if needed. You may need to monitor a different game executable.")
-                                    .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                                    .SetToastDuration(ToastDuration.Short);
-                                    ShowStatusToast(tcBuilder);
-                                }
-
-                                goto RetryFallbackGameDetection;
-
-                            }
-                            else
-                            {
-                                // The game has started correctly so we continue to monitor it!
-
-                                if (Program.AppProgramSettings.ShowStatusMessageInActionCenter)
-                                {
-                                    // Tell the user
-                                    // Now we want to tell the user we're running a game!
-                                    // Construct the Windows toast content
-                                    tcBuilder = new ToastContentBuilder()
-                                    .AddText($"Running {shortcutToUse.GameName}", hintMaxLines: 1)
-                                    .AddText($"Waiting for the {gameToRun.ProcessName} game process to exit as {altGameProcessToMonitor} alternative game executable wasn't found...")
-                                    .AddButton(new ToastButton()
-                                        .SetContent("Cancel")
-                                        .AddArgument("action", "stopWwaiting")
-                                        .SetBackgroundActivation())
-                                    .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                                    .SetToastDuration(ToastDuration.Short);
-                                    ShowStatusToast(tcBuilder);
-                                }
-
-                                // This is the main waiting thread!
-                                // Wait for the game to exit
-                                logger.Debug($"ShortcutRepository/RunShortcut: waiting for {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} to exit.");
-                                while (true)
-                                {
-                                    if (!gameToRun.IsRunning)
-                                    {
-                                        logger.Debug($"ShortcutRepository/RunShortcut: {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} is no longer running (IsRunning is false).");
-                                        break;
-                                    }
-
-                                    if (cancelToken.IsCancellationRequested)
-                                    {
-                                        logger.Debug($"ShortcutRepository/RunShortcut: User requested we stop waiting. Exiting loop while waiting for {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} to close.");
-                                        break;
-                                    }
-                                    // Send a message to windows so that it doesn't think
-                                    // we're locked and try to kill us
-                                    Thread.CurrentThread.Join(0);
-                                    Thread.Sleep(1000);
-                                }
-
-                                if (Program.AppProgramSettings.ShowStatusMessageInActionCenter)
-                                {
-                                    if (cancelToken.IsCancellationRequested)
-                                    {
-                                        // The monitoring was stopped by the user
-                                        logger.Debug($"ShortcutRepository/RunShortcut: Creating a Windows Toast to notify the user that the {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} monitoring was stopped by the user.");
-                                        // Construct the toast content
-                                        tcBuilder = new ToastContentBuilder()
-                                            .AddText($"{gameToRun.Name} Game monitoring cancelled", hintMaxLines: 1)
-                                            .AddText($"Monitoring of {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} was stopped by the user.")
-                                            .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                                            .SetToastDuration(ToastDuration.Short);
-                                    }
-                                    else
-                                    {
-                                        // The program was closed normally
-                                        logger.Debug($"ShortcutRepository/RunShortcut: {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} has exited.");
-                                        // Tell the user that the Game has closed
-                                        // Construct the toast content
-                                        tcBuilder = new ToastContentBuilder()
-                                            .AddText($"{shortcutToUse.GameName} was closed", hintMaxLines: 1)
-                                            .AddText($"{shortcutToUse.GameName} game was exited.")
-                                            .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                                            .SetToastDuration(ToastDuration.Short);
-                                    }
-
-                                    ShowStatusToast(tcBuilder);
-                                }
-
-                            }
-                        }
-                        else
-                        {
-                            // Otherwise we did find the alternative game executables supplied by the user, so we should monitor them
-                            logger.Debug($"ShortcutRepository/RunShortcut: Waiting for alternative game proocess {altGameProcessToMonitor} to exit.");
-                            logger.Debug($"ShortcutRepository/RunShortcut: The new Alternative Game Executable '{altGameProcessToMonitor}' process tree is still running.");
-
-                            if (Program.AppProgramSettings.ShowStatusMessageInActionCenter)
-                            {
-                                // Now we want to tell the user we're monitoring the alternative executables!
-                                // Construct the Windows toast content
-                                tcBuilder = new ToastContentBuilder()
-                                .AddText($"Running {shortcutToUse.GameName}", hintMaxLines: 1)
-                                .AddText($"Waiting for the {altGameProcessToMonitor} alternative game process to exit...")
-                                .AddButton(new ToastButton()
-                                    .SetContent("Cancel")
-                                    .AddArgument("action", "stopWaiting")
-                                    .SetBackgroundActivation())
-                                .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                                .SetToastDuration(ToastDuration.Short);
-                                ShowStatusToast(tcBuilder);
-                            }
-
-                            while (true)
-                            {
-                                if (!alternativeGameProcessMonitor.IsRunning)
-                                {
-                                    logger.Debug($"ShortcutRepository/RunShortcut: No more '{altGameProcessToMonitor}' processes are still running");
-                                    break;
-                                }
-
-                                if (cancelToken.IsCancellationRequested)
-                                {
-                                    logger.Debug($"ShortcutRepository/RunShortcut: User requested we stop waiting. Exiting loop while waiting for {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} to close.");
-                                    break;
-                                }
-
-
-                                // Send a message to windows so that it doesn't think
-                                // we're locked and try to kill us
-                                Thread.CurrentThread.Join(0);
-                                // Pause for a second
-                                Thread.Sleep(1000);
-                            }
-
-                            if (Program.AppProgramSettings.ShowStatusMessageInActionCenter)
-                            {
-                                if (cancelToken.IsCancellationRequested)
-                                {
-                                    // The monitoring was stopped by the user
-                                    logger.Debug($"ShortcutRepository/RunShortcut: Creating a Windows Toast to notify the user that the Alternative Game Executable {altGameProcessToMonitor} monitoring was stopped by the user.");
-                                    // Construct the toast content
-                                    tcBuilder = new ToastContentBuilder()
-                                        .AddText($"{altGameProcessToMonitor} monitoring cancelled", hintMaxLines: 1)
-                                        .AddText($"Monitoring of {altGameProcessToMonitor} alternative game executable was stopped by the user.")
-                                        .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                                        .SetToastDuration(ToastDuration.Short);
-                                }
-                                else
-                                {
-                                    // The program was closed normally
-                                    logger.Debug($"ShortcutRepository/RunShortcut: Alternative Game Executable {altGameProcessToMonitor} has exited.");
-                                    // Tell the user that the Alt Game Executable has closed
-                                    // Construct the toast content
-                                    tcBuilder = new ToastContentBuilder()
-                                        .AddText($"{altGameProcessToMonitor} was closed", hintMaxLines: 1)
-                                        .AddText($"{altGameProcessToMonitor} alternative game executable was exited.")
-                                        .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                                        .SetToastDuration(ToastDuration.Short);
-                                }
-
-                                ShowStatusToast(tcBuilder);
-                            }
-
-                        }
-                    }
-                    else
-                    {
-                        // we are monitoring the game thats actually running (the most common scenario)
-
-                        if (Program.AppProgramSettings.ShowStatusMessageInActionCenter)
-                        {
-                            // Now we want to tell the user we're running a game!
-                            // Construct the Windows toast content
-                            tcBuilder = new ToastContentBuilder()
-                            .AddText($"Running {shortcutToUse.GameName}", hintMaxLines: 1)
-                            .AddText($"Waiting for the {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} to exit...")
-                            .AddButton(new ToastButton()
-                                .SetContent("Cancel")
-                                .AddArgument("action", "stopWaiting")
-                                .SetBackgroundActivation())
-                            .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                            .SetToastDuration(ToastDuration.Short);
-                            ShowStatusToast(tcBuilder);
-                        }
-
-                        // Now we know the game library app is running then
-                        // we wait until the game has started running (*allows for updates to occur)
-                        bool gameRunning = false;
-                        for (int secs = 0; secs <= (shortcutToUse.StartTimeout * 1000); secs += 500)
-                        {
-
-                            if (gameToRun.IsRunning)
-                            {
-                                // The game is running! So now we continue processing
-                                gameRunning = true;
-                                logger.Debug($"ShortcutRepository/RunShortcut: Found the '{gameToRun.Name}' process has started");
-
-                                SetGameProcessTreePriority(gameToRun);
-
-                                break;
-                            }
-
-
-                            // Delay 500ms
-                            Thread.Sleep(500);
-
-                        }
-
-                        // Keep the temporary shortcut state active while the user restarts
-                        // the game manually. Continue starts another detection period.
-                        while (!gameRunning)
-                        {
-                            logger.Error($"ShortcutRepository/RunShortcut: The Game {gameToRun.Name} didn't start for some reason (or the game uses a starter exe that launches the game itself)! so reverting changes back if needed...");
-                            logger.Warn($"ShortcutRepository/RunShortcut: We were monitoring {gameToRun.ExePath}. You may need to manually add an alternative game executable to monitor - please run the game manually and check if another executable in {Path.GetDirectoryName(gameToRun.ExePath)} is run, and then monitor that instead.");
-
-                            bool continueWaiting = AskToContinue(
-                                $"The game '{gameToRun.Name}' took a long time to start (timeout exceeded).\n\nDo you want to continue waiting/running the shortcut?",
-                                "Game Launch Timeout");
-
-                            if (!continueWaiting)
-                            {
-                                return RunShortcutResult.Cancelled;
-                            }
-
-                            if (!gameToRun.HasObservedProcessTreeRoot)
-                                gameToRun.RestartProcessTreeMonitoring(shortcutToUse.StartTimeout);
-
-                            if (Program.AppProgramSettings.ShowStatusMessageInActionCenter)
-                            {
-                                // Now we want to tell the user we couldn't start the game!
-                                // Construct the Windows toast content
-                                tcBuilder = new ToastContentBuilder()
-                                .AddText($"Could not detect {shortcutToUse.GameName} starting", hintMaxLines: 1)
-                                .AddText($"Could not detect {shortcutToUse.GameName} Game starting, so reverting changes back if needed. You may need to monitor a different game executable.")
-                                .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, false)
-                                .SetToastDuration(ToastDuration.Short);
-                                ShowStatusToast(tcBuilder);
-                            }
-
-                            for (int secs = 0; secs <= (shortcutToUse.StartTimeout * 1000); secs += 500)
-                            {
-                                if (gameToRun.IsRunning)
-                                {
-                                    gameRunning = true;
-                                    logger.Debug($"ShortcutRepository/RunShortcut: Found the manually restarted '{gameToRun.Name}' process.");
-                                    break;
-                                }
-
-                                Thread.Sleep(500);
-                            }
-                        }
-
-                        if (gameRunning)
-                        {
-                            // This is the main waiting thread!
-                            // Wait for the game to exit
-                            logger.Debug($"ShortcutRepository/RunShortcut: waiting for {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} to exit.");
-                            while (true)
-                            {
-                                if (!gameToRun.IsRunning)
-                                {
-                                    logger.Debug($"ShortcutRepository/RunShortcut: {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} is no longer running (IsRunning is false).");
-                                    break;
-                                }
-
-                                if (cancelToken.IsCancellationRequested)
-                                {
-                                    logger.Debug($"ShortcutRepository/RunShortcut: User requested we stop waiting. Exiting loop while waiting for {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} to close.");
-                                    break;
-                                }
-
-                                // Send a message to windows so that it doesn't think
-                                // we're locked and try to kill us
-                                Thread.CurrentThread.Join(0);
-                                Thread.Sleep(1000);
-                            }
-
-                            if (Program.AppProgramSettings.ShowStatusMessageInActionCenter)
-                            {
-                                if (cancelToken.IsCancellationRequested)
-                                {
-                                    // The monitoring was stopped by the user
-                                    logger.Debug($"ShortcutRepository/RunShortcut: Creating a Windows Toast to notify the user that the {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} monitoring was stopped by the user.");
-                                    // Construct the toast content
-                                    tcBuilder = new ToastContentBuilder()
-                                        .AddText($"{gameToRun.Name} Game monitoring cancelled", hintMaxLines: 1)
-                                        .AddText($"Monitoring of {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} was stopped by the user.")
-                                        .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                                        .SetToastDuration(ToastDuration.Short);
-                                }
-                                else
-                                {
-                                    // The program was closed normally
-                                    logger.Debug($"ShortcutRepository/RunShortcut: {gameToRun.GameLibrary.GameLibraryName} Game {gameToRun.Name} has exited.");
-                                    // Tell the user that the Game has closed
-                                    // Construct the toast content
-                                    tcBuilder = new ToastContentBuilder()
-                                        .AddText($"{shortcutToUse.GameName} was closed", hintMaxLines: 1)
-                                        .AddText($"{shortcutToUse.GameName} game was exited.")
-                                        .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                                        .SetToastDuration(ToastDuration.Short);
-                                }
-
-                                ShowStatusToast(tcBuilder);
-                            }
-
-                        }
-
+                        string status = cancelToken.IsCancellationRequested
+                            ? $"Stopped waiting for {gameToRun.Name}"
+                            : $"{gameToRun.Name} was closed";
+                        ShowStatusToast(new ToastContentBuilder()
+                            .AddText(status, hintMaxLines: 1)
+                            .AddText("DisplayMagician is finishing the shortcut.")
+                            .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true));
                     }
                 }
                 else
@@ -2698,7 +2337,7 @@ namespace DisplayMagician
             bool restored = FinishShortcut(gameFinished: true);
 
             // And finally run the stop program we have
-            if (shortcutToUse.AfterPrograms.Count > 0)
+            if (!Program.IsWindowsSessionEnding && shortcutToUse.AfterPrograms.Count > 0)
             {
                 // At the moment we only allow one stop program
                 AfterProgram stopProg = shortcutToUse.AfterPrograms[0];

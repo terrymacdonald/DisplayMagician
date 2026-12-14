@@ -622,33 +622,41 @@ namespace DisplayMagician
             return settings.ToObject<ProgramSettings>(serializer);
         }
 
-        public bool SaveSettings()
+        internal static readonly object SettingsWriteLock = new object();
+
+        public bool SaveSettings() => UpdateAndSave(null);
+
+        internal bool UpdateAndSave(Action<ProgramSettings> update)
         {
-            try
+            lock (SettingsWriteLock)
             {
-                DisplayMagicianVersion = Program.AppVersion;
-                SettingsFile file = new SettingsFile
+                try
                 {
-                    SettingsFileVersion = CurrentProgramSettingsFileVersion,
-                    LastUpdated = DateTime.UtcNow,
-                    Settings = this,
-                };
-                JsonSerializerSettings settings = new JsonSerializerSettings
+                    update?.Invoke(this);
+                    DisplayMagicianVersion = Program.AppVersion;
+                    SettingsFile file = new SettingsFile
+                    {
+                        SettingsFileVersion = CurrentProgramSettingsFileVersion,
+                        LastUpdated = DateTime.UtcNow,
+                        Settings = this,
+                    };
+                    JsonSerializerSettings settings = new JsonSerializerSettings
+                    {
+                        NullValueHandling = NullValueHandling.Include,
+                        DefaultValueHandling = DefaultValueHandling.Include,
+                        TypeNameHandling = TypeNameHandling.Auto,
+                        SerializationBinder = DisplayMagicianSerializationBinder.Instance,
+                        ObjectCreationHandling = ObjectCreationHandling.Replace,
+                    };
+                    string json = JsonConvert.SerializeObject(file, Formatting.Indented, settings);
+                    AtomicFile.WriteAllText(_programSettingsStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadSettings(candidate));
+                    return true;
+                }
+                catch (Exception ex)
                 {
-                    NullValueHandling = NullValueHandling.Include,
-                    DefaultValueHandling = DefaultValueHandling.Include,
-                    TypeNameHandling = TypeNameHandling.Auto,
-                    SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                    ObjectCreationHandling = ObjectCreationHandling.Replace,
-                };
-                string json = JsonConvert.SerializeObject(file, Formatting.Indented, settings);
-                AtomicFile.WriteAllText(_programSettingsStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadSettings(candidate));
-                return true;
-            }
-            catch (Exception ex)
-            {
-                logger.Error(ex, $"ProgramSettings/SaveSettings: Could not save {_programSettingsStorageJsonFullFileName}.");
-                return false;
+                    logger.Error(ex, $"ProgramSettings/SaveSettings: Could not save {_programSettingsStorageJsonFullFileName}.");
+                    return false;
+                }
             }
         }
 

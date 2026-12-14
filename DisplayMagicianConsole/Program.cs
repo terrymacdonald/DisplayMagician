@@ -206,7 +206,7 @@ namespace DisplayMagicianConsole
             if (ProfileRepository.InitialiseRepository(interactiveRecovery: false))
                 return true;
 
-            Console.Error.WriteLine($"Could not load the display profiles from {ProfileRepository.ProfileStorageFileName}. Restore a valid backup and try again.");
+            Console.Error.WriteLine($"Could not load the display profiles from {ProfileRepository.ProfileStorageFileName}. {ProfileRepository.ProfileLoadError}");
             return false;
         }
 

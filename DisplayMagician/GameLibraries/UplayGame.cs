@@ -201,42 +201,14 @@ namespace DisplayMagician.GameLibraries
             processesStarted = new List<Process>();
             BeginProcessTreeMonitoring(timeout);
 
-            // CASE 1: Custom arguments provided -> Bypass protocol and execute game binary directly
             if (!string.IsNullOrWhiteSpace(gameArguments))
             {
-                logger.Info($"UplayGame/Start: Arguments detected for {Name}. Launching game executable directly to pass parameters.");
-
-                var directProcesses = ProcessUtils.StartProcess(ExePath, gameArguments, priority, timeout, runExeAsAdmin);
-                if (directProcesses != null && directProcesses.Count > 0)
-                {
-                    processesStarted.AddRange(directProcesses);
-                }
-                return processesStarted.Count > 0;
+                logger.Info($"UplayGame/Start: Launching {Name} directly with the configured arguments.");
+                return StartGameExecutable(out processesStarted, gameArguments, priority, timeout, runExeAsAdmin);
             }
 
-            // CASE 2: No arguments -> Request standard Ubisoft Connect URI Protocol Handler
-            string address = $@"uplay://launch/{Id}";
-            logger.Info($"UplayGame/Start: No arguments. Requesting standard URI Protocol: {address}");
-
-            var launcherProcesses = ProcessUtils.StartProcess(address, null, priority, timeout, runExeAsAdmin);
-            if (launcherProcesses != null && launcherProcesses.Count > 0)
-            {
-                processesStarted.AddRange(launcherProcesses);
-            }
-
-            // SAFEGUARD: If Ubisoft Connect was already open in the tray, deep-link triggers exit instantly.
-            // Perform an immediate name-based system process query so DisplayMagician captures tracking control.
-            if (processesStarted.Count == 0 && !string.IsNullOrWhiteSpace(_uplayGameProcessName))
-            {
-                var activeGameProcesses = Process.GetProcessesByName(_uplayGameProcessName).ToList();
-                if (activeGameProcesses.Count > 0)
-                {
-                    logger.Debug($"UplayGame/Start: Re-associated untracked background engine process '{_uplayGameProcessName}' for {Name}.");
-                    processesStarted.AddRange(activeGameProcesses);
-                }
-            }
-
-            return true;
+            logger.Info($"UplayGame/Start: Requesting Ubisoft Connect protocol launch for {Name}.");
+            return ProcessUtils.TryDispatchLaunch($"uplay://launch/{Id}");
         }
 
         public override bool Stop()

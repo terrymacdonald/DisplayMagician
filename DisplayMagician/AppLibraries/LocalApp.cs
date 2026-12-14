@@ -509,16 +509,7 @@ namespace DisplayMagician.AppLibraries
                 uint pid;
                 try
                 {
-                    IApplicationActivationManager activation = (IApplicationActivationManager)new ApplicationActivationManager();
-                    try
-                    {
-                        const uint noErrorUi = 2;
-                        Marshal.ThrowExceptionForHR(activation.ActivateApplication(_LocalAppId, null, noErrorUi, out pid));
-                    }
-                    finally
-                    {
-                        Marshal.ReleaseComObject(activation);
-                    }
+                    pid = ActivatePackagedApplication(_LocalAppId);
                 }
                 catch (COMException ex)
                 {
@@ -645,6 +636,21 @@ namespace DisplayMagician.AppLibraries
             {
                 logger.Warn(ex, $"LocalApp/StopShortcutUwpInstanceAsync: Could not finish cleanup of {Name} with PID {pid}.");
                 return false;
+            }
+        }
+
+        internal static uint ActivatePackagedApplication(string applicationId)
+        {
+            IApplicationActivationManager activation = (IApplicationActivationManager)new ApplicationActivationManager();
+            try
+            {
+                const uint noErrorUi = 2;
+                Marshal.ThrowExceptionForHR(activation.ActivateApplication(applicationId, null, noErrorUi, out uint processId));
+                return processId;
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(activation);
             }
         }
 

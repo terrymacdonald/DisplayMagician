@@ -203,44 +203,16 @@ namespace DisplayMagician.GameLibraries
             processesStarted = new List<Process>();
             BeginProcessTreeMonitoring(timeout);
 
-            // CASE 1: Custom arguments provided -> Bypass launcher and run DRM-free executable directly
             if (!string.IsNullOrWhiteSpace(gameArguments))
             {
-                logger.Info($"GogGame/Start: Arguments detected for {Name}. Bypassing GOG Galaxy to execute DRM-free binary directly.");
-
-                var directProcesses = ProcessUtils.StartProcess(ExePath, gameArguments, priority, timeout, runExeAsAdmin);
-                if (directProcesses != null && directProcesses.Count > 0)
-                {
-                    processesStarted.AddRange(directProcesses);
-                }
-                return processesStarted.Count > 0;
+                logger.Info($"GogGame/Start: Launching {Name} directly with the configured arguments.");
+                return StartGameExecutable(out processesStarted, gameArguments, priority, timeout, runExeAsAdmin);
             }
 
-            // CASE 2: No arguments -> Request GOG Galaxy Client launcher execution
             string launcherExe = GogLibrary.GetLibrary().GameLibraryExe;
-            string args = $@"/command=runGame /gameId={Id} /path=""{Directory}""";
-            
-            logger.Info($"GogGame/Start: No arguments. Launching {Name} via GOG Galaxy Client: {launcherExe} {args}");
-
-            var launcherProcesses = ProcessUtils.StartProcess(launcherExe, args, priority, timeout, runExeAsAdmin);
-            if (launcherProcesses != null && launcherProcesses.Count > 0)
-            {
-                processesStarted.AddRange(launcherProcesses);
-            }
-
-            // SAFEGUARD: If the Galaxy Client was already open in the tray, StartProcess may return instantly.
-            // Query the active OS process tree by name immediately so DisplayMagician captures tracking control.
-            if (processesStarted.Count == 0 && !string.IsNullOrWhiteSpace(_gogGameProcessName))
-            {
-                var activeGameProcesses = Process.GetProcessesByName(_gogGameProcessName).ToList();
-                if (activeGameProcesses.Count > 0)
-                {
-                    logger.Debug($"GogGame/Start: Re-associated untracked background engine process '{_gogGameProcessName}' for {Name}.");
-                    processesStarted.AddRange(activeGameProcesses);
-                }
-            }
-
-            return true;
+            string arguments = $@"/command=runGame /gameId={Id} /path=""{Directory}""";
+            logger.Info($"GogGame/Start: Requesting GOG Galaxy launch for {Name}.");
+            return File.Exists(launcherExe) && ProcessUtils.TryDispatchLaunch(launcherExe, arguments, runExeAsAdmin);
         }
 
         public override bool Stop()

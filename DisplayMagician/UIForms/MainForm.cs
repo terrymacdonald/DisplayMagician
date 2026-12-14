@@ -251,7 +251,14 @@ namespace DisplayMagician.UIForms
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (_allowClose && e.CloseReason != CloseReason.WindowsShutDown && e.CloseReason != CloseReason.TaskManagerClosing)
+            if (e.CloseReason == CloseReason.WindowsShutDown)
+            {
+                base.OnFormClosing(e);
+                e.Cancel = false;
+                return;
+            }
+
+            if (_allowClose && e.CloseReason != CloseReason.TaskManagerClosing)
             {
                 Task completion = Program.CancelAndWaitForActiveOperationAsync();
                 if (!completion.IsCompleted)
@@ -950,7 +957,18 @@ namespace DisplayMagician.UIForms
 
         protected override void WndProc(ref Message m)
         {
+            const int WM_QUERYENDSESSION = 0x0011;
+            const int WM_ENDSESSION = 0x0016;
             const int WM_DISPLAYCHANGE = 0x007E;
+
+            if (m.Msg == WM_QUERYENDSESSION || m.Msg == WM_ENDSESSION)
+            {
+                // Wait for confirmation so a shutdown cancelled by another application leaves our session running.
+                if (m.Msg == WM_ENDSESSION && m.WParam != IntPtr.Zero)
+                    Program.EndWindowsSession();
+                base.WndProc(ref m);
+                return;
+            }
 
             // If the user is changing profiles, record if a display change occurred so we can react after they finish
             if (ProfileRepository.UserChangingProfiles)

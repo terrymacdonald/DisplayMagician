@@ -112,6 +112,9 @@ namespace DisplayMagician {
         internal const string TestUpdateFeedCommandLineOption = "--test-update-feed";
         private const string PackageIdentityRestartCommandLineOption = "--package-identity-restart";
 
+        private static volatile bool _windowsSessionEnding;
+        internal static bool IsWindowsSessionEnding => _windowsSessionEnding;
+
         private static bool _useTestUpdateFeed;
         private static IPersistenceProvider _testUpdatePreferences;
 
@@ -136,10 +139,36 @@ namespace DisplayMagician {
             }
         }
 
+        internal static void EndWindowsSession()
+        {
+            if (_windowsSessionEnding)
+                return;
+
+            _windowsSessionEnding = true;
+            try
+            {
+                _clientSyncTimer?.Stop();
+                _metricsHeartbeatTimer?.Stop();
+                _startupMessagePollTimer?.Stop();
+
+                // Native display and audio calls can outlast the session-ending message.
+                // Give the active operation a bounded chance to restore its original settings.
+                Task cleanup = Task.Run(CancelAndWaitForActiveOperationAsync);
+                if (!cleanup.Wait(TimeSpan.FromSeconds(2)))
+                    logger.Warn("Program/EndWindowsSession: The active operation has not finished restoring settings.");
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Program/EndWindowsSession: Could not finish cancelling the active operation.");
+            }
+        }
+
         private static CancellationTokenSource BeginActiveOperationCancellation()
         {
             lock (_activeOperationCancellationLock)
             {
+                if (_windowsSessionEnding)
+                    throw new OperationCanceledException("Windows is ending the session.");
                 if (_activeOperationCancellationSource != null)
                     throw new InvalidOperationException("A cancellable operation is already active.");
 
@@ -924,19 +953,22 @@ namespace DisplayMagician {
                 AppSplashScreen.Invoke(new Action(() => AppSplashScreen.Close()));
             }
 
-            logger.Trace($"Program/Main: Clearing all previous windows toast notifications as they aren't needed any longer");
-            // Remove all the notifications we have set as they don't matter now!
-            ToastNotificationManagerCompat.History.Clear();
+            if (!IsWindowsSessionEnding)
+            {
+                logger.Trace($"Program/Main: Clearing all previous windows toast notifications as they aren't needed any longer");
+                // Remove all the notifications we have set as they don't matter now!
+                ToastNotificationManagerCompat.History.Clear();
 
-            try
-            {
-                using CancellationTokenSource initialMetricsCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                EnsureClientSyncService();
-                _anonymousMetricsService.TrySendAsync(_interactiveRuntimeStopwatch.Elapsed, allowInitialHeartbeat: true, initialMetricsCancellation.Token).GetAwaiter().GetResult();
-            }
-            catch (Exception ex)
-            {
-                logger.Warn(ex, "Program/Main: Initial anonymous metrics heartbeat did not complete during orderly shutdown.");
+                try
+                {
+                    using CancellationTokenSource initialMetricsCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    EnsureClientSyncService();
+                    _anonymousMetricsService.TrySendAsync(_interactiveRuntimeStopwatch.Elapsed, allowInitialHeartbeat: true, initialMetricsCancellation.Token).GetAwaiter().GetResult();
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, "Program/Main: Initial anonymous metrics heartbeat did not complete during orderly shutdown.");
+                }
             }
 
             logger.Trace($"Program/Main: Stopping message sync timer.");
@@ -946,6 +978,8 @@ namespace DisplayMagician {
             _metricsHeartbeatTimer?.Stop();
             _metricsHeartbeatTimer?.Dispose();
             _metricsHeartbeatTimer = null;
+            _startupMessagePollTimer?.Dispose();
+            _startupMessagePollTimer = null;
 
             logger.Trace($"Program/Main: Disposing the DirectInput manager.");
             AppDirectInputManager?.Dispose();
@@ -957,7 +991,8 @@ namespace DisplayMagician {
 
             logger.Trace($"Program/Main: Disposing the CancellationToken");
             // Dispose of the CancellationTokenSource
-            Program.CancelActiveOperation();
+            if (!IsWindowsSessionEnding)
+                CancelActiveOperation();
 
             // Exit with a 0 Errorlevel to indicate everything worked fine!
             logger.Trace($"Program/Main: Returning the following errorlevel to the OS: {errorLevelToReturnToOS} ({((ERRORLEVEL)errorLevelToReturnToOS).ToString()})");
@@ -1573,6 +1608,9 @@ namespace DisplayMagician {
 
         private static void EnsureClientSyncTimer()
         {
+            if (IsWindowsSessionEnding)
+                return;
+
             if (_clientSyncTimer == null)
             {
                 _clientSyncTimer = new System.Timers.Timer { AutoReset = false };
@@ -1598,7 +1636,7 @@ namespace DisplayMagician {
 
         private static void ScheduleClientSyncTimer()
         {
-            if (_clientSyncTimer == null)
+            if (IsWindowsSessionEnding || _clientSyncTimer == null)
                 return;
 
             _clientSyncTimer.Stop();
@@ -1612,6 +1650,9 @@ namespace DisplayMagician {
 
         private static void EnsureMetricsHeartbeatTimer()
         {
+            if (IsWindowsSessionEnding)
+                return;
+
             if (_metricsHeartbeatTimer == null)
             {
                 _metricsHeartbeatTimer = new System.Timers.Timer { AutoReset = false };
@@ -1637,7 +1678,7 @@ namespace DisplayMagician {
 
         internal static void ScheduleMetricsHeartbeatTimer()
         {
-            if (_metricsHeartbeatTimer == null)
+            if (IsWindowsSessionEnding || _metricsHeartbeatTimer == null)
                 return;
 
             _metricsHeartbeatTimer.Stop();
@@ -1649,6 +1690,9 @@ namespace DisplayMagician {
 
         private static void EnsureStartupMessagePollTimer()
         {
+            if (IsWindowsSessionEnding)
+                return;
+
             if (_startupMessagePollTimer != null)
             {
                 return;
@@ -1663,6 +1707,9 @@ namespace DisplayMagician {
 
             _startupMessagePollTimer.Elapsed += (_, __) =>
             {
+                if (IsWindowsSessionEnding)
+                    return;
+
                 try
                 {
                     List<LocalMessage> storedMessages = GetStoredMessages();
@@ -1726,8 +1773,11 @@ namespace DisplayMagician {
 
         private static async Task RunClientSyncAndNotifyUserAsync(bool manual)
         {
+            if (IsWindowsSessionEnding)
+                return;
+
             ClientSyncResult syncResult = await EnsureClientSyncService().RunAsync(manual, AppVersion, CancellationToken.None).ConfigureAwait(false);
-            if (!syncResult.Success || !syncResult.WasDue)
+            if (IsWindowsSessionEnding || !syncResult.Success || !syncResult.WasDue)
             {
                 return;
             }
@@ -1776,6 +1826,9 @@ namespace DisplayMagician {
 
         private static async Task TrySendAnonymousMetricsAsync()
         {
+            if (IsWindowsSessionEnding)
+                return;
+
             EnsureClientSyncService();
             await _anonymousMetricsService.TrySendAsync(_interactiveRuntimeStopwatch.Elapsed, allowInitialHeartbeat: true, CancellationToken.None).ConfigureAwait(false);
         }

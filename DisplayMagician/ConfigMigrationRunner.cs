@@ -520,7 +520,7 @@ namespace DisplayMagician
                         context.AddNotice("Some game shortcuts could not be migrated",
                             "DisplayMagician kept the shortcut file. Restore a valid shortcut backup if the Game Shortcuts library cannot open.");
                     }
-                    bool profilesRetired = RetireLegacyDisplayProfiles();
+                    bool profilesRetired = ProfileRepository.RetireLegacyDisplayProfiles();
                     string summary = "Your settings were migrated and legacy hotkeys were removed. A settings backup is in the DisplayMagician data folder.";
                     if (shortcutsMigrated)
                         summary += " Legacy shortcuts were migrated with their display and audio profile assignments reset.";
@@ -600,47 +600,6 @@ namespace DisplayMagician
                 shortcutsFile["LastUpdated"] = DateTime.UtcNow;
                 WriteJsonObject(shortcutsFileName, shortcutsFile);
                 return true;
-            }
-
-            private static bool RetireLegacyDisplayProfiles()
-            {
-                using IDisposable profileStorageLock = ProfileRepository.AcquireProfileStorageLock();
-                bool retired = false;
-                string path = Path.Combine(Program.AppDataPath, "Profiles", "DisplayProfiles.json");
-                foreach (string file in new[] { path, path + ".bak" })
-                {
-                    if (!File.Exists(file))
-                        continue;
-
-                    JToken profileFile;
-                    try
-                    {
-                        profileFile = JToken.Parse(File.ReadAllText(file, Encoding.Unicode));
-                    }
-                    catch (Exception ex) when (ex is JsonException || ex is IOException || ex is UnauthorizedAccessException)
-                    {
-                        logger.Warn(ex, $"ConfigMigrationRunner/RetireLegacyDisplayProfiles: Could not identify {file}. The file was preserved.");
-                        continue;
-                    }
-
-                    JArray legacyProfiles = profileFile as JArray;
-                    if (profileFile is JObject wrapped && IsLegacyDataVersion(wrapped["ProfileFileVersion"]))
-                    {
-                        JToken entries = wrapped["Profiles"];
-                        legacyProfiles = entries as JArray ?? (entries as JObject)?["$values"] as JArray;
-                    }
-                    if (legacyProfiles == null || legacyProfiles.Any(entry => entry is not JObject))
-                    {
-                        logger.Info($"ConfigMigrationRunner/RetireLegacyDisplayProfiles: Preserving {file} because it is not a recognized legacy profile file.");
-                        continue;
-                    }
-
-                    string backup = GetBackupFileName(file, MigrationName);
-                    File.Move(file, backup);
-                    retired = true;
-                    logger.Info($"ConfigMigrationRunner/RetireLegacyDisplayProfiles: Retired {file} to {backup}.");
-                }
-                return retired;
             }
 
             // DisplayMagician v2.7 writes version 3. Later versions belong to the newer schemas.

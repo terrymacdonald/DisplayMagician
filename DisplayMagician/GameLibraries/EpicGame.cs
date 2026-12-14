@@ -168,51 +168,14 @@ namespace DisplayMagician.GameLibraries
             processesStarted = new List<Process>();
             BeginProcessTreeMonitoring(timeout);
 
-            // CASE 1: Custom arguments are provided -> Bypass protocol to launch executable directly
             if (!string.IsNullOrWhiteSpace(gameArguments))
             {
-                logger.Info($"EpicGame/Start: Custom arguments detected for {Name}. Bypassing launcher protocol.");
-
-                // -EpicPortal skips the launcher DRM step so the executable accepts custom CLI arguments
-                string directArgs = $"-EpicPortal {gameArguments}";
-
-                // Run direct process using all your DisplayMagician structural rules
-                var directProcesses = ProcessUtils.StartProcess(ExePath, directArgs, priority, timeout, runExeAsAdmin);
-                if (directProcesses != null && directProcesses.Count > 0)
-                {
-                    processesStarted.AddRange(directProcesses);
-                }
-                
-                return processesStarted.Count > 0;
+                logger.Info($"EpicGame/Start: Launching {Name} directly with the configured arguments.");
+                return StartGameExecutable(out processesStarted, $"-EpicPortal {gameArguments}", priority, timeout, runExeAsAdmin);
             }
 
-            // CASE 2: No custom arguments -> Use standard Launcher URI Protocol
-            // (Requires composite structure: SandboxID%3ACatalogID%3AArtifactID)
-            string address = $@"com.epicgames.launcher://apps/{Id}?action=launch&silent=true";
-            logger.Info($"EpicGame/Start: No custom arguments. Requesting URI Protocol: {address}");
-
-            // Trigger URL Protocol Handler via ProcessUtils
-            var launcherProcesses = ProcessUtils.StartProcess(address, null, priority, timeout, runExeAsAdmin);
-            if (launcherProcesses != null && launcherProcesses.Count > 0)
-            {
-                processesStarted.AddRange(launcherProcesses);
-            }
-
-            // SAFEGUARD: Because URI protocol calls return instantly (or return null if handled by an
-            // already-open Epic Launcher background process), let's perform an immediate snapshot look 
-            // to find the game engine process by name so DisplayMagician doesn't lose tracking state.
-            if (processesStarted.Count == 0 && !string.IsNullOrWhiteSpace(_epicGameProcessName))
-            {
-                logger.Trace($"EpicGame/Start: URI handler returned no process token. Searching active system processes for '{_epicGameProcessName}'...");
-                var discoveredProcesses = Process.GetProcessesByName(_epicGameProcessName).ToList();
-                if (discoveredProcesses.Count > 0)
-                {
-                    logger.Debug($"EpicGame/Start: Successfully matched active process target for {Name}. Resuming tracking framework.");
-                    processesStarted.AddRange(discoveredProcesses);
-                }
-            }
-
-            return true;
+            logger.Info($"EpicGame/Start: Requesting Epic protocol launch for {Name}.");
+            return ProcessUtils.TryDispatchLaunch($"com.epicgames.launcher://apps/{Id}?action=launch&silent=true");
         }
 
         public override bool Stop()
