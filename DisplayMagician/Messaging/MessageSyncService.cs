@@ -157,10 +157,10 @@ namespace DisplayMagician.Messaging
             HashSet<string> currentVendorIds = GetCurrentVendorIds();
             Uri manifestUri = suppliedManifestUri ?? new Uri(_manifestUrl, UriKind.Absolute);
             int newMessages = 0;
-            bool hasDeferredMessages = false;
+            bool hasDeferredMessages = manifest.HasDeferredEntries;
             List<string> pendingBodyDeletes = new List<string>();
 
-            if (authoritativeSnapshot)
+            if (authoritativeSnapshot && !manifest.HasDeferredEntries)
             {
                 HashSet<string> snapshotIds = new HashSet<string>(
                     (manifest.Messages ?? new List<MessageManifestEntry>())

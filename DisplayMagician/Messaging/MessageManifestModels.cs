@@ -75,6 +75,9 @@ namespace DisplayMagician.Messaging
         [JsonProperty("generatedUtc")]
         public DateTime? GeneratedUtc { get; set; }
 
+        [JsonIgnore]
+        internal bool HasDeferredEntries { get; set; }
+
         [JsonProperty("messages")]
         public List<MessageManifestEntry> Messages { get; set; } = new List<MessageManifestEntry>();
     }

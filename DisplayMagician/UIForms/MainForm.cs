@@ -574,13 +574,14 @@ namespace DisplayMagician.UIForms
                     if (!ProfileRepository.IsActiveProfile(profileToRun) || !await Task.Run(() => ProfileRepository.RecheckIsActiveProfile(profileToRun)))
                     {
                         ApplyProfileResult result = await Program.ApplyProfileTaskAsync(profileToRun);
-                        if (result == ApplyProfileResult.Successful)
+                        if (ProfileRepository.IsLayoutApplied(result))
                         {
                             logger.Trace($"MainForm/runProfileToolStripMenuItem_Click: Profile {profileToRun.Name} was successfully applied.");
                             UpdateNotifyIconText($"DisplayMagician ({ProfileRepository.CurrentProfile.Name})");
                             ToastContentBuilder tcBuilder = new ToastContentBuilder()
                                 .AddText("Display Profile Applied", hintMaxLines: 1)
-                                .AddText($"\"{profileToRun.Name}\" has been applied successfully.")
+                                .AddText(result == ApplyProfileResult.WallpaperUnavailable ? ProfileRepository.WallpaperUnavailableMessage
+                                    : $"\"{profileToRun.Name}\" has been applied successfully.")
                                 .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
                                 .SetToastDuration(ToastDuration.Short);
                             ToastContent toastContent = tcBuilder.Content;

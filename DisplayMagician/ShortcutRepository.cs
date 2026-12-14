@@ -878,8 +878,12 @@ namespace DisplayMagician
                     return true;
 
                 ApplyProfileResult rollbackResult = displayOperation.Apply(rollbackProfile, CancellationToken.None, restoreLayout);
-                if (rollbackResult == ApplyProfileResult.Successful)
+                if (ProfileRepository.IsLayoutApplied(rollbackResult))
+                {
+                    if (rollbackResult == ApplyProfileResult.WallpaperUnavailable)
+                        ReportWallpaperWarning("The original display layout was restored, but its wallpaper could not be restored.");
                     return true;
+                }
 
                 logger.Error($"ShortcutRepository/RunShortcut: Could not restore the original '{rollbackProfile.Name}' display profile.");
                 return false;
@@ -1066,18 +1070,39 @@ namespace DisplayMagician
                 }
             }
 
+            void ReportWallpaperWarning(string message)
+            {
+                logger.Warn($"ShortcutRepository/RunShortcut: {shortcutToUse.Name}: {message}");
+                if (!Program.AppProgramSettings.ShowStatusMessageInActionCenter)
+                    return;
+
+                try
+                {
+                    new ToastContentBuilder().AddText("Wallpaper Unavailable").AddText(message).Show();
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not show the wallpaper warning for {shortcutToUse.Name}.");
+                }
+            }
+
             using ShortcutCleanup cleanup = new ShortcutCleanup(() => FinishShortcut(gameFinished: false));
 
+            bool applyWallpaper = true;
             if (changeDisplay)
             {
                 rollbackProfile = new ProfileItem();
                 bool captureWallpaper = shortcutToUse.ProfileToUse.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
-                if (!rollbackProfile.CreateProfileFromCurrentDisplaySettings(captureWallpaper) || !rollbackProfile.HasUsableSavedConfiguration(out _)
-                    || (captureWallpaper && rollbackProfile.WallpaperConfiguration?.WallpaperSettings == null))
+                if (!rollbackProfile.CreateProfileFromCurrentDisplaySettings(captureWallpaper) || !rollbackProfile.HasUsableSavedConfiguration(out _))
                 {
                     if (!AskToContinue("The current display layout could not be saved for restoration. Run the shortcut without changing displays?", "Display Snapshot Failed"))
                         return RunShortcutResult.Cancelled;
                     changeDisplay = false;
+                }
+                else if (captureWallpaper && rollbackProfile.WallpaperConfiguration?.WallpaperSettings == null)
+                {
+                    rollbackProfile.WallpaperConfiguration = new WallpaperConfig { WallpaperMode = Wallpaper.Mode.DoNothing };
+                    applyWallpaper = shortcutToUse.DisplayPermanence != ShortcutPermanence.Temporary;
                 }
             }
 
@@ -1103,7 +1128,7 @@ namespace DisplayMagician
                     bool restorePreviousAttempt = restoreDisplay;
                     restoreDisplay = true;
                     SetTrayText(myMainForm, "DisplayMagician (Changing displays)");
-                    Task<ApplyProfileResult> apply = Task.Run(() => displayOperation.Apply(shortcutToUse.ProfileToUse, cancelToken, changeLayout));
+                    Task<ApplyProfileResult> apply = Task.Run(() => displayOperation.Apply(shortcutToUse.ProfileToUse, cancelToken, changeLayout, applyWallpaper));
                     bool timedOut = !apply.Wait(TimeSpan.FromSeconds(timeout));
                     DisplayApplyFailureAction action = DisplayApplyFailureAction.Retry;
                     if (timedOut)
@@ -1120,8 +1145,10 @@ namespace DisplayMagician
                     if (cancelToken.IsCancellationRequested || (timedOut && action == DisplayApplyFailureAction.Cancel))
                         return RunShortcutResult.Cancelled;
 
-                    if (result == ApplyProfileResult.Successful && (!timedOut || action == DisplayApplyFailureAction.Retry))
+                    if (ProfileRepository.IsLayoutApplied(result) && (!timedOut || action == DisplayApplyFailureAction.Retry))
                     {
+                        if (result == ApplyProfileResult.WallpaperUnavailable)
+                            ReportWallpaperWarning(ProfileRepository.WallpaperUnavailableMessage);
                         restoreDisplay = shortcutToUse.DisplayPermanence == ShortcutPermanence.Temporary;
                         break;
                     }

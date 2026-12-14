@@ -7,6 +7,9 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using DisplayMagicianShared;
+using System.Text;
 
 namespace DisplayMagician.Messaging
 {
@@ -34,6 +37,8 @@ namespace DisplayMagician.Messaging
         private readonly MessageSyncService _messageSyncService;
         private readonly ProgramSettings _settings;
         private readonly bool _testMode;
+        private readonly string _testSchedulePath;
+        private readonly TestSchedule _testSchedule;
         private readonly SemaphoreSlim _syncGate = new SemaphoreSlim(1, 1);
         private Task<ClientSyncResult> _activeSyncTask;
 
@@ -44,6 +49,43 @@ namespace DisplayMagician.Messaging
             _messageSyncService = messageSyncService;
             _settings = settings;
             _testMode = testMode;
+            if (_testMode)
+            {
+                _testSchedulePath = Path.Combine(Program.TestSyncPath, "Schedule.json");
+                try
+                {
+                    if (File.Exists(_testSchedulePath))
+                    {
+                        TestSchedule saved = JsonConvert.DeserializeObject<TestSchedule>(File.ReadAllText(_testSchedulePath));
+                        if (saved?.SchemaVersion == 1)
+                            _testSchedule = saved;
+                        else
+                            _logger.Warn($"ClientSyncService/ClientSyncService: Invalid test schedule at {_testSchedulePath}.");
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+                {
+                    _logger.Warn(ex, $"ClientSyncService/ClientSyncService: Could not read test schedule at {_testSchedulePath}.");
+                }
+                _testSchedule ??= new TestSchedule();
+            }
+        }
+
+        internal DateTime? NextSyncUtc
+        {
+            get
+            {
+                lock (_syncGate)
+                    return _testMode ? _testSchedule.NextSyncUtc : _settings.NextClientSyncUtc;
+            }
+        }
+
+        private sealed class TestSchedule
+        {
+            public int SchemaVersion { get; set; } = 1;
+            public DateTime? NextSyncUtc { get; set; }
+            public DateTime? LastSuccessfulSyncUtc { get; set; }
+            public int ConsecutiveFailures { get; set; }
         }
 
         public Task<ClientSyncResult> RunAsync(bool manual, string appVersion, CancellationToken cancellationToken)
@@ -63,7 +105,7 @@ namespace DisplayMagician.Messaging
         private async Task<ClientSyncResult> RunCoreAsync(bool manual, string appVersion, CancellationToken cancellationToken)
         {
             DateTime now = DateTime.UtcNow;
-            if (!manual && _settings.NextClientSyncUtc.HasValue && now < _settings.NextClientSyncUtc.Value)
+            if (!manual && now < NextSyncUtc)
             {
                 return new ClientSyncResult { Success = true, WasDue = false };
             }
@@ -72,21 +114,23 @@ namespace DisplayMagician.Messaging
             try
             {
                 Uri syncUri = _testMode ? TestSyncUri : NormalSyncUri;
-                ClientSyncDocument document = await DownloadDocumentAsync(syncUri, cancellationToken).ConfigureAwait(false);
+                JObject payload = await DownloadDocumentAsync(syncUri, cancellationToken).ConfigureAwait(false);
+                // Deserialize the update envelope independently so an invalid message cannot hide a valid update.
+                ClientSyncDocument document = payload == null ? null : new ClientSyncDocument
+                {
+                    SchemaVersion = payload.GetValue("schemaVersion", StringComparison.OrdinalIgnoreCase)?.ToObject<int>() ?? 0,
+                    PublishedUtc = payload.GetValue("publishedUtc", StringComparison.OrdinalIgnoreCase)?.ToObject<DateTime?>(),
+                    Updates = payload.GetValue("updates", StringComparison.OrdinalIgnoreCase)?.ToObject<ClientSyncUpdates>()
+                };
                 if (!TryValidateDocument(document, out string validationError))
                 {
                     return HandleFailure(validationError);
                 }
 
-                MessageManifestDocument messageDocument = new MessageManifestDocument
-                {
-                    SchemaVersion = document.SchemaVersion,
-                    GeneratedUtc = document.PublishedUtc,
-                    Messages = document.Messages
-                };
                 MessageSyncResult messageResult = null;
                 try
                 {
+                    MessageManifestDocument messageDocument = ReadMessages(document, payload.GetValue("messages", StringComparison.OrdinalIgnoreCase));
                     messageResult = await _messageSyncService.SyncMessagesAsync(appVersion, cancellationToken, messageDocument,
                         new Uri("https://sync.displaymagician.com/"), authoritativeSnapshot: true).ConfigureAwait(false);
                 }
@@ -102,8 +146,6 @@ namespace DisplayMagician.Messaging
                 bool prerelease = _settings.UpgradeToPreReleases;
                 ClientSyncUpdate selectedUpdate = prerelease ? document.Updates.Prerelease : document.Updates.Stable;
                 ScheduleSuccess(DateTime.UtcNow);
-                if (!_settings.SaveSettings())
-                    _logger.Warn("ClientSyncService/RunCoreAsync: Could not persist the next scheduled sync. The current session will use the in-memory schedule.");
 
                 return new ClientSyncResult
                 {
@@ -127,7 +169,7 @@ namespace DisplayMagician.Messaging
             }
         }
 
-        private async Task<ClientSyncDocument> DownloadDocumentAsync(Uri syncUri, CancellationToken cancellationToken)
+        private async Task<JObject> DownloadDocumentAsync(Uri syncUri, CancellationToken cancellationToken)
         {
             using CancellationTokenSource downloadDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             downloadDeadline.CancelAfter(TimeSpan.FromSeconds(30));
@@ -157,7 +199,7 @@ namespace DisplayMagician.Messaging
 
             return document.Length == 0
                 ? null
-                : JsonConvert.DeserializeObject<ClientSyncDocument>(System.Text.Encoding.UTF8.GetString(document.GetBuffer(), 0, (int)document.Length));
+                : JObject.Parse(Encoding.UTF8.GetString(document.GetBuffer(), 0, (int)document.Length));
         }
 
         private bool TryValidateDocument(ClientSyncDocument document, out string error)
@@ -175,13 +217,47 @@ namespace DisplayMagician.Messaging
                 return false;
             }
 
-            if ((document.Messages ?? new List<MessageManifestEntry>()).Any(entry => !IsValidMessageEntry(entry)))
+            return true;
+        }
+
+        private MessageManifestDocument ReadMessages(ClientSyncDocument document, JToken entries)
+        {
+            var messages = new MessageManifestDocument { SchemaVersion = document.SchemaVersion, GeneratedUtc = document.PublishedUtc };
+            if (entries is not JArray array)
             {
-                error = "The client sync document contains an invalid message entry.";
-                return false;
+                _logger.Warn("ClientSyncService/ReadMessages: The feed does not contain a message array.");
+                messages.HasDeferredEntries = true;
+                return messages;
             }
 
-            return true;
+            var ids = new HashSet<Guid>();
+            var duplicates = new HashSet<Guid>();
+            foreach (JObject record in array.OfType<JObject>())
+            {
+                JToken id = record.GetValue("id", StringComparison.OrdinalIgnoreCase);
+                if (id?.Type == JTokenType.String && Guid.TryParse(id.Value<string>(), out Guid parsed) && !ids.Add(parsed))
+                    duplicates.Add(parsed);
+            }
+
+            for (int index = 0; index < array.Count; index++)
+            {
+                try
+                {
+                    MessageManifestEntry entry = array[index] is JObject record ? record.ToObject<MessageManifestEntry>() : null;
+                    if (IsValidMessageEntry(entry) && !duplicates.Contains(Guid.Parse(entry.Id)))
+                    {
+                        messages.Messages.Add(entry);
+                        continue;
+                    }
+                    _logger.Warn($"ClientSyncService/ReadMessages: Invalid or duplicate message at index {index} was deferred.");
+                }
+                catch (JsonException ex)
+                {
+                    _logger.Warn(ex, $"ClientSyncService/ReadMessages: Invalid message at index {index} was deferred.");
+                }
+                messages.HasDeferredEntries = true;
+            }
+            return messages;
         }
 
         private static bool IsValidMessageEntry(MessageManifestEntry entry)
@@ -241,19 +317,51 @@ namespace DisplayMagician.Messaging
 
         private ClientSyncResult HandleFailure(string errorMessage)
         {
-            int failures = Math.Min(_settings.ConsecutiveClientSyncFailures + 1, 6);
-            _settings.ConsecutiveClientSyncFailures = failures;
-            _settings.NextClientSyncUtc = DateTime.UtcNow.AddHours(Math.Min(Math.Pow(2, failures - 1), 24));
-            _settings.SaveSettings();
+            int priorFailures = _testMode ? _testSchedule.ConsecutiveFailures : _settings.ConsecutiveClientSyncFailures;
+            int failures = Math.Clamp(priorFailures, 0, 5) + 1;
+            DateTime next = DateTime.UtcNow.AddHours(Math.Min(Math.Pow(2, failures - 1), 24));
+            SaveSchedule(next, failures);
             _logger.Warn($"ClientSyncService/HandleFailure: Combined static client sync failed. {errorMessage}");
             return new ClientSyncResult { Success = false, WasDue = true, ErrorMessage = errorMessage };
         }
 
         private void ScheduleSuccess(DateTime now)
         {
-            _settings.LastSuccessfulClientSyncUtc = now;
-            _settings.ConsecutiveClientSyncFailures = 0;
-            _settings.NextClientSyncUtc = now.AddMinutes((24 * 60) + GetStableJitterMinutes(_settings.InstallId));
+            DateTime next = now.AddMinutes((24 * 60) + GetStableJitterMinutes(_settings.InstallId));
+            SaveSchedule(next, failures: 0, lastSuccess: now);
+        }
+
+        private void SaveSchedule(DateTime next, int failures, DateTime? lastSuccess = null)
+        {
+            if (!_testMode)
+            {
+                lock (_syncGate)
+                {
+                    _settings.NextClientSyncUtc = next;
+                    _settings.ConsecutiveClientSyncFailures = failures;
+                    if (lastSuccess.HasValue)
+                        _settings.LastSuccessfulClientSyncUtc = lastSuccess;
+                }
+                if (!_settings.SaveSettings())
+                    _logger.Warn("ClientSyncService/SaveSchedule: Could not persist the scheduled sync. The current session will use the in-memory schedule.");
+                return;
+            }
+
+            lock (_syncGate)
+            {
+                _testSchedule.NextSyncUtc = next;
+                _testSchedule.ConsecutiveFailures = failures;
+                if (lastSuccess.HasValue)
+                    _testSchedule.LastSuccessfulSyncUtc = lastSuccess;
+            }
+            try
+            {
+                AtomicFile.WriteAllText(_testSchedulePath, JsonConvert.SerializeObject(_testSchedule, Formatting.Indented), Encoding.UTF8);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+            {
+                _logger.Warn(ex, $"ClientSyncService/SaveSchedule: Could not persist the test schedule at {_testSchedulePath}.");
+            }
         }
 
         private static int GetStableJitterMinutes(string installId)

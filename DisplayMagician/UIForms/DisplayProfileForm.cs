@@ -114,14 +114,16 @@ namespace DisplayMagician.UIForms
                 while (true)
                 {
                     ApplyProfileResult result = await Program.ApplyProfileTaskAsync(_selectedProfile);
-                    if (result == ApplyProfileResult.Successful)
+                    if (ProfileRepository.IsLayoutApplied(result))
                     {
                         logger.Trace($"DisplayProfileForm/Apply_Click: The Profile {_selectedProfile.Name} was successfully applied. Waiting 0.5 sec for the display to settle after the change.");
                         await Task.Delay(500);
                         logger.Trace($"DisplayProfileForm/Apply_Click: Changing the selected profile in the imagelistview to Profile {_selectedProfile.Name}.");
                         ChangeSelectedProfile(_selectedProfile);
                         MainForm myMainForm = Program.AppMainForm;
-                        myMainForm.UpdateNotifyIconText($"DisplayMagician ({ProfileRepository.CurrentProfile.Name})");
+                        myMainForm.UpdateNotifyIconText($"DisplayMagician ({ProfileRepository.CurrentProfile?.Name})");
+                        if (result == ApplyProfileResult.WallpaperUnavailable)
+                            MessageBox.Show(this, ProfileRepository.WallpaperUnavailableMessage, "Wallpaper Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
 

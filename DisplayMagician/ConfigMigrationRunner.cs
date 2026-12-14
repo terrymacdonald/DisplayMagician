@@ -4,6 +4,7 @@ using DisplayMagicianShared;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace DisplayMagician
@@ -265,7 +266,7 @@ namespace DisplayMagician
             string backupFileName = $"{fileName}.{migrationName}.bak";
             if (File.Exists(backupFileName))
             {
-                backupFileName = $"{fileName}.{migrationName}.{DateTime.UtcNow:yyyyMMddHHmmss}.bak";
+                backupFileName = $"{fileName}.{migrationName}.{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}.bak";
             }
 
             return backupFileName;
@@ -508,9 +509,10 @@ namespace DisplayMagician
                     settings["KeyboardHotkeys"] = new JArray();
                     settings["JoystickHotkeys"] = new JArray();
 
+                    bool shortcutsMigrated = false;
                     try
                     {
-                        MigrateLegacyShortcuts();
+                        shortcutsMigrated = MigrateLegacyShortcuts();
                     }
                     catch (Exception ex)
                     {
@@ -518,11 +520,13 @@ namespace DisplayMagician
                         context.AddNotice("Some game shortcuts could not be migrated",
                             "DisplayMagician kept the shortcut file. Restore a valid shortcut backup if the Game Shortcuts library cannot open.");
                     }
-                    RetireLegacyDisplayProfiles();
-
-                    context.AddNotice(
-                        "Your DisplayMagician data was migrated",
-                        "Your settings and shortcuts were migrated. Display and audio profiles were not migrated and need to be recreated. Legacy hotkeys were removed. Backups of your previous settings, shortcuts, and display profiles were retained in the DisplayMagician data folder.");
+                    bool profilesRetired = RetireLegacyDisplayProfiles();
+                    string summary = "Your settings were migrated and legacy hotkeys were removed. A settings backup is in the DisplayMagician data folder.";
+                    if (shortcutsMigrated)
+                        summary += " Legacy shortcuts were migrated with their display and audio profile assignments reset.";
+                    if (profilesRetired)
+                        summary += " Legacy display profiles were backed up and need to be recreated.";
+                    context.AddNotice("Your DisplayMagician data was migrated", summary);
 
                     context.SettingsFile["SettingsFileVersion"] = "4";
                     context.SettingsFile["LastUpdated"] = DateTime.UtcNow;
@@ -536,26 +540,26 @@ namespace DisplayMagician
                 }
             }
 
-            private static void MigrateLegacyShortcuts()
+            private static bool MigrateLegacyShortcuts()
             {
                 string shortcutsFileName = Path.Combine(Program.AppDataPath, "Shortcuts", "Shortcuts.json");
                 if (!File.Exists(shortcutsFileName))
+                    return false;
+
+                JToken shortcutsRoot = JToken.Parse(File.ReadAllText(shortcutsFileName, Encoding.Unicode));
+                if (shortcutsRoot is JObject file && !IsLegacyDataVersion(file["ShortcutFileVersion"]))
                 {
-                    logger.Info($"ConfigMigrationRunner/{nameof(SettingsV3ToV4LegacyDataMigration)}: No legacy Shortcuts.json file exists, so no shortcut migration is needed.");
-                    return;
+                    logger.Info($"ConfigMigrationRunner/MigrateLegacyShortcuts: Preserving {shortcutsFileName} with shortcut version {file["ShortcutFileVersion"]}.");
+                    return false;
                 }
 
-                string backupFileName = CreateBackup(shortcutsFileName, MigrationName);
-                logger.Info($"ConfigMigrationRunner/{nameof(SettingsV3ToV4LegacyDataMigration)}: Created Shortcuts.json backup at {backupFileName}.");
-
-                string shortcutsJson = File.ReadAllText(shortcutsFileName, Encoding.Unicode);
-                JToken shortcutsRoot = JToken.Parse(shortcutsJson);
                 JObject shortcutsFile;
                 JArray shortcuts;
                 if (shortcutsRoot is JObject wrappedShortcutsFile)
                 {
                     shortcutsFile = wrappedShortcutsFile;
-                    shortcuts = shortcutsFile["Shortcuts"] as JArray;
+                    JToken collection = shortcutsFile["Shortcuts"];
+                    shortcuts = collection as JArray ?? (collection as JObject)?["$values"] as JArray;
                 }
                 else if (shortcutsRoot is JArray legacyShortcuts)
                 {
@@ -590,24 +594,56 @@ namespace DisplayMagician
                     RemoveProperties(shortcut, LegacyShortcutAudioFieldNames);
                 }
 
+                string backupFileName = CreateBackup(shortcutsFileName, MigrationName);
+                logger.Info($"ConfigMigrationRunner/MigrateLegacyShortcuts: Created shortcut backup at {backupFileName}.");
                 shortcutsFile["ShortcutFileVersion"] = "5";
                 shortcutsFile["LastUpdated"] = DateTime.UtcNow;
                 WriteJsonObject(shortcutsFileName, shortcutsFile);
+                return true;
             }
 
-            private static void RetireLegacyDisplayProfiles()
+            private static bool RetireLegacyDisplayProfiles()
             {
+                bool retired = false;
                 string path = Path.Combine(Program.AppDataPath, "Profiles", "DisplayProfiles.json");
                 foreach (string file in new[] { path, path + ".bak" })
                 {
                     if (!File.Exists(file))
                         continue;
 
+                    JToken profileFile;
+                    try
+                    {
+                        profileFile = JToken.Parse(File.ReadAllText(file, Encoding.Unicode));
+                    }
+                    catch (Exception ex) when (ex is JsonException || ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        logger.Warn(ex, $"ConfigMigrationRunner/RetireLegacyDisplayProfiles: Could not identify {file}. The file was preserved.");
+                        continue;
+                    }
+
+                    JArray legacyProfiles = profileFile as JArray;
+                    if (profileFile is JObject wrapped && IsLegacyDataVersion(wrapped["ProfileFileVersion"]))
+                    {
+                        JToken entries = wrapped["Profiles"];
+                        legacyProfiles = entries as JArray ?? (entries as JObject)?["$values"] as JArray;
+                    }
+                    if (legacyProfiles == null || legacyProfiles.Any(entry => entry is not JObject))
+                    {
+                        logger.Info($"ConfigMigrationRunner/RetireLegacyDisplayProfiles: Preserving {file} because it is not a recognized legacy profile file.");
+                        continue;
+                    }
+
                     string backup = GetBackupFileName(file, MigrationName);
                     File.Move(file, backup);
-                    logger.Info($"ConfigMigrationRunner/{nameof(SettingsV3ToV4LegacyDataMigration)}: Retired {file} to {backup}.");
+                    retired = true;
+                    logger.Info($"ConfigMigrationRunner/RetireLegacyDisplayProfiles: Retired {file} to {backup}.");
                 }
+                return retired;
             }
+
+            // DisplayMagician v2.7 writes version 3. Later versions belong to the newer schemas.
+            private static bool IsLegacyDataVersion(JToken version) => version?.ToString() is "1" or "2" or "2.6" or "3";
 
             private static void RemoveProperties(JObject jsonObject, IEnumerable<string> propertyNames)
             {

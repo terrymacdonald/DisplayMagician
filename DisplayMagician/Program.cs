@@ -43,7 +43,8 @@ namespace DisplayMagician {
         public static string AppProfilePath = Path.Combine(Program.AppDataPath, $"Profiles");
         public static string AppShortcutPath = Path.Combine(Program.AppDataPath, $"Shortcuts");
         public static string AppWallpaperPath = Path.Combine(Program.AppDataPath, $"Wallpaper");
-        public static string AppMessagesPath = Path.Combine(Program.AppDataPath, $"Messages");
+        public static string AppMessagesPath = Path.Combine(AppDataPath, "Messages");
+        internal static string TestSyncPath => Path.Combine(AppDataPath, "TestSync");
         public static string AppLogPath = Path.Combine(Program.AppDataPath, $"Logs");
         public static string AppDisplayMagicianIconFilename = Path.Combine(AppIconPath, @"DisplayMagician.ico");
         public static string AppOriginIconFilename = Path.Combine(AppIconPath, @"Origin.ico");
@@ -99,6 +100,7 @@ namespace DisplayMagician {
         private static bool _startupBackgroundTasksQueued = false;
         private static bool _updatePresentationPending;
         private static SynchronizationContext _mainSynchronizationContext;
+        private static readonly object ClientSyncInitializationLock = new object();
         private static MessageSyncService _messageSyncService;
         private static ClientSyncService _clientSyncService;
         private static AnonymousMetricsService _anonymousMetricsService;
@@ -110,7 +112,8 @@ namespace DisplayMagician {
         internal const string TestUpdateFeedCommandLineOption = "--test-update-feed";
         private const string PackageIdentityRestartCommandLineOption = "--package-identity-restart";
 
-        private static volatile bool _useTestUpdateFeed;
+        private static bool _useTestUpdateFeed;
+        private static IPersistenceProvider _testUpdatePreferences;
 
         public static bool CancelActiveOperation()
         {
@@ -282,7 +285,9 @@ namespace DisplayMagician {
             // Check for the --test-update-feed to check for the test update feed instead of the normal update feed. This is useful for testing the update feed without having to change the code.
             if (args.Any(argument => string.Equals(argument, TestUpdateFeedCommandLineOption, StringComparison.OrdinalIgnoreCase)))
             {
-                EnableTestUpdateFeed("the startup command line", checkForUpdatesNow: false);
+                _useTestUpdateFeed = true;
+                AppMessagesPath = Path.Combine(TestSyncPath, "Messages");
+                logger.Warn("Program/Main: Test update feed enabled. This session will use isolated message and update state.");
             }
 
 
@@ -389,21 +394,15 @@ namespace DisplayMagician {
                 }
             }
 
-            bool settingsChanged = AppProgramSettings.EnsureInstallIdentity(false);
-            if (!AppProgramSettings.NextClientSyncUtc.HasValue)
+            if (!_useTestUpdateFeed)
             {
-                AppProgramSettings.NextClientSyncUtc = DateTime.UtcNow.AddMinutes(Random.Shared.Next(0, 12 * 60 + 1));
-                settingsChanged = true;
-            }
-            if (!AppProgramSettings.NextMetricsHeartbeatUtc.HasValue)
-            {
-                AppProgramSettings.NextMetricsHeartbeatUtc = AnonymousMetricsService.GetNextWeeklyHeartbeatUtc(DateTime.UtcNow, AppProgramSettings.InstallId);
-                settingsChanged = true;
-            }
-            AppProgramSettings.TotalAnonymousMetricLaunches++;
-            settingsChanged = true;
-            if (settingsChanged)
-            {
+                AppProgramSettings.EnsureInstallIdentity(false);
+                if (!AppProgramSettings.NextClientSyncUtc.HasValue)
+                    AppProgramSettings.NextClientSyncUtc = DateTime.UtcNow.AddMinutes(Random.Shared.Next(0, 12 * 60 + 1));
+                if (!AppProgramSettings.NextMetricsHeartbeatUtc.HasValue)
+                    AppProgramSettings.NextMetricsHeartbeatUtc = AnonymousMetricsService.GetNextWeeklyHeartbeatUtc(DateTime.UtcNow, AppProgramSettings.InstallId);
+
+                AppProgramSettings.TotalAnonymousMetricLaunches++;
                 AppProgramSettings.SaveSettings();
             }
 
@@ -1177,12 +1176,13 @@ namespace DisplayMagician {
                 {
                     // Apply the profile change
                     ApplyProfileResult result = await ApplyProfileTaskAsync(profileToUse);
-                    if (result == ApplyProfileResult.Successful)
+                    if (ProfileRepository.IsLayoutApplied(result))
                     {
                         logger.Trace($"Program/RunProfile: Profile {profileToUse.Name} was successfully applied.");
                         new ToastContentBuilder()
                             .AddText("Display Profile Applied", hintMaxLines: 1)
-                            .AddText($"\"{profileToUse.Name}\" has been applied successfully.")
+                            .AddText(result == ApplyProfileResult.WallpaperUnavailable ? ProfileRepository.WallpaperUnavailableMessage
+                                : $"\"{profileToUse.Name}\" has been applied successfully.")
                             .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
                             .SetToastDuration(ToastDuration.Short)
                             .Show();
@@ -1346,7 +1346,7 @@ namespace DisplayMagician {
                 }
 
                 ApplyProfileResult result = await apply.ConfigureAwait(false);
-                if (result == ApplyProfileResult.Successful || reportedDelay)
+                if (ProfileRepository.IsLayoutApplied(result) || reportedDelay)
                     UpdateProfileOperationText($"DisplayMagician ({ProfileRepository.CurrentProfile?.Name})");
                 return result;
             }
@@ -1598,14 +1598,16 @@ namespace DisplayMagician {
 
         private static void ScheduleClientSyncTimer()
         {
-            if (_clientSyncTimer == null || AppProgramSettings?.NextClientSyncUtc == null)
-            {
+            if (_clientSyncTimer == null)
                 return;
-            }
 
             _clientSyncTimer.Stop();
-            _clientSyncTimer.Interval = Math.Max(1, (AppProgramSettings.NextClientSyncUtc.Value - DateTime.UtcNow).TotalMilliseconds);
-            _clientSyncTimer.Start();
+            DateTime? nextSyncUtc = _clientSyncService?.NextSyncUtc;
+            if (nextSyncUtc.HasValue)
+            {
+                _clientSyncTimer.Interval = Math.Max(1, (nextSyncUtc.Value - DateTime.UtcNow).TotalMilliseconds);
+                _clientSyncTimer.Start();
+            }
         }
 
         private static void EnsureMetricsHeartbeatTimer()
@@ -1743,21 +1745,12 @@ namespace DisplayMagician {
 
         private static ClientSyncService EnsureClientSyncService()
         {
-            if (_messageSyncService == null)
+            lock (ClientSyncInitializationLock)
             {
-                _messageSyncService = new MessageSyncService(AppHttpClient, logger, ClientSyncUrl, AppMessagesPath);
-                _messageSyncService.EnsureStorage();
+                _clientSyncService ??= new ClientSyncService(AppHttpClient, logger, EnsureMessageSyncService(), AppProgramSettings, _useTestUpdateFeed);
+                _anonymousMetricsService ??= new AnonymousMetricsService(AppHttpClient, AppProgramSettings, logger, _useTestUpdateFeed);
+                return _clientSyncService;
             }
-
-            if (_clientSyncService == null)
-            {
-                _clientSyncService = new ClientSyncService(AppHttpClient, logger, _messageSyncService, AppProgramSettings, _useTestUpdateFeed);
-            }
-            if (_anonymousMetricsService == null)
-            {
-                _anonymousMetricsService = new AnonymousMetricsService(AppHttpClient, AppProgramSettings, logger, _useTestUpdateFeed);
-            }
-            return _clientSyncService;
         }
 
         public static async Task CheckForNewMessagesAsync(Form owner)
@@ -1789,12 +1782,15 @@ namespace DisplayMagician {
 
         private static MessageSyncService EnsureMessageSyncService()
         {
-            if (_messageSyncService == null)
+            lock (ClientSyncInitializationLock)
             {
-                _messageSyncService = new MessageSyncService(AppHttpClient, logger, ClientSyncUrl, AppMessagesPath);
-                _messageSyncService.EnsureStorage();
+                if (_messageSyncService == null)
+                {
+                    _messageSyncService = new MessageSyncService(AppHttpClient, logger, ClientSyncUrl, AppMessagesPath);
+                    _messageSyncService.EnsureStorage();
+                }
+                return _messageSyncService;
             }
-            return _messageSyncService;
         }
 
         /*
@@ -2179,22 +2175,6 @@ namespace DisplayMagician {
             return registration;
         }
 
-        internal static void EnableTestUpdateFeed(string source, bool checkForUpdatesNow)
-        {
-            bool wasAlreadyEnabled = _useTestUpdateFeed;
-            _useTestUpdateFeed = true;
-            ScheduleMetricsHeartbeatTimer();
-
-            logger.Warn($"Program/EnableTestUpdateFeed: TEST UPDATE MODE {(wasAlreadyEnabled ? "is already" : "has been")} enabled from {source}. This session will use the static test client sync document.");
-
-            if (checkForUpdatesNow)
-            {
-                logger.Warn($"Program/EnableTestUpdateFeed: Starting an immediate test-feed update check requested from {source}.");
-                CheckForUpdates(automatic: false);
-            }
-        }
-
-
         public static void CheckForUpdates(bool automatic = true, string requestedMessageUpdateVersion = null, string requestedMessageUpdateChannel = null)
         {
             if (!string.IsNullOrWhiteSpace(requestedMessageUpdateVersion))
@@ -2369,8 +2349,16 @@ namespace DisplayMagician {
             });
         }
 
-        private static IPersistenceProvider UpdatePreferences =>
-            AutoUpdater.PersistenceProvider ??= new RegistryPersistenceProvider(@"Software\DisplayMagician\Updates");
+        private static IPersistenceProvider UpdatePreferences
+        {
+            get
+            {
+                if (_useTestUpdateFeed)
+                    return _testUpdatePreferences ??= new JsonFilePersistenceProvider(Path.Combine(TestSyncPath, "UpdatePreferences.json"));
+
+                return AutoUpdater.PersistenceProvider ??= new RegistryPersistenceProvider(@"Software\DisplayMagician\Updates");
+            }
+        }
 
         private static bool IsOptionalUpdateDeferred(Version version)
         {

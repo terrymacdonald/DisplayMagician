@@ -138,6 +138,19 @@ namespace DisplayMagicianShared
 
         public static bool Matches(WallpaperConfig requested, WallpaperConfig current)
         {
+            try
+            {
+                return MatchesCore(requested, current);
+            }
+            catch (Exception ex)
+            {
+                SharedLogger.logger.Warn(ex, "Wallpaper/Matches: Could not compare the requested and current wallpaper settings.");
+                return false;
+            }
+        }
+
+        private static bool MatchesCore(WallpaperConfig requested, WallpaperConfig current)
+        {
             if (requested?.WallpaperMode != Mode.Apply)
                 return true;
 
@@ -246,9 +259,10 @@ namespace DisplayMagicianShared
 
             try
             {
-                WallpaperWrapper.SetCurrentWallpaperConfig(config.WallpaperSettings);
-                SharedLogger.logger.Trace($"Wallpaper/Apply: Applied wallpaper config BackgroundType={config.WallpaperSettings.BackgroundType}.");
-                return true;
+                bool applied = WallpaperWrapper.SetCurrentWallpaperConfig(config.WallpaperSettings);
+                if (!applied)
+                    SharedLogger.logger.Warn($"Wallpaper/Apply: Windows could not fully apply BackgroundType={config.WallpaperSettings.BackgroundType}.");
+                return applied;
             }
             catch (Exception ex)
             {

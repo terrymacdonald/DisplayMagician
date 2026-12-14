@@ -16,6 +16,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 
 namespace DisplayMagician
 {
@@ -214,7 +215,8 @@ namespace DisplayMagician
             {
                 if (args.Any(argument => string.Equals(argument, Program.TestUpdateFeedCommandLineOption, StringComparison.OrdinalIgnoreCase)))
                 {
-                    Program.EnableTestUpdateFeed("a forwarded command line from another DisplayMagician instance", checkForUpdatesNow: true);
+                    MessageBox.Show(Program.AppMainForm, "Exit DisplayMagician from the tray, then launch it again with the test update feed.",
+                        "Restart Required for Test Feed", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
 

@@ -32,7 +32,8 @@ namespace DisplayMagicianShared
         Error,
         Busy,
         RestoreFailed,
-        AdapterUnavailable
+        AdapterUnavailable,
+        WallpaperUnavailable
     }
 
 
@@ -1259,10 +1260,13 @@ namespace DisplayMagicianShared
 
             public ApplyProfileResult Apply(ProfileItem profile, CancellationToken cancellationToken = default) => Apply(profile, cancellationToken, true);
 
-            public ApplyProfileResult Apply(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout)
+            public ApplyProfileResult Apply(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout) =>
+                Apply(profile, cancellationToken, applyLayout, applyWallpaper: true);
+
+            public ApplyProfileResult Apply(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout, bool applyWallpaper)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                return ApplyProfileCore(profile, cancellationToken, applyLayout);
+                return ApplyProfileCore(profile, cancellationToken, applyLayout, applyWallpaper);
             }
 
             // Release on the thread that acquired the reservation, after all native work returns.
@@ -1300,6 +1304,11 @@ namespace DisplayMagicianShared
 
         public const string DisplayAdapterUnavailableMessage = "The saved layout could not be matched to the currently connected display adapters and monitors.";
 
+        public const string WallpaperUnavailableMessage = "The display layout is in place, but DisplayMagician could not apply the requested wallpaper.";
+
+        public static bool IsLayoutApplied(ApplyProfileResult result) =>
+            result == ApplyProfileResult.Successful || result == ApplyProfileResult.WallpaperUnavailable;
+
         public static ApplyProfileResult ApplyProfile(ProfileItem profile) => ApplyProfile(profile, CancellationToken.None);
 
 
@@ -1314,12 +1323,14 @@ namespace DisplayMagicianShared
             bool captureWallpaper = profile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
             ProfileItem original = new ProfileItem();
             if (!original.CreateProfileFromCurrentDisplaySettings(captureWallpaper)
-                || !original.HasUsableSavedConfiguration(out _)
-                || (captureWallpaper && original.WallpaperConfiguration?.WallpaperSettings == null))
+                || !original.HasUsableSavedConfiguration(out _))
             {
                 SharedLogger.logger.Warn($"ProfileRepository/ApplyProfile: Could not capture the starting state for {profile.Name}.");
                 return ApplyProfileResult.Error;
             }
+
+            if (captureWallpaper && original.WallpaperConfiguration?.WallpaperSettings == null)
+                original.WallpaperConfiguration = new WallpaperConfig { WallpaperMode = Wallpaper.Mode.DoNothing };
 
             bool changeLayout = !profile.Equals(original);
             bool changeWallpaper = !Wallpaper.Matches(profile.WallpaperConfiguration, original.WallpaperConfiguration);
@@ -1329,16 +1340,16 @@ namespace DisplayMagicianShared
                 return ApplyProfileResult.Cancelled;
 
             ApplyProfileResult result = operation.Apply(profile, cancellationToken, changeLayout);
-            if (result == ApplyProfileResult.Successful || result == ApplyProfileResult.AdapterUnavailable)
+            if (IsLayoutApplied(result) || result == ApplyProfileResult.AdapterUnavailable)
                 return result;
 
             SharedLogger.logger.Warn($"ProfileRepository/ApplyProfile: Restoring the starting configuration after applying {profile.Name} returned {result}.");
-            return operation.Apply(original, CancellationToken.None, changeLayout) == ApplyProfileResult.Successful
+            return IsLayoutApplied(operation.Apply(original, CancellationToken.None, changeLayout))
                 ? result
                 : ApplyProfileResult.RestoreFailed;
         }
 
-        private static ApplyProfileResult ApplyProfileCore(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout)
+        private static ApplyProfileResult ApplyProfileCore(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout, bool applyWallpaper)
         {
             if (profile == null || !profile.HasUsableSavedConfiguration(out _))
                 return ApplyProfileResult.Error;
@@ -1402,14 +1413,15 @@ namespace DisplayMagicianShared
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                if (profile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply
-                    && !Wallpaper.Matches(profile.WallpaperConfiguration, Wallpaper.CaptureCurrentWallpaperConfig())
-                    && !Wallpaper.Apply(profile.WallpaperConfiguration))
-                    return ApplyProfileResult.Error;
+                bool wallpaperApplied = profile.WallpaperConfiguration?.WallpaperMode != Wallpaper.Mode.Apply
+                    || (applyWallpaper && (Wallpaper.Matches(profile.WallpaperConfiguration, Wallpaper.CaptureCurrentWallpaperConfig())
+                        || Wallpaper.Apply(profile.WallpaperConfiguration)));
+                if (!wallpaperApplied)
+                    SharedLogger.logger.Warn($"ProfileRepository/ApplyProfileCore: The requested wallpaper for {profile.Name} could not be applied.");
 
                 cancellationToken.ThrowIfCancellationRequested();
                 UpdateActiveProfile();
-                return ApplyProfileResult.Successful;
+                return wallpaperApplied ? ApplyProfileResult.Successful : ApplyProfileResult.WallpaperUnavailable;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

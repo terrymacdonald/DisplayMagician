@@ -264,7 +264,7 @@ namespace DisplayMagicianConsole
                     ApplyProfileResult result = Program.ApplyProfileTask(profileToUse);
                     if (result == ApplyProfileResult.Cancelled)
                         errLevel = ERRORLEVEL.CANCELED_BY_USER;
-                    else if (result != ApplyProfileResult.Successful)
+                    else if (!ProfileRepository.IsLayoutApplied(result))
                         errLevel = ERRORLEVEL.ERROR_APPLYING_PROFILE;
                 }
                 else
@@ -285,7 +285,7 @@ namespace DisplayMagicianConsole
                     ApplyProfileResult result = Program.ApplyProfileTask(profileToUse);
                     if (result == ApplyProfileResult.Cancelled)
                         errLevel = ERRORLEVEL.CANCELED_BY_USER;
-                    else if (result != ApplyProfileResult.Successful)
+                    else if (!ProfileRepository.IsLayoutApplied(result))
                         errLevel = ERRORLEVEL.ERROR_APPLYING_PROFILE;
                 }
                 else
@@ -441,7 +441,12 @@ namespace DisplayMagicianConsole
 
             //taskToRun.RunSynchronously();
             //result = taskToRun.GetAwaiter().GetResult();                
-            if (result == ApplyProfileResult.Successful)
+            if (result == ApplyProfileResult.WallpaperUnavailable)
+            {
+                Console.Error.WriteLine(ProfileRepository.WallpaperUnavailableMessage);
+                Console.WriteLine($"Successfully applied the '{profile.Name}' display layout.");
+            }
+            else if (result == ApplyProfileResult.Successful)
             {
                 /*MainForm myMainForm = Program.AppMainForm;
                 if (myMainForm.InvokeRequired)
