@@ -708,7 +708,10 @@ namespace DisplayMagicianShared
         }
 
 
-        public bool CreateProfileFromCurrentDisplaySettings(bool captureWallpaper = true)
+        public bool CreateProfileFromCurrentDisplaySettings(bool captureWallpaper = true) =>
+            CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback: false);
+
+        internal bool CreateProfileFromCurrentDisplaySettings(bool captureWallpaper, bool allowVendorFallback)
         {
             // Calling the 3 different libraries automatically gets the different configs from each of the 3 video libraries.
             // If the video library isn't in use then it also fills in the defaults so that the JSON file can save properly
@@ -722,21 +725,24 @@ namespace DisplayMagicianShared
                 IntelLibrary intelLibrary = IntelLibrary.GetLibrary();
                 WinLibrary winLibrary = WinLibrary.GetLibrary();
 
-                if (!winLibrary.UpdateActiveConfig()
-                    || (nvidiaLibrary.IsInstalled && !nvidiaLibrary.UpdateActiveConfig())
-                    || (amdLibrary.IsInstalled && !amdLibrary.UpdateActiveConfig())
-                    || (intelLibrary.IsInstalled && !intelLibrary.UpdateActiveConfig()))
-                {
-                    SharedLogger.logger.Warn($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Could not capture a fresh display configuration for {Name}.");
+                if (!winLibrary.UpdateActiveConfig())
                     return false;
+
+                bool nvidiaCaptured = !nvidiaLibrary.IsInstalled || nvidiaLibrary.UpdateActiveConfig();
+                bool amdCaptured = !amdLibrary.IsInstalled || amdLibrary.UpdateActiveConfig();
+                bool intelCaptured = !intelLibrary.IsInstalled || intelLibrary.UpdateActiveConfig();
+                if (!nvidiaCaptured || !amdCaptured || !intelCaptured)
+                {
+                    SharedLogger.logger.Warn($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Could not capture fresh vendor display settings for {Name}.");
+                    if (!allowVendorFallback)
+                        return false;
                 }
 
-                // Grab the profile data from the current stored config (that we just updated)
-                _nvidiaDisplayConfig = nvidiaLibrary.ActiveDisplayConfig;
-                _amdDisplayConfig = amdLibrary.ActiveDisplayConfig;         
-                _intelDisplayConfig = intelLibrary.ActiveDisplayConfig;
+                _nvidiaDisplayConfig = nvidiaCaptured ? nvidiaLibrary.ActiveDisplayConfig : nvidiaLibrary.CreateDefaultConfig();
+                _amdDisplayConfig = amdCaptured ? amdLibrary.ActiveDisplayConfig : amdLibrary.CreateDefaultConfig();
+                _intelDisplayConfig = intelCaptured ? intelLibrary.ActiveDisplayConfig : intelLibrary.CreateDefaultConfig();
                 _windowsDisplayConfig = winLibrary.ActiveDisplayConfig;
-                _profileDisplayIdentifiers = ProfileRepository.GetCurrentDisplayIdentifiers();
+                _profileDisplayIdentifiers = ActiveDisplayInventory.GetIdentifiers(_windowsDisplayConfig, _nvidiaDisplayConfig, _amdDisplayConfig, _intelDisplayConfig);
 
                 // Capture per-monitor wallpaper settings for this profile (only when explicitly saving/updating)
                 if (captureWallpaper)
@@ -2450,14 +2456,102 @@ namespace DisplayMagicianShared
             if (ReferenceEquals(null, other)) return false;
             if (ReferenceEquals(this, other)) return true;
 
-            // Check the object fields
-            // ProfileDisplayIdentifiers may be the same but in different order within the array, so we need to handle
-            // that fact.                        
-            return NVIDIADisplayConfig.Equals(other.NVIDIADisplayConfig) &&
-                AMDDisplayConfig.Equals(other.AMDDisplayConfig) &&
-                IntelDisplayConfig.Equals(other.IntelDisplayConfig) &&
-                WindowsDisplayConfig.Equals(other.WindowsDisplayConfig) &&
-                ProfileDisplayIdentifiers.SequenceEqual (other.ProfileDisplayIdentifiers);
+            if (!NVIDIADisplayConfig.Equals(other.NVIDIADisplayConfig) || !AMDDisplayConfig.Equals(other.AMDDisplayConfig)
+                || !IntelDisplayConfig.Equals(other.IntelDisplayConfig))
+                return false;
+
+            if (IntelDisplayConfig.CombinedDisplayIsInUse && WindowsDisplayConfig.MatchesIntelCombinedLayout(
+                other.WindowsDisplayConfig, IntelDisplayConfig.PhysicalAdapters.Values))
+                return true;
+
+            return WindowsDisplayConfig.Equals(other.WindowsDisplayConfig)
+                && (ProfileDisplayIdentifiers.SequenceEqual(other.ProfileDisplayIdentifiers)
+                    || WindowsDisplayConfig.MonitorTargetsMatch(other.WindowsDisplayConfig, requireExactDevicePaths: true));
+        }
+
+        internal bool MatchesAppliedLayout(ProfileItem actual)
+        {
+            if (Equals(actual))
+                return true;
+            if (!WindowsDisplayConfig.MatchesVerifiedLayout(actual.WindowsDisplayConfig))
+                return false;
+
+            List<WindowsMonitorTarget> targets = WindowsDisplayConfig.GetMonitorTargets();
+            if (!VendorReadbackMatches(NVIDIADisplayConfig, actual.NVIDIADisplayConfig, targets.Count(target => target.IsOnVendor("VEN_10DE")))
+                || !VendorReadbackMatches(AMDDisplayConfig, actual.AMDDisplayConfig, targets.Count(target => target.IsOnVendor("VEN_1002")))
+                || !VendorReadbackMatches(IntelDisplayConfig, actual.IntelDisplayConfig, targets.Count(target => target.IsOnVendor("VEN_8086"))))
+                return false;
+
+            SharedLogger.logger.Info($"ProfileItem/MatchesAppliedLayout: Verified {Name} using Windows targets for monitors with incomplete vendor readback.");
+            return true;
+        }
+
+        private static bool VendorReadbackMatches(NVIDIA_DISPLAY_CONFIG expected, NVIDIA_DISPLAY_CONFIG actual, int windowsTargets)
+        {
+            if (expected.Equals(actual))
+                return true;
+            if (windowsTargets == 0 || expected.MosaicConfig.IsMosaicEnabled || actual.MosaicConfig.IsMosaicEnabled
+                || expected.DisplayIdentifiers.Count > windowsTargets || actual.DisplayIdentifiers.Count > windowsTargets)
+                return false;
+            if (!expected.IsInUse || !actual.IsInUse)
+                return true;
+
+            if (actual.PhysicalAdapters.Keys.Any(key => !expected.PhysicalAdapters.ContainsKey(key)))
+                return false;
+            var adapters = new Dictionary<string, NVIDIA_PER_ADAPTER_CONFIG>();
+            foreach (var adapter in expected.PhysicalAdapters)
+            {
+                if (!actual.PhysicalAdapters.TryGetValue(adapter.Key, out NVIDIA_PER_ADAPTER_CONFIG observed))
+                    continue;
+                NVIDIA_PER_ADAPTER_CONFIG saved = adapter.Value;
+                if (observed.Displays.Keys.Any(key => !saved.Displays.ContainsKey(key)))
+                    return false;
+                saved.Displays = saved.Displays.Where(display => observed.Displays.ContainsKey(display.Key)).ToDictionary();
+                saved.DisplayCount = saved.Displays.Count;
+                adapters.Add(adapter.Key, saved);
+            }
+            expected.PhysicalAdapters = adapters;
+            expected.DisplayIdentifiers = actual.DisplayIdentifiers;
+            expected.DisplayCount = adapters.Values.Sum(adapter => adapter.DisplayCount);
+            return expected.Equals(actual);
+        }
+
+        private static bool VendorReadbackMatches(AMD_DISPLAY_CONFIG expected, AMD_DISPLAY_CONFIG actual, int windowsTargets)
+        {
+            if (expected.Equals(actual))
+                return true;
+            if (windowsTargets == 0 || expected.IsEyefinity || actual.IsEyefinity || expected.Adl2SlsConfig.IsSlsEnabled || actual.Adl2SlsConfig.IsSlsEnabled
+                || expected.DisplayIdentifiers.Count > windowsTargets || actual.DisplayIdentifiers.Count > windowsTargets)
+                return false;
+            if (!expected.IsInUse || !actual.IsInUse)
+                return true;
+
+            if (actual.Displays.Keys.Any(key => !expected.Displays.ContainsKey(key)))
+                return false;
+            bool missingDisplays = expected.Displays.Count > actual.Displays.Count;
+            expected.Displays = expected.Displays.Where(display => actual.Displays.ContainsKey(display.Key)).ToDictionary();
+            expected.DisplayIdentifiers = actual.DisplayIdentifiers;
+            // Windows has verified the desktop geometry for the missing, non-Eyefinity displays.
+            if (missingDisplays)
+                expected.Desktops = actual.Desktops;
+            return expected.Equals(actual);
+        }
+
+        private static bool VendorReadbackMatches(INTEL_DISPLAY_CONFIG expected, INTEL_DISPLAY_CONFIG actual, int windowsTargets)
+        {
+            if (expected.Equals(actual))
+                return true;
+            if (windowsTargets == 0 || expected.CombinedDisplayIsInUse || actual.CombinedDisplayIsInUse
+                || expected.DisplayIdentifiers.Count > windowsTargets || actual.DisplayIdentifiers.Count > windowsTargets)
+                return false;
+            if (!expected.IsInUse || !actual.IsInUse)
+                return true;
+
+            if (actual.Displays.Keys.Any(key => !expected.Displays.ContainsKey(key)))
+                return false;
+            expected.Displays = expected.Displays.Where(display => actual.Displays.ContainsKey(display.Key)).ToDictionary();
+            expected.DisplayIdentifiers = actual.DisplayIdentifiers;
+            return expected.Equals(actual);
         }
 
         // The public override for the Object.Equals
@@ -2478,7 +2572,7 @@ namespace DisplayMagicianShared
         public override int GetHashCode()
         {
             // Calculate the hash code for the product.
-            return (NVIDIADisplayConfig, AMDDisplayConfig, IntelDisplayConfig, WindowsDisplayConfig, ProfileDisplayIdentifiers).GetHashCode();
+            return (NVIDIADisplayConfig, AMDDisplayConfig, IntelDisplayConfig, WindowsDisplayConfig).GetHashCode();
 
         }
 

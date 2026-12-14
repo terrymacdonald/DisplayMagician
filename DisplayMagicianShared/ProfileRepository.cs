@@ -1035,116 +1035,9 @@ namespace DisplayMagicianShared
         }
 
 
-        public static List<string> GetCurrentDisplayIdentifiers()
-        {
-            List<string> currentDisplayIdentifiers = new List<string>();           
-
-            try
-            {
-                // Now we need to figure out the tricky part of grabbing the display identifiers to be able to check whetehr this profile can be used
-                // To do this, we need to handle NVIDIA Surround, or AMD Eyefinity, and ignore those screens. This is actually pretty hard to do!
-                // Firstly take the NVIDIA display identifiers as we know they always list each attached screen (even in Surround mode)
-                if (NVIDIALibrary.GetLibrary().IsInstalled)
-                    currentDisplayIdentifiers.AddRange(NVIDIALibrary.GetLibrary().CurrentDisplayIdentifiers);
-
-                // Next, we grab the AMD display identifiers as we know they also always list each attached screen (even in Eyefinity mode)
-                if (AMDLibrary.GetLibrary().IsInstalled)
-                    currentDisplayIdentifiers.AddRange(AMDLibrary.GetLibrary().CurrentDisplayIdentifiers);
-
-                // Next, we grab the Intel display identifiers as we know they also always list each attached screen
-                if (IntelLibrary.GetLibrary().IsInstalled)
-                    currentDisplayIdentifiers.AddRange(IntelLibrary.GetLibrary().CurrentDisplayIdentifiers);
-
-                // The tricky part is finding any other screens, ignoring any NVIDIA surround or AMD Eyefinity screens
-                //NVIDIA_DISPLAY_CONFIG nvidiaDisplayConfig = NVIDIALibrary.GetLibrary().GetActiveConfig();
-                //AMD_DISPLAY_CONFIG amdDisplayConfig = AMDLibrary.GetLibrary().GetActiveConfig();
-                //INTEL_DISPLAY_CONFIG intelDisplayConfig = IntelLibrary.GetLibrary().GetActiveConfig();
-                //WINDOWS_DISPLAY_CONFIG windowsDisplayConfig = WinLibrary.GetLibrary().GetActiveConfig();
-                NVIDIA_DISPLAY_CONFIG nvidiaDisplayConfig = NVIDIALibrary.GetLibrary().ActiveDisplayConfig;
-                AMD_DISPLAY_CONFIG amdDisplayConfig = AMDLibrary.GetLibrary().ActiveDisplayConfig;
-                INTEL_DISPLAY_CONFIG intelDisplayConfig = IntelLibrary.GetLibrary().ActiveDisplayConfig;
-                WINDOWS_DISPLAY_CONFIG windowsDisplayConfig = WinLibrary.GetLibrary().ActiveDisplayConfig;
-                //
-
-                List<string> displayNamesToIgnore = new List<string>();
-                // Find all the Windows Display Names that NVIDIA has already provided a display identifier for
-                foreach (var i in nvidiaDisplayConfig.DisplayNames)
-                {
-                    displayNamesToIgnore.Add(i.Value);
-                }
-                // Find all the Windows Display Names that AMD has already provided a display identifier for
-                foreach (var i in amdDisplayConfig.Displays)
-                {
-                    displayNamesToIgnore.Add(i.Value.Name);
-                }
-                // Find all the Windows Display Names that Intel has already provided a display identifier for
-                // TODO - Fix this as I'm not sure this is correct!
-                foreach (var i in intelDisplayConfig.Displays) 
-                {
-                    displayNamesToIgnore.Add(i.Value.Name);
-                }
-
-                // Find the Windows DevicePaths to ignore, based on the DisplayNames we want to ignore
-                List<string> devicePathsToIgnore = new List<string>();
-                foreach (var displayName in windowsDisplayConfig.DisplaySources)
-                {
-                    // If we should ignore this path, then we need to add the device Path to the devicePaths to ignore
-                    if (displayNamesToIgnore.Contains(displayName.Key))
-                    {
-                        foreach (var item in displayName.Value)
-                        {
-                            devicePathsToIgnore.Add(item.DevicePath);
-                        }
-                        continue;
-                    }
-                }
-
-
-                foreach (string displayId in windowsDisplayConfig.DisplayIdentifiers)
-                {
-                    // Skip any display identifiers with 'NV Surround' display name as that is a display that is a surround display (a cominbation of other displays acting as one big one)
-                    // so we want to ignore that one.
-                    if (displayId.Contains("NV Surround"))
-                    {
-                        SharedLogger.logger.Trace($"ProfileRepository/GetCurrentDisplayIdentifiers: Skipping display id {displayId} as it contains NV Surround, so is not needed");
-                        continue;
-                    }
-                    // Skip any display identifiers with 'AMD' or 'Eyefinity' display name as that is a display that is an Eyefinity display (a cominbation of other displays acting as one big one)
-                    // so we want to ignore that one.
-                    if (displayId.Contains("AMD") || displayId.Contains("Eyefinity"))
-                    {
-                        SharedLogger.logger.Trace($"ProfileRepository/GetCurrentDisplayIdentifiers: Skipping display id {displayId} as it contains either AMD or Eyefinity, so is not needed");
-                        continue;
-                    }
-
-                    // Skip any display identifiers already listed in the NVIDIA, AMD or other video library list
-                    bool oneToIgnore = false;
-                    foreach (string devicePathToIgnore in devicePathsToIgnore)
-                    {
-                        if (displayId.Contains(devicePathToIgnore))
-                        {
-                            SharedLogger.logger.Trace($"ProfileRepository/GetCurrentDisplayIdentifiers: Skipping display id {displayId} as it is a display already handled by other video libraries, so is not needed");
-                            oneToIgnore = true;
-                            break;
-                        }
-                    }
-                    if (oneToIgnore)
-                        continue;
-
-                    currentDisplayIdentifiers.Add(displayId);
-                }
-
-                currentDisplayIdentifiers.Sort();
-
-            }
-            catch (Exception ex)
-            {
-                SharedLogger.logger.Error(ex, $"ProfileRepository/GetCurrentDisplayIdentifiers: Exception within GetCurrentDisplayIdentifiers function - {ex.Message}: {ex.StackTrace} - {ex.InnerException}");
-            }
-            
-            return currentDisplayIdentifiers;
-
-        }
+        public static List<string> GetCurrentDisplayIdentifiers() => ActiveDisplayInventory.GetIdentifiers(
+            WinLibrary.GetLibrary().ActiveDisplayConfig, NVIDIALibrary.GetLibrary().ActiveDisplayConfig,
+            AMDLibrary.GetLibrary().ActiveDisplayConfig, IntelLibrary.GetLibrary().ActiveDisplayConfig);
 
 
         public static bool IsValidFilename(string testName)
@@ -1326,10 +1219,10 @@ namespace DisplayMagicianShared
                         if (check > 0 && cancellationToken.WaitHandle.WaitOne(250))
                             cancellationToken.ThrowIfCancellationRequested();
                         ProfileItem actual = new ProfileItem();
-                        verified = actual.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false)
+                        verified = actual.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false, allowVendorFallback: true)
                             && (usedAdapterFallback
                                 ? profile.WindowsDisplayConfig.MatchesRemappedLayout(actual.WindowsDisplayConfig)
-                                : profile.Equals(actual));
+                                : profile.MatchesAppliedLayout(actual));
                     }
                     if (!verified)
                     {

@@ -92,24 +92,16 @@ namespace DisplayMagicianShared.Windows
                 SharedLogger.logger.Trace($"DISPLAY_SOURCE/Equals: Target ID is not equal.");
                 return false;
             }
-            if (!DevicePath.Equals(other.DevicePath))
+            if (!string.Equals(DevicePath, other.DevicePath, StringComparison.OrdinalIgnoreCase))
             {
-                // If they don't match, it might be because the device path contains an instance id which changes after each reboot, so we ignore the instance id part of the device path and just compare the rest of it.
-                var devicePathParts = DevicePath.Split('#');
-                var otherDevicePathParts = other.DevicePath.Split('#');
-                for (int i = 0; i < Math.Min(devicePathParts.Length, otherDevicePathParts.Length); i++)
-                {
-                    // Skip the troublesome instance ID part of the device path, which is the 2nd part (index 1) if it exists
-                    if (i == 1)
-                    {
-                        continue;
-                    }
-                    if (!devicePathParts[i].Equals(otherDevicePathParts[i]))
-                    {
-                        SharedLogger.logger.Trace($"DISPLAY_SOURCE/Equals: Device Path is not equal.");
-                        return false;
-                    }
-                }
+                string[] left = (DevicePath ?? string.Empty).Split('#');
+                string[] right = (other.DevicePath ?? string.Empty).Split('#');
+                // The instance can change. Keep the monitor model and device interface class in the comparison.
+                if (left.Length != 4 || right.Length != 4 || !string.Equals(left[0], @"\\?\DISPLAY", StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(left[0], right[0], StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(left[1], right[1], StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(left[3], right[3], StringComparison.OrdinalIgnoreCase))
+                    return false;
             }
             if (!SourceDPIScalingInfo.Equals(other.SourceDPIScalingInfo)){
                 SharedLogger.logger.Trace($"DISPLAY_SOURCE/Equals: Source DPI Scaling Info is not equal.");
@@ -119,12 +111,46 @@ namespace DisplayMagicianShared.Windows
         }
         public override int GetHashCode()
         {
-            return (TargetId, DevicePath, SourceDPIScalingInfo).GetHashCode();
+            return TargetId.GetHashCode();
         }
 
         public static bool operator ==(DISPLAY_SOURCE lhs, DISPLAY_SOURCE rhs) => lhs.Equals(rhs);
 
         public static bool operator !=(DISPLAY_SOURCE lhs, DISPLAY_SOURCE rhs) => !(lhs == rhs);
+    }
+
+    internal readonly record struct WindowsMonitorTarget(DISPLAYCONFIG_PATH_INFO Path, string SourceName, DISPLAY_SOURCE Source, string AdapterPath, string SourceAdapterPath)
+    {
+        internal string DevicePath => Source.DevicePath ?? string.Empty;
+
+        internal bool IsOnVendor(string vendor) => AdapterPath?.Split('#').ElementAtOrDefault(1)?.Split('&')
+            .Contains(vendor, StringComparer.OrdinalIgnoreCase) == true;
+
+        internal bool IsOnPciDevice(uint vendorId, uint deviceId, uint revision)
+        {
+            string[] parts = AdapterPath?.Split('#').ElementAtOrDefault(1)?.Split('&');
+            return parts != null && parts.Contains($"VEN_{vendorId:X4}", StringComparer.OrdinalIgnoreCase)
+                && parts.Contains($"DEV_{deviceId:X4}", StringComparer.OrdinalIgnoreCase)
+                && parts.Contains($"REV_{revision:X2}", StringComparer.OrdinalIgnoreCase);
+        }
+
+        internal bool MatchesIdentifier(string identifier)
+        {
+            string[] parts = identifier.Split('|', 6);
+            if (parts.Length != 6 || parts[0] != "WINAPI" || string.IsNullOrWhiteSpace(DevicePath) || string.IsNullOrWhiteSpace(AdapterPath)
+                || !string.Equals(parts[1], AdapterPath, StringComparison.OrdinalIgnoreCase)
+                || !uint.TryParse(parts[3], out uint id) || id != Path.TargetInfo.Id)
+                return false;
+
+            if (string.Equals(parts[4], DevicePath, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            // Windows identifiers for external DisplayPort retain the device instance but mask the model.
+            const string maskedModel = @"\\?\DISPLAY#_#";
+            string[] pathParts = DevicePath.Split('#');
+            return parts[4].StartsWith(maskedModel, StringComparison.OrdinalIgnoreCase) && pathParts.Length == 4
+                && string.Equals(parts[4], $"{maskedModel}{pathParts[2]}#{pathParts[3]}", StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -137,9 +163,7 @@ namespace DisplayMagicianShared.Windows
         public Dictionary<string, GDI_DISPLAY_SETTING> GdiDisplaySettings;
         public Dictionary<Rect, TaskbarPosition> TaskbarPositions;
         public bool IsCloned;
-        // Note: We purposely have left out the DisplaySources from the Equals as it's order keeps changing after each reboot and after each profile swap
-        // and it is informational only and doesn't contribute to the configuration (it's used for generating the Screens structure, and therefore for
-        // generating the profile icon.
+        // Windows source names are used for live lookups. Compare the underlying monitor targets.
         public Dictionary<string, List<DISPLAY_SOURCE>> DisplaySources;
         public List<string> DisplayIdentifiers;
 
@@ -159,7 +183,7 @@ namespace DisplayMagicianShared.Windows
         public override bool Equals(object obj) => obj is WINDOWS_DISPLAY_CONFIG other && this.Equals(other);
         public bool Equals(WINDOWS_DISPLAY_CONFIG other) => Equals(other, remapped: false);
 
-        private bool Equals(WINDOWS_DISPLAY_CONFIG other, bool remapped)
+        private bool Equals(WINDOWS_DISPLAY_CONFIG other, bool remapped, bool verifiedTargets = false)
         {
             if (IsCloned != other.IsCloned)
             {
@@ -180,9 +204,11 @@ namespace DisplayMagicianShared.Windows
            // Additionally, we had to disable the DEviceKey from the equality testing within the GDI library itself as that waould also change after changing back from NVIDIA surround
            // This still allows us to detect when refresh rates change, which will allow DisplayMagician to detect profile differences.
             bool gdiSettingsMatch = remapped
-                ? CollectionComparer.EqualButDifferentOrder(GdiDisplaySettings.Values.Select(setting => (setting.IsEnabled, setting.DeviceMode)).ToList(),
-                    other.GdiDisplaySettings.Values.Select(setting => (setting.IsEnabled, setting.DeviceMode)).ToList())
-                : GdiDisplaySettings.Values.SequenceEqual(other.GdiDisplaySettings.Values);
+                ? CollectionComparer.EqualButDifferentOrder(GdiDisplaySettings.Values.Select(setting => (setting.IsEnabled, setting.IsPrimary, setting.DeviceMode)).ToList(),
+                    other.GdiDisplaySettings.Values.Select(setting => (setting.IsEnabled, setting.IsPrimary, setting.DeviceMode)).ToList())
+                : GdiSettingsMatchByTarget(other) || (!verifiedTargets && SourcesMatchByName(other)
+                    && GdiDisplaySettings.Values.Select(setting => (setting.IsPrimary, setting))
+                        .SequenceEqual(other.GdiDisplaySettings.Values.Select(setting => (setting.IsPrimary, setting))));
             if (!gdiSettingsMatch)
             {
                 SharedLogger.logger.Trace($"WINDOWS_DISPLAY_CONFIG/Equals: GdiDisplaySettings is not equal.");
@@ -190,7 +216,7 @@ namespace DisplayMagicianShared.Windows
             }
             // Compare display identifiers as an unordered set, normalizing them to ignore the
             // instance ID component that changes across reboots and topology transitions.
-            if (!remapped && !DisplayIdentifierSetsEqual(DisplayIdentifiers, other.DisplayIdentifiers))
+            if (!remapped && !verifiedTargets && !DisplayIdentifierSetsEqual(DisplayIdentifiers, other.DisplayIdentifiers))
             {
                 SharedLogger.logger.Trace($"WINDOWS_DISPLAY_CONFIG/Equals: DisplayIdentifiers are not equal.");
                 return false;
@@ -211,25 +237,143 @@ namespace DisplayMagicianShared.Windows
                 return sources.Count == otherSources.Count && sources.All(group => group.SequenceEqual(otherSources[group.Key]));
             }
 
-            // Compare the saved Windows display names and their source settings.
-            // Use key-based comparison because Dictionary iteration order is not guaranteed, especially after deserialization.
-            if (DisplaySources.Count != other.DisplaySources.Count)
+            if (GetMonitorTargets().Count == DisplayConfigPaths.Length && other.GetMonitorTargets().Count == other.DisplayConfigPaths.Length
+                && DisplayConfigPaths.Length > 0)
+                return MonitorTargetsMatch(other, requireExactDevicePaths: false);
+
+            // Keep the exact source comparison for paths without enough target metadata.
+            return SourcesMatchByName(other);
+        }
+
+        private bool SourcesMatchByName(WINDOWS_DISPLAY_CONFIG other) => DisplaySources.Count == other.DisplaySources.Count && DisplaySources.All(entry =>
+                other.DisplaySources.TryGetValue(entry.Key, out List<DISPLAY_SOURCE> otherSources) && entry.Value.SequenceEqual(otherSources));
+
+        internal List<WindowsMonitorTarget> GetMonitorTargets()
+        {
+            var sources = DisplaySources.SelectMany(entry => entry.Value.Select(source => (Name: entry.Key, Source: source)))
+                .ToLookup(entry => (entry.Source.AdapterId.Value, entry.Source.SourceId, entry.Source.TargetId));
+            List<WindowsMonitorTarget> targets = new List<WindowsMonitorTarget>();
+            foreach (DISPLAYCONFIG_PATH_INFO path in DisplayConfigPaths)
             {
-                SharedLogger.logger.Trace($"WINDOWS_DISPLAY_CONFIG/Equals: DisplaySources count is not equal.");
-                return false;
+                if ((path.Flags & DISPLAYCONFIG_PATH_FLAGS.DISPLAYCONFIG_PATH_ACTIVE) == 0)
+                    continue;
+                var matches = sources[(path.SourceInfo.AdapterId.Value, path.SourceInfo.Id, path.TargetInfo.Id)].ToList();
+                if (matches.Count != 1)
+                    continue;
+                DisplayAdapters.TryGetValue(path.TargetInfo.AdapterId.Value, out string adapterPath);
+                DisplayAdapters.TryGetValue(path.SourceInfo.AdapterId.Value, out string sourceAdapterPath);
+                targets.Add(new WindowsMonitorTarget(path, matches[0].Name, matches[0].Source, adapterPath, sourceAdapterPath));
             }
-            foreach (var kvp in DisplaySources)
+            return targets;
+        }
+
+        internal bool MonitorTargetsMatch(WINDOWS_DISPLAY_CONFIG other, bool requireExactDevicePaths)
+        {
+            List<WindowsMonitorTarget> targets = GetMonitorTargets();
+            List<WindowsMonitorTarget> others = other.GetMonitorTargets();
+            if (targets.Count == 0 || targets.Count != DisplayConfigPaths.Length || others.Count != other.DisplayConfigPaths.Length
+                || targets.Count != others.Count)
+                return false;
+
+            foreach (WindowsMonitorTarget target in targets)
             {
-                if (!other.DisplaySources.TryGetValue(kvp.Key, out var otherSources))
-                {
-                    SharedLogger.logger.Trace($"WINDOWS_DISPLAY_CONFIG/Equals: DisplaySources key {kvp.Key} is missing in other config.");
+                int index = others.FindIndex(candidate => target.Path.TargetInfo.Id == candidate.Path.TargetInfo.Id
+                    && !string.IsNullOrWhiteSpace(target.AdapterPath) && !string.IsNullOrWhiteSpace(target.SourceAdapterPath)
+                    && string.Equals(target.AdapterPath, candidate.AdapterPath, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(target.SourceAdapterPath, candidate.SourceAdapterPath, StringComparison.OrdinalIgnoreCase));
+                if (index < 0 || others.Count(candidate => candidate.Path.TargetInfo.Id == target.Path.TargetInfo.Id
+                    && string.Equals(target.AdapterPath, candidate.AdapterPath, StringComparison.OrdinalIgnoreCase)) != 1
+                    || !target.Source.Equals(others[index].Source)
+                    || (requireExactDevicePaths && (string.IsNullOrWhiteSpace(target.DevicePath)
+                        || !string.Equals(target.DevicePath, others[index].DevicePath, StringComparison.OrdinalIgnoreCase))))
                     return false;
-                }
-                if (!kvp.Value.SequenceEqual(otherSources))
-                {
-                    SharedLogger.logger.Trace($"WINDOWS_DISPLAY_CONFIG/Equals: DisplaySources is not equal.");
+                others.RemoveAt(index);
+            }
+            return true;
+        }
+
+        private bool GdiSettingsMatchByTarget(WINDOWS_DISPLAY_CONFIG other)
+        {
+            if (GdiDisplaySettings.Count != other.GdiDisplaySettings.Count || !MonitorTargetsMatch(other, requireExactDevicePaths: true))
+                return false;
+            if (GdiDisplaySettings.Count == 0)
+                return true;
+            var ownModes = GdiDisplaySettings.Values.ToLookup(mode => mode.Device.DeviceName, StringComparer.OrdinalIgnoreCase);
+            var otherModes = other.GdiDisplaySettings.Values.ToLookup(mode => mode.Device.DeviceName, StringComparer.OrdinalIgnoreCase);
+            List<WindowsMonitorTarget> targets = GetMonitorTargets();
+            List<WindowsMonitorTarget> others = other.GetMonitorTargets();
+            if (targets.Select(target => target.SourceName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != GdiDisplaySettings.Count
+                || others.Select(target => target.SourceName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != other.GdiDisplaySettings.Count)
+                return false;
+
+            foreach (WindowsMonitorTarget target in targets)
+            {
+                var matchedTargets = others.Where(candidate => target.Path.TargetInfo.Id == candidate.Path.TargetInfo.Id
+                    && string.Equals(target.AdapterPath, candidate.AdapterPath, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (matchedTargets.Count != 1)
                     return false;
+                WindowsMonitorTarget matched = matchedTargets[0];
+                var expectedModes = ownModes[target.SourceName].ToList();
+                var actualModes = otherModes[matched.SourceName].ToList();
+                if (expectedModes.Count != 1 || actualModes.Count != 1 || expectedModes[0].IsPrimary != actualModes[0].IsPrimary
+                    || !expectedModes[0].Equals(actualModes[0]))
+                    return false;
+            }
+            return true;
+        }
+
+        internal bool MatchesIntelCombinedLayout(WINDOWS_DISPLAY_CONFIG actual, IEnumerable<DisplayMagicianShared.Intel.INTEL_ADAPTER> combinedAdapters)
+        {
+            var actualTargets = actual.GetMonitorTargets();
+            var sources = actual.DisplaySources.ToDictionary(entry => entry.Key, entry => entry.Value.ToList(), StringComparer.Ordinal);
+            bool normalized = false;
+            foreach (WindowsMonitorTarget expected in GetMonitorTargets())
+            {
+                if (!combinedAdapters.Any(adapter => adapter.IsCombinedDisplay
+                    && adapter.CombinedDisplay.CombinedDisplayOutputWindowsDisplayEncoderId == expected.Path.TargetInfo.Id
+                    && expected.IsOnPciDevice(adapter.AdapterProperties.PciVendorId, adapter.AdapterProperties.PciDeviceId, adapter.AdapterProperties.RevId)))
+                    continue;
+
+                var matches = actualTargets.Where(target => target.Path.TargetInfo.Id == expected.Path.TargetInfo.Id
+                    && string.Equals(target.AdapterPath, expected.AdapterPath, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (matches.Count != 1)
+                    continue;
+
+                WindowsMonitorTarget observed = matches[0];
+                string[] leftPath = expected.DevicePath.Split('#');
+                string[] rightPath = observed.DevicePath.Split('#');
+                // IGCL can recreate the synthetic monitor model when the same combined output is enabled again.
+                if (leftPath.Length != 4 || rightPath.Length != 4 || !string.Equals(leftPath[0], @"\\?\DISPLAY", StringComparison.OrdinalIgnoreCase)
+                    || leftPath[1].Equals(rightPath[1], StringComparison.OrdinalIgnoreCase)
+                    || !new[] { leftPath[0], leftPath[2], leftPath[3] }.SequenceEqual(new[] { rightPath[0], rightPath[2], rightPath[3] }, StringComparer.OrdinalIgnoreCase))
+                    continue;
+
+                List<DISPLAY_SOURCE> group = sources[observed.SourceName];
+                int index = group.FindIndex(source => source.AdapterId == observed.Source.AdapterId && source.SourceId == observed.Source.SourceId
+                    && source.TargetId == observed.Source.TargetId && string.Equals(source.DevicePath, observed.DevicePath, StringComparison.OrdinalIgnoreCase));
+                if (index >= 0)
+                {
+                    DISPLAY_SOURCE source = group[index];
+                    source.DevicePath = expected.DevicePath;
+                    group[index] = source;
+                    normalized = true;
                 }
+            }
+            actual.DisplaySources = sources;
+            return normalized && Equals(actual);
+        }
+
+        internal bool MatchesVerifiedLayout(WINDOWS_DISPLAY_CONFIG actual)
+        {
+            if (!MonitorTargetsMatch(actual, requireExactDevicePaths: true) || !Equals(actual, remapped: false, verifiedTargets: true))
+                return false;
+
+            // HDR is per target. Two monitors exchanging HDR settings still have different layouts.
+            var actualHdr = actual.DisplayHDRStates.ToLookup(state => (state.AdapterId.Value, state.Id));
+            foreach (var states in DisplayHDRStates.GroupBy(state => (state.AdapterId.Value, state.Id)))
+            {
+                if (!states.SequenceEqual(actualHdr[states.Key]))
+                    return false;
             }
             return true;
         }
@@ -255,12 +399,9 @@ namespace DisplayMagicianShared.Windows
             hash.Add(DisplayConfigModes.Length);
             hash.Add(DisplayHDRStates.Count);
             hash.Add(IsCloned);
-            hash.Add(DisplaySources.Count);
             hash.Add(GdiDisplaySettings.Count);
-            foreach (string id in DisplayIdentifiers)
-            {
-                hash.Add(NormalizeDisplayIdentifierForEquality(id));
-            }
+            foreach (string id in DisplayIdentifiers.Select(NormalizeDisplayIdentifierForEquality).OrderBy(id => id, StringComparer.Ordinal))
+                hash.Add(id);
             return hash.ToHashCode();
         }
 
@@ -269,21 +410,15 @@ namespace DisplayMagicianShared.Windows
             if (string.IsNullOrWhiteSpace(displayIdentifier))
                 return string.Empty;
 
-            // Device paths contain an instance ID component that changes across reboots and
-            // topology transitions. Strip it so equality and hashing are stable.
-            var parts = displayIdentifier.Split('#');
-            if (parts.Length <= 5)
-                return displayIdentifier.ToUpperInvariant();
-
-            var normalizedParts = new List<string>(parts.Length - 1);
-            for (int i = 0; i < parts.Length; i++)
+            string[] fields = displayIdentifier.Split('|', 6);
+            if (fields.Length == 6 && string.Equals(fields[0], "WINAPI", StringComparison.OrdinalIgnoreCase))
             {
-                if (i == 4)
-                    continue;
-
-                normalizedParts.Add(parts[i]);
+                string[] path = fields[4].Split('#');
+                if (path.Length == 4 && string.Equals(path[0], @"\\?\DISPLAY", StringComparison.OrdinalIgnoreCase))
+                    fields[4] = $"{path[0]}#{path[1]}#{path[3]}";
+                return string.Join("|", fields).ToUpperInvariant();
             }
-            return string.Join("#", normalizedParts).ToUpperInvariant();
+            return displayIdentifier.ToUpperInvariant();
         }
 
         private static bool DisplayIdentifierSetsEqual(List<string> left, List<string> right)
@@ -295,13 +430,8 @@ namespace DisplayMagicianShared.Windows
             if (left.Count != right.Count)
                 return false;
 
-            var leftSet = new HashSet<string>(left.Select(NormalizeDisplayIdentifierForEquality));
-            foreach (string id in right)
-            {
-                if (!leftSet.Remove(NormalizeDisplayIdentifierForEquality(id)))
-                    return false;
-            }
-            return leftSet.Count == 0;
+            return left.Select(NormalizeDisplayIdentifierForEquality).OrderBy(id => id, StringComparer.Ordinal)
+                .SequenceEqual(right.Select(NormalizeDisplayIdentifierForEquality).OrderBy(id => id, StringComparer.Ordinal));
         }
         public static bool operator ==(WINDOWS_DISPLAY_CONFIG lhs, WINDOWS_DISPLAY_CONFIG rhs) => lhs.Equals(rhs);
 
