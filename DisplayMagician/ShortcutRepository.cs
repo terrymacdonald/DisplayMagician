@@ -20,7 +20,6 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Xml.Linq;
 using Windows.Data.Xml.Dom;
-using Windows.UI.Notifications;
 
 namespace DisplayMagician
 {
@@ -646,9 +645,6 @@ namespace DisplayMagician
             }
 
             ToastContentBuilder tcBuilder = new ToastContentBuilder();
-            ToastContent toastContent = tcBuilder.Content;
-            var doc = new Windows.Data.Xml.Dom.XmlDocument();
-            var toast = new ToastNotification(doc);
 
             bool changeDisplay = displayProfile != null;
             using ProfileRepository.DisplayOperation displayOperation = changeDisplay ? ProfileRepository.TryBeginDisplayOperation() : null;
@@ -1566,7 +1562,7 @@ namespace DisplayMagician
                             .SetBackgroundActivation())
                         .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
                         .SetToastDuration(ToastDuration.Short);
-                    ShowStatusToast(tcBuilder);
+                    Utils.ShowStatusToast(tcBuilder);
                 }
 
                 logger.Info($"ShortcutRepository/RunShortcut: Starting the main executable that we wanted to run, and that we're going to monitor and watch");
@@ -1765,7 +1761,7 @@ namespace DisplayMagician
                                 .SetToastDuration(ToastDuration.Short);
 
                         }
-                        ShowStatusToast(tcBuilder);
+                        Utils.ShowStatusToast(tcBuilder);
 
                     }
                 }
@@ -1834,7 +1830,7 @@ namespace DisplayMagician
                                     .SetToastDuration(ToastDuration.Short);
 
                             }
-                            ShowStatusToast(tcBuilder);
+                            Utils.ShowStatusToast(tcBuilder);
 
                         }
                     }
@@ -1899,7 +1895,7 @@ namespace DisplayMagician
                             .SetBackgroundActivation())
                         .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
                         .SetToastDuration(ToastDuration.Short);
-                    ShowStatusToast(tcBuilder);
+                    Utils.ShowStatusToast(tcBuilder);
                 }
 
 
@@ -2061,7 +2057,7 @@ namespace DisplayMagician
                             }
 
                         }
-                        ShowStatusToast(tcBuilder);
+                        Utils.ShowStatusToast(tcBuilder);
 
                     }
                 }
@@ -2224,7 +2220,7 @@ namespace DisplayMagician
 
                     if (Program.AppProgramSettings.ShowStatusMessageInActionCenter)
                     {
-                        ShowStatusToast(new ToastContentBuilder()
+                        Utils.ShowStatusToast(new ToastContentBuilder()
                             .AddText($"Running {gameToRun.Name}", hintMaxLines: 1)
                             .AddText($"Waiting for {(monitorAlternative ? Path.GetFileName(alternativePath) : gameToRun.Name)} to exit.")
                             .AddButton(new ToastButton().SetContent("Cancel").AddArgument("action", "stopWaiting").SetBackgroundActivation())
@@ -2242,7 +2238,7 @@ namespace DisplayMagician
                         string status = cancelToken.IsCancellationRequested
                             ? $"Stopped waiting for {gameToRun.Name}"
                             : $"{gameToRun.Name} was closed";
-                        ShowStatusToast(new ToastContentBuilder()
+                        Utils.ShowStatusToast(new ToastContentBuilder()
                             .AddText(status, hintMaxLines: 1)
                             .AddText("DisplayMagician is finishing the shortcut.")
                             .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true));
@@ -2262,40 +2258,8 @@ namespace DisplayMagician
                 ReleaseMonitoringResources();
             }
 
-            // Only replace the notification if we're minimised
             if (Program.AppProgramSettings.MinimiseOnStart && Program.AppProgramSettings.ShowStatusMessageInActionCenter)
-            {
-                logger.Debug($"ShortcutRepository/RunShortcut: We're minimised, so we also need to update the Windows notification content");
-                // Remind the user that DisplayMagician is running the in background
-                // Construct the toast content
-                tcBuilder = new ToastContentBuilder()
-                    .AddText("DisplayMagician is minimised...", hintMaxLines: 1)
-                    .AddText("DisplayMagician will wait in the background until you need it.")
-                    .AddButton(new ToastButton()
-                        .SetContent("Open")
-                        .AddArgument("action", "open")
-                        .SetBackgroundActivation())
-                    .AddButton(new ToastButton()
-                        .SetContent("Exit")
-                        .AddArgument("action", "exit")
-                        .SetBackgroundActivation())
-                    .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                    .SetToastDuration(ToastDuration.Short);
-                toastContent = tcBuilder.Content;
-                // Make sure to use Windows.Data.Xml.Dom
-                doc = new Windows.Data.Xml.Dom.XmlDocument();
-                doc.LoadXml(toastContent.GetContent());
-
-                // And create the toast notification
-                toast = new ToastNotification(doc)
-                {
-                    SuppressPopup = true
-                };
-
-                // And then show it
-                ToastNotificationManagerCompat.CreateToastNotifier().Show(toast);
-            }
-
+                Utils.ShowMinimisedNotification(suppressPopup: true);
 
             bool restored = FinishShortcut(gameFinished: true);
 
@@ -2369,17 +2333,6 @@ namespace DisplayMagician
         private sealed class ShortcutCleanup(Action cleanup) : IDisposable
         {
             public void Dispose() => cleanup();
-        }
-
-        private static void ShowStatusToast(ToastContentBuilder builder)
-        {
-            var toastContent = builder.Content;
-            var doc = new Windows.Data.Xml.Dom.XmlDocument();
-            doc.LoadXml(toastContent.GetContent());
-            var toast = new ToastNotification(doc);
-            toast.SuppressPopup = false;
-            ToastNotificationManagerCompat.History.Clear();
-            ToastNotificationManagerCompat.CreateToastNotifier().Show(toast);
         }
 
         private static void SetTrayText(MainForm form, string text)

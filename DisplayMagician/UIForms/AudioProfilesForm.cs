@@ -248,11 +248,30 @@ namespace DisplayMagician.UIForms
                 int audioDeviceWaitMilliseconds = Program.AppProgramSettings.AudioDeviceWaitSecs * 1000;
                 while (true)
                 {
+                    if (!Program.AppBackgroundTaskSemaphoreSlim.Wait(0))
+                    {
+                        MessageBox.Show(this, "Wait for the current shortcut or profile change to finish before applying an audio profile.",
+                            "DisplayMagician Is Busy", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+
                     List<string> missingAudioDeviceNames = null;
-                    bool applied = await Task.Run(() => selected.TrySetActive(audioDeviceWaitMilliseconds, 500, out missingAudioDeviceNames));
+                    bool applied;
+                    try
+                    {
+                        applied = await Task.Run(() => selected.TrySetActive(audioDeviceWaitMilliseconds, 500, out missingAudioDeviceNames));
+                        if (applied)
+                            AudioProfileRepository.UpdateActiveAudioProfile();
+                    }
+                    finally
+                    {
+                        Program.AppBackgroundTaskSemaphoreSlim.Release();
+                    }
+
+                    if (IsDisposed)
+                        return;
                     if (applied)
                     {
-                        AudioProfileRepository.UpdateActiveAudioProfile();
                         logger.Trace($"AudioProfilesForm/btn_apply_audio_profile_Click: Applied '{selected.Name}' audio profile successfully.");
                         return;
                     }
@@ -267,7 +286,8 @@ namespace DisplayMagician.UIForms
             }
             finally
             {
-                btn_apply_audio_profile.Enabled = true;
+                if (!IsDisposed)
+                    btn_apply_audio_profile.Enabled = true;
             }
         }
 

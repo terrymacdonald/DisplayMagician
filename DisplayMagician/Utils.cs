@@ -1,4 +1,6 @@
-﻿using Microsoft.Win32;
+﻿using Microsoft.Toolkit.Uwp.Notifications;
+using Microsoft.Win32;
+using Windows.UI.Notifications;
 using NLog;
 using System;
 using System.Linq;
@@ -21,6 +23,36 @@ namespace DisplayMagician
         /// 2. Declare DownloadsFolder KNOWNFOLDERID
         private static Guid FolderDownloads = new Guid("374DE290-123F-4565-9164-39C4925E467B");
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
+
+        internal static void ShowStatusToast(ToastContentBuilder builder, string tag = "shortcut-status", bool suppressPopup = false)
+        {
+            try
+            {
+                var document = new Windows.Data.Xml.Dom.XmlDocument();
+                document.LoadXml(builder.Content.GetContent());
+                var toast = new ToastNotification(document)
+                {
+                    Tag = tag,
+                    SuppressPopup = suppressPopup
+                };
+                ToastNotificationManagerCompat.CreateToastNotifier().Show(toast);
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, $"Utils/ShowStatusToast: Could not show the '{tag}' notification.");
+            }
+        }
+
+        internal static void ShowMinimisedNotification(bool suppressPopup = false)
+        {
+            ShowStatusToast(new ToastContentBuilder()
+                .AddText("DisplayMagician is minimised...", hintMaxLines: 1)
+                .AddText("DisplayMagician will wait in the background until you need it.")
+                .AddButton(new ToastButton().SetContent("Open").AddArgument("action", "open").SetBackgroundActivation())
+                .AddButton(new ToastButton().SetContent("Exit").AddArgument("action", "exit").SetBackgroundActivation())
+                .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
+                .SetToastDuration(ToastDuration.Short), tag: "dm-minimised", suppressPopup: suppressPopup);
+        }
 
         /// 3. Import SHGetKnownFolderPath method
         /// <summary>

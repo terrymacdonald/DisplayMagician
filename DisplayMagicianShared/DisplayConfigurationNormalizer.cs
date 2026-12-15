@@ -34,7 +34,8 @@ namespace DisplayMagicianShared
         private static void NormalizeValue<T>(ref T value)
         {
             object boxedValue = value;
-            NormalizeObject(boxedValue, new HashSet<object>());
+            // Saved display settings may have missing collections that their own hash functions cannot read.
+            NormalizeObject(boxedValue, new HashSet<object>(ReferenceEqualityComparer.Instance));
             value = (T)boxedValue;
         }
 

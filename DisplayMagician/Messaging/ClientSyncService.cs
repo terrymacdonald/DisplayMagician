@@ -115,17 +115,21 @@ namespace DisplayMagician.Messaging
             {
                 Uri syncUri = _testMode ? TestSyncUri : NormalSyncUri;
                 JObject payload = await DownloadDocumentAsync(syncUri, cancellationToken).ConfigureAwait(false);
-                // Deserialize the update envelope independently so an invalid message cannot hide a valid update.
-                ClientSyncDocument document = payload == null ? null : new ClientSyncDocument
+                int schemaVersion = payload?.GetValue("schemaVersion", StringComparison.OrdinalIgnoreCase)?.ToObject<int>() ?? 0;
+                if (schemaVersion != SupportedSchemaVersion)
+                    return HandleFailure("The client sync document has an unsupported schema.");
+
+                JObject updates = payload.GetValue("updates", StringComparison.OrdinalIgnoreCase) as JObject;
+                var document = new ClientSyncDocument
                 {
-                    SchemaVersion = payload.GetValue("schemaVersion", StringComparison.OrdinalIgnoreCase)?.ToObject<int>() ?? 0,
+                    SchemaVersion = schemaVersion,
                     PublishedUtc = payload.GetValue("publishedUtc", StringComparison.OrdinalIgnoreCase)?.ToObject<DateTime?>(),
-                    Updates = payload.GetValue("updates", StringComparison.OrdinalIgnoreCase)?.ToObject<ClientSyncUpdates>()
+                    Updates = new ClientSyncUpdates
+                    {
+                        Stable = ReadUpdate(updates, "stable"),
+                        Prerelease = ReadUpdate(updates, "prerelease")
+                    }
                 };
-                if (!TryValidateDocument(document, out string validationError))
-                {
-                    return HandleFailure(validationError);
-                }
 
                 MessageSyncResult messageResult = null;
                 try
@@ -186,22 +190,25 @@ namespace DisplayMagician.Messaging
             return document.Length == 0 ? null : JObject.Parse(Encoding.UTF8.GetString(document));
         }
 
-        private bool TryValidateDocument(ClientSyncDocument document, out string error)
+        private ClientSyncUpdate ReadUpdate(JObject updates, string channel)
         {
-            error = null;
-            if (document == null || document.SchemaVersion != SupportedSchemaVersion || document.Updates?.Stable == null || document.Updates.Prerelease == null)
+            try
             {
-                error = "The client sync document has an unsupported schema.";
-                return false;
-            }
+                JToken entry = updates?.GetValue(channel, StringComparison.OrdinalIgnoreCase);
+                if (entry == null || entry.Type == JTokenType.Null)
+                    return null;
 
-            if (!IsValidUpdate(document.Updates.Stable) || !IsValidUpdate(document.Updates.Prerelease))
+                ClientSyncUpdate update = entry.ToObject<ClientSyncUpdate>();
+                if (IsValidUpdate(update))
+                    return update;
+
+                _logger.Warn($"ClientSyncService/ReadUpdate: Ignoring invalid {channel} update information.");
+            }
+            catch (JsonException ex)
             {
-                error = "The client sync document contains an invalid update.";
-                return false;
+                _logger.Warn(ex, $"ClientSyncService/ReadUpdate: Could not read {channel} update information.");
             }
-
-            return true;
+            return null;
         }
 
         private MessageManifestDocument ReadMessages(ClientSyncDocument document, JToken entries)

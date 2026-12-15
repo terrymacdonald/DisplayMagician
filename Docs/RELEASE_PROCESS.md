@@ -92,7 +92,7 @@ Once the build has proven reliable with the small tester group, publish the offi
 
 This will make the changes to the DisplayMagicain Admin Server, which will tell the users that a new pre-release build is available for download. This needs to happen so that the DisplayMagician instances know that they need to offer the upgrade.
 
-1. Review the catalogue PR, which updates `.displaymagician/release-catalogue.json`. Check the official version, installer URL, release notes and SHA-256. Check that tester tags and drafts are absent. Merge the PR into `main`.
+1. Review the catalogue PR, which updates `.displaymagician/release-catalogue.json`. Check the official version, installer URL, release notes and SHA-256. Check that tester tags and drafts are absent. The generator includes v3 releases and pre-releases only when their tags point to commits in `main`. Merge the PR into `main`.
 2. Open **Releases** in the DM admin server and click **Get Release Catalogue from GitHub**. In **Configure Updates**, confirm the imported version and installer match the official release.
 3. In the **Prerelease** channel, choose that installer, review the update settings, and click **Save and deploy Prerelease**. Confirm the version in **Active Update Versions** and **Show current client-sync.json**. Deployment publishes the feed and the channel's release announcement from the imported notes.
 4. Test the update prompt and upgrade on a v3 client opted into pre-releases. Observe the release long enough to assess regressions. Continue to stable when the tester and pre-release results support it.
