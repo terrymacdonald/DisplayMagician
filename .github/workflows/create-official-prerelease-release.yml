@@ -1,0 +1,20 @@
+name: Create official pre-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Exact production candidate run ID that passed tester checks
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  promote:
+    uses: ./.github/workflows/create-draft-release-from-candidate.yml
+    with:
+      build_run_id: ${{ inputs.build_run_id }}
+      release_mode: official

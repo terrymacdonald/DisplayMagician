@@ -8,16 +8,25 @@ on:
         required: false
         type: string
 
+  workflow_call:
+    inputs:
+      build_run_id:
+        required: false
+        type: string
+      release_mode:
+        required: true
+        type: string
+
 permissions:
   actions: read
   contents: write
 
 concurrency:
-  group: displaymagician-create-draft-release
+  group: displaymagician-promote-production-candidate
   cancel-in-progress: false
 
 jobs:
-  create-draft:
+  promote:
     runs-on: windows-latest
     steps:
       - name: Select and verify the production candidate
@@ -26,6 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN_ID: ${{ inputs.build_run_id }}
+          RELEASE_MODE: ${{ inputs.release_mode || 'draft' }}
           EXPECTED_PUBLISHER: ${{ vars.SIGNPATH_RELEASE_PUBLISHER }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -35,6 +45,10 @@ jobs:
 
           $repository = $env:GITHUB_REPOSITORY
           $branch = 'release-3.0.0'
+          if ($env:RELEASE_MODE -cnotin @("draft", "tester", "official")) { throw "Unknown release mode $env:RELEASE_MODE." }
+          if ($env:RELEASE_MODE -ceq "official" -and [string]::IsNullOrWhiteSpace($env:BUILD_RUN_ID)) {
+            throw "Enter the exact build run ID of the tested production candidate."
+          }
           $workflowPath = 'signpath-production-release.yml'
           $workflowApi = "repos/$repository/actions/workflows/$workflowPath"
           $workflowId = gh api $workflowApi --jq '.id'
@@ -102,11 +116,18 @@ jobs:
           "path=$installerPath" >> $env:GITHUB_OUTPUT
           "sha256=$sha256" >> $env:GITHUB_OUTPUT
 
-      - name: Create the draft with the verified installer
+      - name: Check out tester release notes
+        if: inputs.release_mode == 'tester'
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Create the release with the verified installer
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN_ID: ${{ steps.candidate.outputs.run_id }}
+          RELEASE_MODE: ${{ inputs.release_mode || 'draft' }}
           CANDIDATE_COMMIT: ${{ steps.candidate.outputs.commit }}
           CANDIDATE_VERSION: ${{ steps.candidate.outputs.version }}
           INSTALLER_PATH: ${{ steps.candidate.outputs.path }}
@@ -114,11 +135,18 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $repository = $env:GITHUB_REPOSITORY
-          $tag = "v$env:CANDIDATE_VERSION"
+          $tag = if ($env:RELEASE_MODE -ceq "tester") { "test-v$env:CANDIDATE_VERSION" } else { "v$env:CANDIDATE_VERSION" }
+          if ($env:RELEASE_MODE -ceq "official") {
+            $comparison = gh api "repos/$repository/compare/$env:CANDIDATE_COMMIT...main" --jq '.status'
+            if ($comparison -cnotin @("ahead", "identical")) {
+              throw "Candidate commit $env:CANDIDATE_COMMIT must be an ancestor of main."
+            }
+          }
           $tagRef = "refs/tags/$tag"
 
-          $releaseQuery = '.[] | select(.tag_name == "{0}") | .html_url' -f $tag
-          $existingReleases = @(gh api --paginate "repos/$repository/releases?per_page=100" --jq $releaseQuery)
+          $releasePages = gh api --paginate --slurp "repos/$repository/releases?per_page=100" | ConvertFrom-Json -NoEnumerate
+          $releases = @(foreach ($page in $releasePages) { foreach ($release in $page) { $release } })
+          $existingReleases = @($releases | Where-Object { $_.tag_name -ceq $tag } | ForEach-Object { $_.html_url })
           if ($existingReleases.Count -gt 0) {
             throw "A release already exists for $tag. Review it at $($existingReleases -join ', ')."
           }
@@ -134,10 +162,38 @@ jobs:
           }
 
           $runUrl = "$env:GITHUB_SERVER_URL/$repository/actions/runs/$env:BUILD_RUN_ID"
-          $notes = "Installer SHA-256: $env:INSTALLER_SHA256"
-          $releaseUrl = gh release create $tag $env:INSTALLER_PATH --repo $repository --draft --verify-tag --title "DisplayMagician $tag" --notes $notes
+          $sourceUrl = "$env:GITHUB_SERVER_URL/$repository"
+          $notes = @(
+            "Installer version: $env:CANDIDATE_VERSION"
+            "Installer SHA-256: $env:INSTALLER_SHA256"
+            "[Production candidate build]($runUrl)"
+            "[Code signing policy]($sourceUrl/blob/$env:CANDIDATE_COMMIT/Docs/CODE_SIGNING_POLICY.md)"
+          )
+          if ($env:RELEASE_MODE -ceq 'tester') {
+            $notes += ''
+            $notes += Get-Content -LiteralPath 'Docs/TESTER_RELEASE_TEMPLATE.md' -Raw
+            $previousTesterTag = $releases | Where-Object { -not $_.draft -and $_.tag_name -cmatch '^test-v\d+\.\d+\.\d+\.\d+$' } | Select-Object -ExpandProperty tag_name -First 1
+            if ($previousTesterTag) {
+              try {
+                $comparison = gh api "repos/$repository/compare/$previousTesterTag...$env:CANDIDATE_COMMIT" --jq '.status'
+                if ($comparison -ceq 'ahead') {
+                  $notes += "[Changes since $previousTesterTag]($sourceUrl/compare/$previousTesterTag...$env:CANDIDATE_COMMIT)"
+                }
+              } catch {
+                Write-Warning "Could not compare the candidate against $previousTesterTag."
+              }
+            }
+            $stableTag = $releases | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -cmatch '^v[0-9][0-9.]*$' } | Select-Object -ExpandProperty tag_name -First 1
+            if ($stableTag) {
+              $notes += "[Compare with stable $stableTag]($sourceUrl/compare/$stableTag...$env:CANDIDATE_COMMIT)"
+            }
+          }
+          $notesFile = Join-Path $env:RUNNER_TEMP 'displaymagician-release-notes.md'
+          $notes -join [Environment]::NewLine | Set-Content -LiteralPath $notesFile -Encoding utf8
+          $releaseFlags = if ($env:RELEASE_MODE -ceq 'draft') { '--draft' } else { '--prerelease', '--latest=false' }
+          $releaseUrl = gh release create $tag $env:INSTALLER_PATH --repo $repository @releaseFlags --verify-tag --title "DisplayMagician $tag" --notes-file $notesFile
           @(
-            "### [Draft release $tag]($releaseUrl)"
+            "### [Release $tag]($releaseUrl)"
             "- [Source workflow run]($runUrl)"
             "- Commit: $env:CANDIDATE_COMMIT"
             "- Installer SHA-256: $env:INSTALLER_SHA256"

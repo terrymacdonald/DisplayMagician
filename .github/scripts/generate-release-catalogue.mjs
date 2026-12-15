@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -61,6 +62,9 @@ async function sha256Download(url, expectedSize) {
   return hash.digest("hex").toUpperCase();
 }
 
+const tagsOnMain = new Set(execFileSync("git", ["tag", "--merged", "refs/remotes/origin/main"], { encoding: "utf8" })
+  .split(/\r?\n/).filter(Boolean));
+
 const releases = [];
 const releasesPerPage = 100;
 const maxReleasePages = 10;
@@ -68,7 +72,16 @@ for (let page = 1; page <= maxReleasePages && releases.length < maxReleases; pag
   const batch = await githubJson(`/repos/${repository}/releases?per_page=${releasesPerPage}&page=${page}`);
   if (!Array.isArray(batch) || batch.length > releasesPerPage) throw new Error("GitHub returned an invalid release list.");
 
-  const published = batch.filter(release => release?.draft === false);
+  const published = batch.filter(release => {
+    const tag = release?.tag_name;
+    if (release?.draft !== false || !tag || /^test-/i.test(tag)) return false;
+
+    if ((release.prerelease || /^v?3(?:\.|$)/i.test(tag)) && !tagsOnMain.has(tag)) {
+      console.warn("Skipping " + tag + " because its tag commit is outside main.");
+      return false;
+    }
+    return true;
+  });
   releases.push(...published.slice(0, maxReleases - releases.length));
   if (batch.length < releasesPerPage) break;
   if (page === maxReleasePages && releases.length < maxReleases) {
