@@ -11,7 +11,7 @@
       3b. Restores Microsoft.Build.NoTargets SDK for the MSIX identity project
       4. Installs the HeatWave VS extension (.wixproj support in Visual Studio)
       5. Creates a self-signed code-signing certificate (CN=LittleBitBig)
-      6. Exports it to a PFX file at a path you choose
+      6. Stores the PFX in a developer certificate folder outside the app data
       7. Imports the certificate into LocalMachine\TrustedPeople so Windows
          trusts the signed MSIX identity package on this machine
       8. Writes SigningConfig.props so MSBuild can sign the MSIX during build
@@ -384,21 +384,25 @@ Write-Host ""
 # ---------------------------------------------------------------------------
 # 4. Determine PFX path and whether to reuse an existing file
 # ---------------------------------------------------------------------------
-$defaultPfxDir  = "$env:LOCALAPPDATA\DisplayMagician\Certs"
-$defaultPfxPath = "$defaultPfxDir\DisplayMagicianCodeSigning.pfx"
-$pfxPath = $defaultPfxPath
+# Keep developer signing files outside the app-data folder removed by uninstall.
+$defaultPfxDir = Join-Path $env:LOCALAPPDATA 'DisplayMagicianDev\Certs'
+$pfxPath = Join-Path $defaultPfxDir 'DisplayMagicianCodeSigning.pfx'
+$existingPfxPath = $pfxPath
+if (-not (Test-Path -LiteralPath $pfxPath -PathType Leaf)) {
+    $existingPfxPath = Join-Path $env:LOCALAPPDATA 'DisplayMagician\Certs\DisplayMagicianCodeSigning.pfx'
+}
 
 Write-Host "PFX certificate location: $pfxPath"
 
-$pfxExists = Test-Path $pfxPath
+$pfxExists = Test-Path -LiteralPath $existingPfxPath -PathType Leaf
 if ($pfxExists) {
-    Write-Host "  An existing PFX was found at that location." -ForegroundColor Yellow
+    Write-Host "  An existing PFX was found at $existingPfxPath." -ForegroundColor Yellow
     $reuseInput = Read-Host "  Use the existing PFX? [Y/n]"
     if ([string]::IsNullOrWhiteSpace($reuseInput) -or $reuseInput.Trim() -match '^[Yy]') {
         Write-Host "  Using existing PFX." -ForegroundColor Green
         # $pfxExists stays $true - later steps will skip cert creation and export
     } else {
-        Write-Host "  A new certificate and PFX will be created, overwriting the existing file." -ForegroundColor Yellow
+        Write-Host "  Setup will export a PFX to $pfxPath." -ForegroundColor Yellow
         $pfxExists = $false
     }
 } else {
@@ -449,7 +453,7 @@ $friendlyName = 'Terry MacDonald Code Signing Certificate'
 if ($pfxExists) {
     Write-Host "Skipping certificate creation - using existing PFX." -ForegroundColor Green
     # Read the cert from the existing PFX so we have the thumbprint for later steps
-    $cert = (Get-PfxData -FilePath $pfxPath -Password $password).EndEntityCertificates |
+    $cert = (Get-PfxData -FilePath $existingPfxPath -Password $password).EndEntityCertificates |
                 Select-Object -First 1
     Write-Host "  Thumbprint from existing PFX: $($cert.Thumbprint)" -ForegroundColor Green
 } else {
@@ -477,9 +481,9 @@ if ($pfxExists) {
 Write-Host ""
 
 # ---------------------------------------------------------------------------
-# 7. Export to PFX (skipped if PFX already exists)
+# 7. Save the PFX in the developer signing directory
 # ---------------------------------------------------------------------------
-if ($pfxExists) {
+if ($pfxExists -and $existingPfxPath -eq $pfxPath) {
     Write-Host "Skipping PFX export - existing file kept as-is." -ForegroundColor Green
 } else {
     $pfxDir = Split-Path $pfxPath -Parent
@@ -489,19 +493,21 @@ if ($pfxExists) {
         } catch {
             Write-Host ""
             Write-Host "ERROR: Could not create directory '$pfxDir'." -ForegroundColor Red
-            Write-Host "  This is often caused by OneDrive redirecting your Documents folder." -ForegroundColor Yellow
-            Write-Host "  Please re-run the script and enter a path outside of Documents," -ForegroundColor Yellow
-            Write-Host "  for example: $env:LOCALAPPDATA\DisplayMagician\Certs\DisplayMagicianCodeSigning.pfx" -ForegroundColor Yellow
             exit 1
         }
     }
 
-    Write-Host "Exporting PFX to $pfxPath ..."
-    Export-PfxCertificate `
-        -Cert "Cert:\CurrentUser\My\$($cert.Thumbprint)" `
-        -FilePath $pfxPath `
-        -Password $password | Out-Null
-    Write-Host "  Exported." -ForegroundColor Green
+    if ($pfxExists) {
+        Copy-Item -LiteralPath $existingPfxPath -Destination $pfxPath
+        Write-Host "Copied the existing PFX to $pfxPath." -ForegroundColor Green
+    } else {
+        Write-Host "Exporting PFX to $pfxPath ..."
+        Export-PfxCertificate `
+            -Cert "Cert:\CurrentUser\My\$($cert.Thumbprint)" `
+            -FilePath $pfxPath `
+            -Password $password | Out-Null
+        Write-Host "  Exported." -ForegroundColor Green
+    }
 }
 Write-Host ""
 

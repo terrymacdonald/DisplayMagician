@@ -17,7 +17,7 @@ Both scripts check the .NET SDK against `global.json`. If a compatible SDK is mi
 
 The checkout includes the sparse MSIX manifest at `DisplayMagicianIdentityPkg/AppxManifest.xml`. The build copies it to `DisplayMagicianIdentityPkg/obj/MsixStaging/` and sets the staged manifest version from `DisplayMagician.exe`. Local builds use the publisher from the source manifest by default. When a build supplies a publisher override, it applies to the staged copy.
 
-Keep generated signing configuration and private signing material on your development machine.
+The setup script stores the developer PFX under `%LOCALAPPDATA%\DisplayMagicianDev\Certs`, outside the app-data folder that uninstall can remove. Keep the generated signing configuration and private signing material on your development machine.
 
 ## Build for everyday development
 
