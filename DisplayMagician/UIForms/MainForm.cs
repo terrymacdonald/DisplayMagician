@@ -587,8 +587,8 @@ namespace DisplayMagician.UIForms
                             UpdateNotifyIconText($"DisplayMagician ({ProfileRepository.CurrentProfile.Name})");
                             ToastContentBuilder tcBuilder = new ToastContentBuilder()
                                 .AddText("Display Profile Applied", hintMaxLines: 1)
-                                .AddText(result == ApplyProfileResult.WallpaperUnavailable ? ProfileRepository.WallpaperUnavailableMessage
-                                    : $"\"{profileToRun.Name}\" has been applied successfully.")
+                                .AddText(ProfileRepository.GetApplyWarning(result)
+                                    ?? $"\"{profileToRun.Name}\" has been applied successfully.")
                                 .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
                                 .SetToastDuration(ToastDuration.Short);
                             ToastContent toastContent = tcBuilder.Content;
@@ -603,13 +603,14 @@ namespace DisplayMagician.UIForms
                         }
                         else
                         {
-                            if (result == ApplyProfileResult.RestoreFailed)
-                                MessageBox.Show(this, "The profile could not be applied and the original display settings could not be restored.", "Display Restore Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                             logger.Error($"MainForm/runProfileToolStripMenuItem_Click: Profile {profileToRun.Name} apply returned {result}.");
                             if (result == ApplyProfileResult.AdapterUnavailable)
                                 MessageBox.Show(this, ProfileRepository.DisplayAdapterUnavailableMessage, "Display Layout Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             if (result == ApplyProfileResult.Busy)
                                 MessageBox.Show(this, "A display change is still running. Wait before starting another change.", "Display Change In Progress", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            if (result == ApplyProfileResult.Error)
+                                MessageBox.Show(this, "The display profile could not be applied. Try again or select another profile.",
+                                    "Display Profile Apply Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         }
                     }
                     else

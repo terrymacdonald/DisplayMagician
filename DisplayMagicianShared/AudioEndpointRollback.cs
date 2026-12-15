@@ -65,6 +65,40 @@ namespace DisplayMagicianShared
             return rollback;
         }
 
+        internal static bool RestoreDefaultDevices(IWindowsAudioController controller, AudioProfile original, string name)
+        {
+            var routes = new (AudioEndpointReference Saved, ERole Role, Func<AudioEndpointInfo> Current)[]
+            {
+                (original.Playback?.MultimediaDevice, ERole.eMultimedia, controller.GetDefaultPlaybackDevice),
+                (original.Playback?.ConsoleDevice, ERole.eConsole, controller.GetDefaultConsolePlaybackDevice),
+                (original.Playback?.CommunicationsDevice, ERole.eCommunications, controller.GetDefaultCommunicationsPlaybackDevice),
+                (original.Recording?.MultimediaDevice, ERole.eMultimedia, controller.GetDefaultRecordingDevice),
+                (original.Recording?.ConsoleDevice, ERole.eConsole, controller.GetDefaultConsoleRecordingDevice),
+                (original.Recording?.CommunicationsDevice, ERole.eCommunications, controller.GetDefaultCommunicationsRecordingDevice)
+            };
+            IAudioPolicy policy = null;
+            bool restored = true;
+            foreach (var route in routes)
+            {
+                if (string.IsNullOrWhiteSpace(route.Saved?.DeviceId))
+                    continue;
+                try
+                {
+                    if (!string.Equals(route.Current()?.DeviceId, route.Saved.DeviceId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        policy ??= (IAudioPolicy)new AudioPolicyClient();
+                        Marshal.ThrowExceptionForHR(policy.SetDefaultEndpoint(route.Saved.DeviceId, route.Role));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    restored = false;
+                    SharedLogger.logger.Warn(ex, $"AudioEndpointRollback/RestoreDefaultDevices: Could not restore the {route.Role} default endpoint {route.Saved.DeviceId} for {name}.");
+                }
+            }
+            return restored;
+        }
+
         internal bool Restore()
         {
             try
@@ -155,7 +189,7 @@ namespace DisplayMagicianShared
                     if (currentEndpoint.SequenceEqual(endpointFormat) && currentMix.SequenceEqual(mixFormat))
                         return;
 
-                    IAudioFormatPolicy policy = (IAudioFormatPolicy)new AudioPolicyClient();
+                    IAudioPolicy policy = (IAudioPolicy)new AudioPolicyClient();
                     Marshal.ThrowExceptionForHR(policy.SetDeviceFormat(id, endpointFormat, mixFormat));
                 }));
             }
@@ -366,7 +400,7 @@ namespace DisplayMagicianShared
         [DllImport("propsys.dll", ExactSpelling = true)]
         private static extern int StgDeserializePropVariant(byte[] data, uint size, out PROPVARIANT value);
 
-        // Match the WindowsAudioWrapper policy interface slots through SetDeviceFormat.
+        // Match the WindowsAudioWrapper policy interface slots through SetDefaultEndpoint.
         [ComImport]
         [Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")]
         private class AudioPolicyClient
@@ -376,12 +410,19 @@ namespace DisplayMagicianShared
         [ComImport]
         [Guid("F8679F50-850A-41CF-9C72-430F290290C8")]
         [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IAudioFormatPolicy
+        private interface IAudioPolicy
         {
             [PreserveSig] int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string deviceId, IntPtr format);
             [PreserveSig] int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string deviceId, [MarshalAs(UnmanagedType.Bool)] bool defaultFormat, IntPtr format);
             [PreserveSig] int ResetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string deviceId);
             [PreserveSig] int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string deviceId, [In, MarshalAs(UnmanagedType.LPArray)] byte[] endpointFormat, [In, MarshalAs(UnmanagedType.LPArray)] byte[] mixFormat);
+            [PreserveSig] int GetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string deviceId, [MarshalAs(UnmanagedType.Bool)] bool defaultPeriod, IntPtr period, IntPtr minimumPeriod);
+            [PreserveSig] int SetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string deviceId, IntPtr period);
+            [PreserveSig] int GetShareMode([MarshalAs(UnmanagedType.LPWStr)] string deviceId, IntPtr mode);
+            [PreserveSig] int SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string deviceId, IntPtr mode);
+            [PreserveSig] int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string deviceId, ref PROPERTYKEY key, IntPtr value);
+            [PreserveSig] int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string deviceId, ref PROPERTYKEY key, IntPtr value);
+            [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string deviceId, ERole role);
         }
     }
 }

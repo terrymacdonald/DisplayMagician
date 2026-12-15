@@ -141,65 +141,9 @@ namespace DisplayMagician.UIForms
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public SupportedGameLibraryType GameLibrary
         {
-            get
-            {
-                if (_gameLauncher.Contains("Steam"))
-                {
-                    return SupportedGameLibraryType.Steam;
-                }
-                else if (_gameLauncher.Contains("Uplay"))
-                {
-                    return SupportedGameLibraryType.Uplay;
-                }
-                else if (_gameLauncher.Contains("Origin"))
-                {
-                    return SupportedGameLibraryType.Origin;
-                }
-                else if (_gameLauncher.Contains("Epic"))
-                {
-                    return SupportedGameLibraryType.Epic;
-                }
-                else if (_gameLauncher.Contains("GOG"))
-                {
-                    return SupportedGameLibraryType.GOG;
-                }
-
-                return SupportedGameLibraryType.Unknown;
-            }
-            set
-            {
-                switch (value)
-                {
-                    case SupportedGameLibraryType.Steam:
-                        _gameLauncher = Enum.GetName(typeof(SupportedGameLibraryType), SupportedGameLibraryType.Steam);
-                        break;
-
-                    case SupportedGameLibraryType.Uplay:
-                        _gameLauncher = Enum.GetName(typeof(SupportedGameLibraryType), SupportedGameLibraryType.Uplay);
-                        break;
-
-                    case SupportedGameLibraryType.Origin:
-                        _gameLauncher = Enum.GetName(typeof(SupportedGameLibraryType), SupportedGameLibraryType.Origin);
-                        break;
-
-                    case SupportedGameLibraryType.Epic:
-                        _gameLauncher = Enum.GetName(typeof(SupportedGameLibraryType), SupportedGameLibraryType.Epic);
-                        break;
-
-                    case SupportedGameLibraryType.GOG:
-                        _gameLauncher = Enum.GetName(typeof(SupportedGameLibraryType), SupportedGameLibraryType.GOG);
-                        break;
-
-                    case SupportedGameLibraryType.Unknown:
-                        _gameLauncher = "No supported Game Libraries found";
-                        break;
-                }
-
-            }
+            get => Enum.TryParse(_gameLauncher, out SupportedGameLibraryType library) ? library : SupportedGameLibraryType.Unknown;
+            set => _gameLauncher = value == SupportedGameLibraryType.Unknown ? "No supported Game Libraries found" : value.ToString();
         }
-
-
-
 
         private void btn_save_Click(object sender, EventArgs e)
         {
@@ -322,40 +266,7 @@ namespace DisplayMagician.UIForms
                     ProcessPriority = (ProcessPriority)cbx_game_priority.SelectedValue,
                 };
 
-                // If the game is a SteamGame
-                if (_gameLauncher == SupportedGameLibraryType.Steam.ToString())
-                {
-                    logger.Trace($"ShortcutForm/btn_save_Click: We're saving a Steam game!");
-                    _gameToUse.GameToPlay = (from steamGame in SteamLibrary.GetLibrary().AllInstalledGames where steamGame.Id == _gameId select steamGame).FirstOrDefault();
-                }
-                // If the game is a UplayGame
-                else if (_gameLauncher == SupportedGameLibraryType.Uplay.ToString())
-                {
-                    logger.Trace($"ShortcutForm/btn_save_Click: We're saving a Uplay game!");
-                    _gameToUse.GameToPlay = (from uplayGame in UplayLibrary.GetLibrary().AllInstalledGames where uplayGame.Id == _gameId select uplayGame).FirstOrDefault();
-                }
-                // If the game is an Origin Game
-                else if (_gameLauncher == SupportedGameLibraryType.Origin.ToString())
-                {
-                    logger.Trace($"ShortcutForm/btn_save_Click: We're saving an Origin game!");
-                    _gameToUse.GameToPlay = (from originGame in OriginLibrary.GetLibrary().AllInstalledGames where originGame.Id == _gameId select originGame).FirstOrDefault();
-                }
-                // If the game is an Epic Game
-                else if (_gameLauncher == SupportedGameLibraryType.Epic.ToString())
-                {
-                    logger.Trace($"ShortcutForm/btn_save_Click: We're saving an Epic game!");
-                    _gameToUse.GameToPlay = (from epicGame in EpicLibrary.GetLibrary().AllInstalledGames where epicGame.Id == _gameId select epicGame).FirstOrDefault();
-                }
-                // If the game is an GOG Game
-                else if (_gameLauncher == SupportedGameLibraryType.GOG.ToString())
-                {
-                    logger.Trace($"ShortcutForm/btn_save_Click: We're saving an GOG game!");
-                    _gameToUse.GameToPlay = (from gogGame in GogLibrary.GetLibrary().AllInstalledGames where gogGame.Id == _gameId select gogGame).FirstOrDefault();
-                }
-                else
-                {
-                    logger.Error($"ShortcutForm/btn_save_Click: Unknown game launcher type '{_gameLauncher}' — cannot resolve game to save.");
-                }
+                _gameToUse.GameToPlay = DisplayMagician.GameLibraries.GameLibrary.GetGameById(GameLibrary, _gameId);
 
                 if (_gameToUse.GameToPlay == null)
                 {
@@ -1600,37 +1511,26 @@ namespace DisplayMagician.UIForms
 
                     if (_shortcutToEdit.GameAppId != null)
                     {
-                        bool gameStillInstalled = false;
-                        foreach (ImageListViewItem gameItem in ilv_games.Items)
+                        _selectedGame = DisplayMagician.GameLibraries.GameLibrary.GetGameById(_shortcutToEdit.GameLibrary, _shortcutToEdit.GameAppId);
+                        if (_selectedGame != null)
                         {
-                            if (gameItem.Text.Equals(_shortcutToEdit.GameName))
+                            ImageListViewItem gameItem = ilv_games.Items.Cast<ImageListViewItem>()
+                                .FirstOrDefault(item => ReferenceEquals(item.VirtualItemKey, _selectedGame));
+                            if (gameItem != null)
                             {
-                                gameStillInstalled = true;
+                                txt_game_name.Text = _selectedGame.Name;
+                                lbl_game_library.Text = $"Game Library: {_selectedGame.GameLibrary.GameLibraryName}";
                                 gameItem.Selected = true;
                                 ilv_games.EnsureVisible(gameItem.Index);
-                                break;
                             }
-
                         }
-                        if (!gameStillInstalled)
+                        else
                         {
-                            DialogResult result = MessageBox.Show(
-                                $"This shortcut refers to the '{_shortcutToEdit.GameName}' game that was installed in your {_shortcutToEdit.GameLibrary.ToString("G")} library. This game is no longer installed, so the shortcut won't work. You either need to change the game used in the Shortcut to another installed game, or you need to install the game files on your computer again.",
-                                @"Game no longer exists",
-                                MessageBoxButtons.OK,
-                                MessageBoxIcon.Exclamation);
-                        }
-
-                        foreach (Game game in GameLibraries.GameLibrary.AllInstalledGamesInAllLibraries)
-                        {
-                            if (game.Name == _shortcutToEdit.GameName)
-                            {
-                                _selectedGame = game;
-                                break;
-                            }
+                            MessageBox.Show(this,
+                                $"The game '{_shortcutToEdit.GameName}' could not be found in {_shortcutToEdit.GameLibrary}. Install it again or select another game to update this shortcut.",
+                                "Game Not Found", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                         }
                     }
-
 
                     // Monitor the alternative game exe if we have it
                     if (_shortcutToEdit.MonitorDifferentGameExe)
@@ -2042,7 +1942,7 @@ namespace DisplayMagician.UIForms
                 if (!String.IsNullOrWhiteSpace(txt_game_name.Text) && ilv_games.SelectedItems.Count == 1 && _selectedGame != null)
                 {
                     _gameLauncher = _selectedGame.GameLibraryType.ToString("G");
-                    lbl_game_library.Text = $"Game Library: {_gameLauncher}";
+                    lbl_game_library.Text = $"Game Library: {_selectedGame.GameLibrary.GameLibraryName}";
                     _gameId = _selectedGame.Id;
                     _availableImages = _selectedGame.AvailableGameBitmaps ?? new List<ShortcutBitmap>();
                     _shortcutToEdit.AvailableImages = _availableImages;
@@ -3205,33 +3105,28 @@ namespace DisplayMagician.UIForms
 
         private void ilv_games_ItemClick(object sender, ItemClickEventArgs e)
         {
-            txt_game_name.Text = e.Item.Text;
-            foreach (Game game in DisplayMagician.GameLibraries.GameLibrary.AllInstalledGamesInAllLibraries)
+            if (e.Item.VirtualItemKey is Game game)
             {
-                if (game.Name == txt_game_name.Text)
+                if (_loadedShortcut)
+                    _isUnsaved = true;
+                _selectedGame = game;
+                _gameLauncher = game.GameLibraryType.ToString("G");
+                lbl_game_library.Text = $"Game Library: {game.GameLibrary.GameLibraryName}";
+                _gameId = game.Id;
+                _availableImages = game.AvailableGameBitmaps ?? new List<ShortcutBitmap>();
+                _shortcutToEdit.AvailableImages = _availableImages;
+                _selectedImage = _availableImages.Count > 0
+                    ? ImageUtils.GetMeLargestAvailableBitmap(_availableImages)
+                    : ImageUtils.CreateShortcutBitmap(Properties.Resources.exe, "Default", game.ExePath);
+                if (_selectedImage.Image == null)
                 {
-                    if (_loadedShortcut)
-                        _isUnsaved = true;
-                    _selectedGame = game;
-                    _gameLauncher = game.GameLibraryType.ToString("G");
-                    lbl_game_library.Text = $"Game Library: {_gameLauncher}";
-                    _gameId = game.Id;
-                    _availableImages = game.AvailableGameBitmaps ?? new List<ShortcutBitmap>();
-                    _shortcutToEdit.AvailableImages = _availableImages;
-                    _selectedImage = _availableImages.Count > 0
-                        ? ImageUtils.GetMeLargestAvailableBitmap(_availableImages)
-                        : ImageUtils.CreateShortcutBitmap(Properties.Resources.exe, "Default", game.ExePath);
-                    if (_selectedImage.Image == null)
-                    {
-                        logger.Warn($"ShortcutForm/ilv_games_ItemClick: No image resolved for game '{game.Name}'; using default exe icon.");
-                        _selectedImage = ImageUtils.CreateShortcutBitmap(Properties.Resources.exe, "Default", game.ExePath);
-                    }
-                    _shortcutToEdit.SelectedImage = _selectedImage;
-                    txt_game_name.Text = game.Name;
-                    pb_game_icon.Image = _selectedImage.Image;
-                    btn_choose_game_icon.Enabled = true;
-                    break;
+                    logger.Warn($"ShortcutForm/ilv_games_ItemClick: No image resolved for game '{game.Name}'; using default exe icon.");
+                    _selectedImage = ImageUtils.CreateShortcutBitmap(Properties.Resources.exe, "Default", game.ExePath);
                 }
+                _shortcutToEdit.SelectedImage = _selectedImage;
+                txt_game_name.Text = game.Name;
+                pb_game_icon.Image = _selectedImage.Image;
+                btn_choose_game_icon.Enabled = true;
             }
 
             try

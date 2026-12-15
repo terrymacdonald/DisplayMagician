@@ -1,0 +1,20 @@
+name: Create public test release
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Production candidate run ID (leave blank for the latest successful run)
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  promote:
+    uses: ./.github/workflows/create-draft-release-from-candidate.yml
+    with:
+      build_run_id: ${{ inputs.build_run_id }}
+      release_mode: tester

@@ -140,6 +140,11 @@ namespace DisplayMagician
             }
         }
 
+        internal static bool MigrateLegacyShortcuts(string fileName)
+        {
+            return SettingsV3ToV4LegacyDataMigration.MigrateLegacyShortcuts(fileName);
+        }
+
         internal static MigrationResult MigrateShortcutProgramDelays(string fileName)
         {
             if (!File.Exists(fileName))
@@ -512,7 +517,7 @@ namespace DisplayMagician
                     bool shortcutsMigrated = false;
                     try
                     {
-                        shortcutsMigrated = MigrateLegacyShortcuts();
+                        shortcutsMigrated = MigrateLegacyShortcuts(Path.Combine(Program.AppDataPath, "Shortcuts", "Shortcuts.json"));
                     }
                     catch (Exception ex)
                     {
@@ -540,9 +545,8 @@ namespace DisplayMagician
                 }
             }
 
-            private static bool MigrateLegacyShortcuts()
+            internal static bool MigrateLegacyShortcuts(string shortcutsFileName)
             {
-                string shortcutsFileName = Path.Combine(Program.AppDataPath, "Shortcuts", "Shortcuts.json");
                 if (!File.Exists(shortcutsFileName))
                     return false;
 

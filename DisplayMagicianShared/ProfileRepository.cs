@@ -35,7 +35,9 @@ namespace DisplayMagicianShared
         Busy,
         RestoreFailed,
         AdapterUnavailable,
-        WallpaperUnavailable
+        WallpaperUnavailable,
+        VendorVerificationIncomplete,
+        VendorVerificationIncompleteAndWallpaperUnavailable
     }
 
 
@@ -76,6 +78,7 @@ namespace DisplayMagicianShared
         private static bool _profilesLoaded = false;
         private static bool _profilesLoadFailed;
         private static string _loadedProfileJson;
+        private static (DateTime LastWriteUtc, long Length)? _loadedProfileFileStamp;
         private static ProfileItem _currentProfile;
         private static List<string> _connectedDisplayIdentifiers = new List<string>();
 
@@ -474,35 +477,16 @@ namespace DisplayMagicianShared
                 return false;
             }
 
-            if (refreshFromStorage)
+            if (ProfileItem.IsValidUUID(profileId ?? string.Empty))
             {
-                string savedRevision = _loadedProfileJson;
-                if (savedRevision != null && ProfileItem.IsValidUUID(profileId ?? string.Empty))
+                List<ProfileItem> matches = _allProfiles.Where(item => string.Equals(item.UUID, profileId, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (matches.Count > 1)
                 {
-                    try
-                    {
-                        List<ProfileItem> matches = ReadProfiles(savedRevision, profileId);
-                        if (matches.Count > 1)
-                        {
-                            error = "More than one saved display profile has the ID assigned to this shortcut.";
-                            return false;
-                        }
-                        profile = matches.SingleOrDefault();
-                        if (profile != null)
-                            DisplayConfigurationNormalizer.Normalize(profile);
-                    }
-                    catch (Exception ex)
-                    {
-                        SharedLogger.logger.Warn(ex, $"ProfileRepository/TryResolveShortcutProfile: Could not read profile {profileId} from the saved revision.");
-                        profile = null;
-                        error = "The display profile assigned to this shortcut could not be read.";
-                        return false;
-                    }
+                    error = "More than one saved display profile has the ID assigned to this shortcut.";
+                    return false;
                 }
-            }
-            else
-            {
-                profile = GetProfile(profileId);
+
+                profile = matches.SingleOrDefault();
             }
 
             if (profile == null)
@@ -517,6 +501,9 @@ namespace DisplayMagicianShared
                 profile = null;
                 return false;
             }
+
+            if (refreshFromStorage)
+                profile = profile.WithWallpaper(Wallpaper.Copy(profile.WallpaperConfiguration));
 
             return true;
         }
@@ -696,21 +683,29 @@ namespace DisplayMagicianShared
                 using IDisposable storageLock = AcquireProfileStorageLock();
                 if (onlyIfChanged && _profilesLoaded && !_profilesLoadFailed)
                 {
-                    string currentJson = ReadPrimaryProfileFile();
-                    if (string.Equals(_loadedProfileJson, currentJson, StringComparison.Ordinal))
+                    var stamp = GetProfileFileStamp();
+                    if (stamp == _loadedProfileFileStamp && (stamp.HasValue || !File.Exists(_profileStorageJsonFullFileName + ".bak")))
                         return true;
                 }
 
                 RetireLegacyDisplayProfilesUnderLock(_profileStorageJsonFullFileName);
 
-                List<ProfileItem> profiles = AtomicFile.ReadWithBackup(_profileStorageJsonFullFileName, Encoding.Unicode, ReadProfiles,
+                string loadedJson = null;
+                List<ProfileItem> profiles = AtomicFile.ReadWithBackup(_profileStorageJsonFullFileName, Encoding.Unicode,
+                    json =>
+                    {
+                        List<ProfileItem> parsed = ReadProfiles(json);
+                        loadedJson = json;
+                        return parsed;
+                    },
                     backup => interactiveRecovery && MessageBox.Show(Form.ActiveForm, $"The Display Profiles file could not be loaded. Restore the validated backup at\n\n{backup}?",
                         "Display Profiles Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes);
                 List<ProfileItem> loaded = profiles ?? new List<ProfileItem>();
                 foreach (ProfileItem profile in loaded)
                     DisplayConfigurationNormalizer.Normalize(profile);
                 loaded.Sort();
-                _loadedProfileJson = profiles == null ? null : File.ReadAllText(_profileStorageJsonFullFileName, Encoding.Unicode);
+                _loadedProfileJson = loadedJson;
+                _loadedProfileFileStamp = GetProfileFileStamp();
                 _allProfiles = loaded;
                 _profilesLoadFailed = false;
                 return true;
@@ -816,9 +811,7 @@ namespace DisplayMagicianShared
             }
         }
 
-        private static List<ProfileItem> ReadProfiles(string json) => ReadProfiles(json, null);
-
-        private static List<ProfileItem> ReadProfiles(string json, string profileId)
+        private static List<ProfileItem> ReadProfiles(string json)
         {
             JToken root = JToken.Parse(json);
             if (root is JArray)
@@ -842,20 +835,6 @@ namespace DisplayMagicianShared
                 ObjectCreationHandling = ObjectCreationHandling.Replace
             };
             JsonSerializer serializer = JsonSerializer.Create(settings);
-            if (profileId != null)
-            {
-                JToken collection = root[nameof(ProfileFile.Profiles)];
-                JArray entries = collection as JArray ?? (collection as JObject)?["$values"] as JArray;
-                if (entries == null)
-                    throw new InvalidDataException("The Display Profiles file did not contain a valid profile collection.");
-
-                // A run reads its own profile from the saved revision. UI editors can still hold mutable copies.
-                return entries.OfType<JObject>()
-                    .Where(entry => string.Equals(entry.GetValue(nameof(ProfileItem.UUID), StringComparison.OrdinalIgnoreCase)?.Value<string>(),
-                        profileId, StringComparison.OrdinalIgnoreCase))
-                    .Select(entry => entry.ToObject<ProfileItem>(serializer)).ToList();
-            }
-
             List<ProfileItem> profiles = root.ToObject<ProfileFile>(serializer).Profiles;
             if (profiles == null || profiles.Any(profile => profile == null))
                 throw new InvalidDataException("The Display Profiles file did not contain a valid profile collection.");
@@ -1022,6 +1001,7 @@ namespace DisplayMagicianShared
                     latest.Sort();
                     _allProfiles = latest;
                     _loadedProfileJson = existingJson;
+                    _loadedProfileFileStamp = GetProfileFileStamp();
                     return false;
                 }
 
@@ -1049,6 +1029,7 @@ namespace DisplayMagicianShared
                     latest[i].WallpaperConfiguration = staged[i].WallpaperConfiguration;
                 _allProfiles = latest;
                 _loadedProfileJson = json;
+                _loadedProfileFileStamp = GetProfileFileStamp();
                 PruneWallpaperFiles(staged);
 
                 try
@@ -1068,6 +1049,12 @@ namespace DisplayMagicianShared
 
             RefreshDisplayDetectionState();
             return true;
+        }
+
+        private static (DateTime LastWriteUtc, long Length)? GetProfileFileStamp()
+        {
+            var file = new FileInfo(_profileStorageJsonFullFileName);
+            return file.Exists ? (file.LastWriteTimeUtc, file.Length) : null;
         }
 
         private static string ReadPrimaryProfileFile()
@@ -1317,7 +1304,22 @@ namespace DisplayMagicianShared
         public const string WallpaperUnavailableMessage = "The display layout is in place, but DisplayMagician could not apply the requested wallpaper.";
 
         public static bool IsLayoutApplied(ApplyProfileResult result) =>
-            result == ApplyProfileResult.Successful || result == ApplyProfileResult.WallpaperUnavailable;
+            result == ApplyProfileResult.Successful || result == ApplyProfileResult.WallpaperUnavailable || IsVendorVerificationIncomplete(result);
+
+        public static bool IsVendorVerificationIncomplete(ApplyProfileResult result) =>
+            result == ApplyProfileResult.VendorVerificationIncomplete || result == ApplyProfileResult.VendorVerificationIncompleteAndWallpaperUnavailable;
+
+        public static string GetApplyWarning(ApplyProfileResult result)
+        {
+            const string vendorWarning = "The Windows display layout is in place, but DisplayMagician could not verify all requested graphics driver settings.";
+            return result switch
+            {
+                ApplyProfileResult.VendorVerificationIncomplete => vendorWarning,
+                ApplyProfileResult.VendorVerificationIncompleteAndWallpaperUnavailable => vendorWarning + " The requested wallpaper could not be applied.",
+                ApplyProfileResult.WallpaperUnavailable => WallpaperUnavailableMessage,
+                _ => null
+            };
+        }
 
         public static ApplyProfileResult ApplyProfile(ProfileItem profile) => ApplyProfile(profile, CancellationToken.None);
 
@@ -1330,33 +1332,21 @@ namespace DisplayMagicianShared
             if (profile == null || !profile.HasUsableSavedConfiguration(out _))
                 return ApplyProfileResult.Error;
 
-            bool captureWallpaper = profile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
-            ProfileItem original = new ProfileItem();
-            if (!original.CreateProfileFromCurrentDisplaySettings(captureWallpaper)
-                || !original.HasUsableSavedConfiguration(out _))
-            {
-                SharedLogger.logger.Warn($"ProfileRepository/ApplyProfile: Could not capture the starting state for {profile.Name}.");
-                return ApplyProfileResult.Error;
-            }
-
-            if (captureWallpaper && original.WallpaperConfiguration?.WallpaperSettings == null)
-                original.WallpaperConfiguration = new WallpaperConfig { WallpaperMode = Wallpaper.Mode.DoNothing };
-
-            bool changeLayout = !profile.Equals(original);
-            bool changeWallpaper = !Wallpaper.Matches(profile.WallpaperConfiguration, original.WallpaperConfiguration);
-            if (!changeLayout && !changeWallpaper)
-                return ApplyProfileResult.Successful;
             if (cancellationToken.IsCancellationRequested)
                 return ApplyProfileResult.Cancelled;
 
-            ApplyProfileResult result = operation.Apply(profile, cancellationToken, changeLayout);
-            if (IsLayoutApplied(result) || result == ApplyProfileResult.AdapterUnavailable)
-                return result;
+            bool captureWallpaper = profile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
+            ProfileItem current = new ProfileItem();
+            bool captured = current.CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback: true)
+                && current.HasUsableSavedConfiguration(out _);
+            bool changeLayout = !captured || !profile.Equals(current);
+            bool changeWallpaper = !captured || !Wallpaper.Matches(profile.WallpaperConfiguration, current.WallpaperConfiguration);
+            if (cancellationToken.IsCancellationRequested)
+                return ApplyProfileResult.Cancelled;
+            if (!changeLayout && !changeWallpaper)
+                return ApplyProfileResult.Successful;
 
-            SharedLogger.logger.Warn($"ProfileRepository/ApplyProfile: Restoring the starting configuration after applying {profile.Name} returned {result}.");
-            return IsLayoutApplied(operation.Apply(original, CancellationToken.None, changeLayout))
-                ? result
-                : ApplyProfileResult.RestoreFailed;
+            return operation.Apply(profile, cancellationToken, changeLayout);
         }
 
         private static ApplyProfileResult ApplyProfileCore(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout, bool applyWallpaper)
@@ -1388,6 +1378,7 @@ namespace DisplayMagicianShared
             _userChangingProfiles = true;
             try
             {
+                bool vendorVerified = true;
                 if (applyLayout)
                 {
                     bool applied = false;
@@ -1405,14 +1396,14 @@ namespace DisplayMagicianShared
                         return ApplyProfileResult.Error;
 
                     bool verified = false;
-                    for (int check = 0; check < 3 && !verified; check++)
+                    for (int check = 0; check < 3 && !(verified && vendorVerified); check++)
                     {
                         if (check > 0 && cancellationToken.WaitHandle.WaitOne(250))
                             cancellationToken.ThrowIfCancellationRequested();
                         ProfileItem actual = new ProfileItem();
                         verified = actual.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false, allowVendorFallback: true)
                             && (usedAdapterFallback
-                                ? profile.WindowsDisplayConfig.MatchesRemappedLayout(actual.WindowsDisplayConfig)
+                                ? profile.MatchesRemappedLayout(actual, out vendorVerified)
                                 : profile.MatchesAppliedLayout(actual));
                     }
                     if (!verified)
@@ -1431,6 +1422,11 @@ namespace DisplayMagicianShared
 
                 cancellationToken.ThrowIfCancellationRequested();
                 UpdateActiveProfile();
+                if (!vendorVerified)
+                {
+                    SharedLogger.logger.Warn($"ProfileRepository/ApplyProfileCore: Some graphics driver settings could not be verified for {profile.Name} after remapping its display adapters.");
+                    return wallpaperApplied ? ApplyProfileResult.VendorVerificationIncomplete : ApplyProfileResult.VendorVerificationIncompleteAndWallpaperUnavailable;
+                }
                 return wallpaperApplied ? ApplyProfileResult.Successful : ApplyProfileResult.WallpaperUnavailable;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

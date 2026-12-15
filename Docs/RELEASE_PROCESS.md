@@ -62,14 +62,14 @@ Compare the hash to the candidate's SHA-256 and check that the signature status 
 
 ## 4. Publish a public tester production release candidate
 
-**Workflow availability.** Steps 4 and 5 require **Create public test release** and **Create official pre-release**. If Actions still shows **Create draft release from candidate**, the workflow changes are pending. Before publishing a tester release, confirm that the catalogue workflow and generator on `develop` both exclude `test-*` tags.
+Run the promotion workflows from a branch that contains the current workflow definitions and tester notes. Before publishing a tester release, confirm the catalogue workflow and generator on `develop` both exclude `test-*` tags.
 
 Next, we actually make the created production candidate build available for our testers to test. The idea is that we start weith a small number of testers pickjed from our Github issues, or that we post the release in the Github Discussions so that people are made aware of it, and download it. We want to start small so that we can find issues quickly, and then fix them and release a new public tester build. This cycle continues until we are happy that we have a reliable build.
 
 1. Run **Create public test release**. Leave `build_run_id` blank for the latest successful production candidate on `release-3.0.0`, or enter a specific run ID. Use the exact run ID if more than one candidate is under test.
-2. The action verifies the selected artifact and publishes the same signed EXE under a tag such as `test-v3.0.0.338`. It uses `Docs/TESTER_RELEASE_TEMPLATE.md` for the standing testing instructions and adds the build version, SHA-256, changes since the previous tester build when comparable, and a link to compare against the latest stable release. Edit the template on the v3 branch to improve future tester notes.
+2. The action verifies the selected artifact and publishes the same signed EXE under a tag such as `test-v3.0.0.338`. It uses `Docs/TESTER_RELEASE_TEMPLATE.md` for the standing testing instructions and adds the build version, SHA-256, changes since the previous tester build when comparable, and a link to compare against the latest stable release. Edit the template on the branch from which you run the workflow to improve future tester notes.
 3. Open the published tester pre-release and verify the version, checksum, and download. Test the public link in a signed-out browser. Share the direct asset link in **Release Announcements** or a relevant issue. The tester tag is excluded from the release catalogue and both in-app update channels.
-4. Start with targeted testers, then widen testing. Check clean install, first launch, repair and uninstall. Confirm that the app gets sparse package identity, and exercise display and audio profile switching and game shortcuts. On copies of real v2 data, upgrade from both `2.7.2.1` and `2.7.2.26` and check that profiles, shortcuts, and settings survive.
+4. Start with targeted testers, then widen testing. Check clean install, first launch, repair and uninstall. Confirm that the app gets sparse package identity, and exercise display and audio profile switching and game shortcuts. On copies of real v2 data, upgrade from both `2.7.2.1` and `2.7.2.26` and check that shortcuts and settings survive. Recreate display profiles and reassign them to the shortcuts that need them.
 5. If you fix a defect, build and test a new numbered candidate. Once a candidate passes, record its precise run ID and hash. Keep the artifact available for the official promotion. If it has expired, select another tested candidate or build and test a new version.
 
 ## 5. Publish the official pre-release
@@ -86,7 +86,7 @@ Once the build has proven reliable with the small tester group, publish the offi
 
 2. Run **Create official pre-release** and enter the run ID of the candidate that passed. This action publishes immediately under the official tag, such as `v3.0.0.338`. The action checks that the candidate commit is in `main` and attaches the exact signed installer from the candidate.
 3. Check the release has the pre-release flag, the asset is downloadable, and its SHA-256 equals the one tested. Edit the notes if needed and make sure they link to the **Code signing policy**. Complete these edits before refreshing the catalogue so users get the intended notes.
-4. Run **Update DM release catalogue** on GitHub. Use the resulting catalogue PR as described below.
+4. Run **Update DM release catalogue** on GitHub. The promotion uses GitHub Actions? repository token, so run the catalogue workflow manually for this publication. Use the resulting catalogue PR as described below.
 
 ## 6. Import the catalogue and deploy Prerelease
 

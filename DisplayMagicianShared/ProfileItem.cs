@@ -2486,6 +2486,30 @@ namespace DisplayMagicianShared
             return true;
         }
 
+        internal bool MatchesRemappedLayout(ProfileItem actual, out bool vendorVerified)
+        {
+            vendorVerified = false;
+            if (!WindowsDisplayConfig.MatchesRemappedLayout(actual.WindowsDisplayConfig))
+                return false;
+
+            List<WindowsMonitorTarget> targets = WindowsDisplayConfig.GetMonitorTargets();
+            bool nvidiaExpected = NVIDIADisplayConfig.IsInUse;
+            bool amdExpected = AMDDisplayConfig.IsInUse;
+            bool intelExpected = IntelDisplayConfig.IsInUse;
+            if ((nvidiaExpected && actual.NVIDIADisplayConfig.IsInUse
+                    && !VendorReadbackMatches(NVIDIADisplayConfig, actual.NVIDIADisplayConfig, targets.Count(target => target.IsOnVendor("VEN_10DE"))))
+                || (amdExpected && actual.AMDDisplayConfig.IsInUse
+                    && !VendorReadbackMatches(AMDDisplayConfig, actual.AMDDisplayConfig, targets.Count(target => target.IsOnVendor("VEN_1002"))))
+                || (intelExpected && actual.IntelDisplayConfig.IsInUse
+                    && !VendorReadbackMatches(IntelDisplayConfig, actual.IntelDisplayConfig, targets.Count(target => target.IsOnVendor("VEN_8086")))))
+                return false;
+
+            vendorVerified = (!nvidiaExpected || NVIDIADisplayConfig.Equals(actual.NVIDIADisplayConfig))
+                && (!amdExpected || AMDDisplayConfig.Equals(actual.AMDDisplayConfig))
+                && (!intelExpected || IntelDisplayConfig.Equals(actual.IntelDisplayConfig));
+            return true;
+        }
+
         private static bool VendorReadbackMatches(NVIDIA_DISPLAY_CONFIG expected, NVIDIA_DISPLAY_CONFIG actual, int windowsTargets)
         {
             if (expected.Equals(actual))

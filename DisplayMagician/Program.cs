@@ -1216,8 +1216,8 @@ namespace DisplayMagician {
                         logger.Trace($"Program/RunProfile: Profile {profileToUse.Name} was successfully applied.");
                         new ToastContentBuilder()
                             .AddText("Display Profile Applied", hintMaxLines: 1)
-                            .AddText(result == ApplyProfileResult.WallpaperUnavailable ? ProfileRepository.WallpaperUnavailableMessage
-                                : $"\"{profileToUse.Name}\" has been applied successfully.")
+                            .AddText(ProfileRepository.GetApplyWarning(result)
+                                ?? $"\"{profileToUse.Name}\" has been applied successfully.")
                             .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
                             .SetToastDuration(ToastDuration.Short)
                             .Show();
@@ -1229,18 +1229,17 @@ namespace DisplayMagician {
                         MessageBox.Show(AppMainForm, "Another display operation is in progress. Wait for it to finish before starting a new one.", "Display Change In Progress", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         errLevel = ERRORLEVEL.ERROR_PROFILE_CHANGE_OCCURRING;
                     }
-                    else if (result == ApplyProfileResult.RestoreFailed)
-                    {
-                        MessageBox.Show(AppMainForm, "The profile could not be applied and the original display settings could not be restored.", "Display Restore Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        errLevel = ERRORLEVEL.ERROR_APPLYING_PROFILE;
-                    }
                     else if (result == ApplyProfileResult.AdapterUnavailable)
                     {
                         MessageBox.Show(AppMainForm, ProfileRepository.DisplayAdapterUnavailableMessage, "Display Layout Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         errLevel = ERRORLEVEL.ERROR_APPLYING_PROFILE;
                     }
                     else if (result == ApplyProfileResult.Error)
+                    {
+                        MessageBox.Show(AppMainForm, "The display profile could not be applied. Try again or select another profile.",
+                            "Display Profile Apply Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         errLevel = ERRORLEVEL.ERROR_APPLYING_PROFILE;
+                    }
                 }
             }
             else

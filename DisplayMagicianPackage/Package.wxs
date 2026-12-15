@@ -68,7 +68,7 @@
 			<Custom Action="SetRegisterIdentityPkgCommand" After="RestoreIdentityAfterRegister" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"' />
 			<Custom Action="RegisterIdentityPkg" After="SetRegisterIdentityPkgCommand" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"' />
 			<Custom Action="ClearIdentityRollbackState" Before="InstallFinalize" Condition='NOT Installed OR REINSTALL OR REMOVE~="ALL"' />
-			<Custom Action="CleanUserData" After="RemoveFiles" Condition='REMOVE~="ALL" AND REMOVE_USER_DATA="1" AND NOT UPGRADINGPRODUCTCODE' />
+			<Custom Action="CleanUserData" Before="InstallFinalize" Condition='REMOVE~="ALL" AND REMOVE_USER_DATA="1" AND NOT UPGRADINGPRODUCTCODE' />
 		</InstallExecuteSequence>
 
 		<!-- Set our executable (its ID) as custom action target -->
@@ -137,9 +137,9 @@
 		<CustomAction Id="CleanUserData"
 			BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
 			DllEntry="WixQuietExec64"
-			Execute="deferred"
+			Execute="commit"
 			Impersonate="yes"
-			Return="check" />
+			Return="ignore" />
 					
 		<!-- Set application components that will be installed -->
 		<Feature Id="Main">

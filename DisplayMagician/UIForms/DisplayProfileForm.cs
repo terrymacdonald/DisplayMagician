@@ -122,20 +122,15 @@ namespace DisplayMagician.UIForms
                         ChangeSelectedProfile(_selectedProfile);
                         MainForm myMainForm = Program.AppMainForm;
                         myMainForm.UpdateNotifyIconText($"DisplayMagician ({ProfileRepository.CurrentProfile?.Name})");
-                        if (result == ApplyProfileResult.WallpaperUnavailable)
-                            MessageBox.Show(this, ProfileRepository.WallpaperUnavailableMessage, "Wallpaper Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        string warning = ProfileRepository.GetApplyWarning(result);
+                        if (warning != null)
+                            MessageBox.Show(this, warning, "Display Profile Applied With Warnings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
 
                     if (result == ApplyProfileResult.Cancelled)
                     {
                         logger.Warn($"DisplayProfileForm/Apply_Click: The user cancelled changing to Profile {_selectedProfile.Name}.");
-                        return;
-                    }
-
-                    if (result == ApplyProfileResult.RestoreFailed)
-                    {
-                        MessageBox.Show(this, "The profile could not be applied and the original display settings could not be restored.", "Display Restore Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         return;
                     }
 
@@ -945,24 +940,22 @@ namespace DisplayMagician.UIForms
 
         private void btn_profile_settings_Click(object sender, EventArgs e)
         {
-            ProfileItem original = new ProfileItem();
-            _selectedProfile.CopyTo(original);
+            ProfileItem updated = new ProfileItem();
+            _selectedProfile.CopyTo(updated);
             using ProfileSettingsForm profileSettingsForm = new ProfileSettingsForm();
-            profileSettingsForm.Profile = _selectedProfile;
+            profileSettingsForm.Profile = updated;
             profileSettingsForm.ShowDialog(this);
-            // Refresh the DisplayView so it reflects the updated wallpaper mode immediately
-            dv_profile.Profile = _selectedProfile;
-            // If the profile was previously saved and is now changed then save all the profiles
-            // otherwise we'll save it only when the user wants to save this profile.
-            if (_saveOrRenameMode == "rename" && profileSettingsForm.ProfileSettingChanged)
+            if (!profileSettingsForm.ProfileSettingChanged)
+                return;
+
+            if (_saveOrRenameMode == "rename" && !ProfileRepository.UpdateSavedProfile(_selectedProfile, updated))
             {
-                if (!ProfileRepository.UpdateSavedProfile(original, _selectedProfile))
-                {
-                    original.CopyTo(_selectedProfile);
-                    dv_profile.Profile = _selectedProfile;
-                    ShowProfileSaveFailed();
-                }
+                ShowProfileSaveFailed();
+                return;
             }
+
+            _selectedProfile = updated;
+            dv_profile.Profile = updated;
         }
 
         private void ShowProfileSaveFailed()
@@ -1051,14 +1044,14 @@ namespace DisplayMagician.UIForms
                     // This also means we are going to have to get the latest current Profile and then overwrtite this data
 
                     // Replace the profile data with the current active profile data
-                    ProfileItem original = new ProfileItem();
-                    _selectedProfile.CopyTo(original);
-                    if (!ProfileRepository.CopyCurrentLayoutToProfile(_selectedProfile) || !ProfileRepository.UpdateSavedProfile(original, _selectedProfile))
+                    ProfileItem updated = new ProfileItem();
+                    _selectedProfile.CopyTo(updated);
+                    if (!ProfileRepository.CopyCurrentLayoutToProfile(updated) || !ProfileRepository.UpdateSavedProfile(_selectedProfile, updated))
                     {
-                        original.CopyTo(_selectedProfile);
                         ShowProfileSaveFailed();
                         return;
                     }
+                    _selectedProfile = updated;
 
                     ProfileRepository.RefreshDisplayDetectionState();
 

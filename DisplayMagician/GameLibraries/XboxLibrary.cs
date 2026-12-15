@@ -126,7 +126,7 @@ namespace DisplayMagician.GameLibraries
         {
             get
             {
-                return Program.AppHasPackageIdentity && _isXboxInstalled;
+                return Program.AppHasPackageIdentity && (_isXboxInstalled || _allXboxGames.Count > 0);
             }
 
         }
@@ -405,12 +405,6 @@ namespace DisplayMagician.GameLibraries
                 return false;
             }
 
-            if (!_isXboxInstalled)
-            {
-                logger.Info($"XboxLibrary/LoadInstalledGames: Xbox library is not installed");
-                return false;
-            }
-
             try
             {
                 // Fix: Flush the primary catalog tracker cache prior to scanning to completely avoid catalog duplication leaks on re-scans!
@@ -460,12 +454,9 @@ namespace DisplayMagician.GameLibraries
                         string entryDisplayName = null;
                         try
                         {
-                            IReadOnlyList<AppListEntry> appListEntries = (IReadOnlyList<AppListEntry>)package.GetAppListEntries();
-                            if (appListEntries.Count > 0)
-                            {
-                                aumid = appListEntries[0].AppUserModelId;
-                                entryDisplayName = appListEntries[0].DisplayInfo.DisplayName;
-                            }
+                            AppListEntry entry = package.GetAppListEntries().FirstOrDefault();
+                            aumid = entry?.AppUserModelId;
+                            entryDisplayName = entry?.DisplayInfo.DisplayName;
                         }
                         catch (Exception ex)
                         {
@@ -473,7 +464,7 @@ namespace DisplayMagician.GameLibraries
                         }
 
                         string gameName = gameElement.Element("ShellVisuals")?.Attribute("DefaultDisplayName")?.Value;
-                        if (String.IsNullOrWhiteSpace(gameName))
+                        if (String.IsNullOrWhiteSpace(gameName) || gameName.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase))
                             gameName = entryDisplayName;
                         if (String.IsNullOrWhiteSpace(gameName))
                             gameName = package.Id.FamilyName;
@@ -501,7 +492,7 @@ namespace DisplayMagician.GameLibraries
                             continue;
                         }
 
-                        string iconPath = !String.IsNullOrWhiteSpace(exePath) ? exePath : package.Logo.LocalPath;
+                        string iconPath = File.Exists(exePath) ? exePath : package.Logo?.LocalPath;
 
                         var xboxGame = new XboxGame(titleId, gameName, exePath ?? "", iconPath, aumid ?? "");
                         _allXboxGames.Add(xboxGame);

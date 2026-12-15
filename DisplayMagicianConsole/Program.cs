@@ -429,16 +429,15 @@ namespace DisplayMagicianConsole
                 Program.AppBackgroundTaskSemaphoreSlim.Release();
             }
 
-            if (result == ApplyProfileResult.RestoreFailed)
-                Console.WriteLine("The profile could not be applied and the original display settings could not be restored.");
             if (result == ApplyProfileResult.Busy)
                 Console.WriteLine("A display operation is already in progress in this Windows session. Try again when it finishes.");
 
             //taskToRun.RunSynchronously();
             //result = taskToRun.GetAwaiter().GetResult();                
-            if (result == ApplyProfileResult.WallpaperUnavailable)
+            string warning = ProfileRepository.GetApplyWarning(result);
+            if (warning != null)
             {
-                Console.Error.WriteLine(ProfileRepository.WallpaperUnavailableMessage);
+                Console.Error.WriteLine(warning);
                 Console.WriteLine($"Successfully applied the '{profile.Name}' display layout.");
             }
             else if (result == ApplyProfileResult.Successful)

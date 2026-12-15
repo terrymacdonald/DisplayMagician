@@ -68,7 +68,7 @@ for (let page = 1; page <= maxReleasePages && releases.length < maxReleases; pag
   const batch = await githubJson(`/repos/${repository}/releases?per_page=${releasesPerPage}&page=${page}`);
   if (!Array.isArray(batch) || batch.length > releasesPerPage) throw new Error("GitHub returned an invalid release list.");
 
-  const published = batch.filter(release => release?.draft === false);
+  const published = batch.filter(release => release?.draft === false && !/^test-/i.test(release.tag_name));
   releases.push(...published.slice(0, maxReleases - releases.length));
   if (batch.length < releasesPerPage) break;
   if (page === maxReleasePages && releases.length < maxReleases) {

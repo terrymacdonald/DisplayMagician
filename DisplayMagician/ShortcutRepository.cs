@@ -430,18 +430,9 @@ namespace DisplayMagician
         {
             try
             {
-                if (!File.Exists(_shortcutStorageJsonFullFileName) && !File.Exists(_shortcutStorageJsonFullFileName + ".bak")
-                    && Utils.OldFileVersionsExist(AppShortcutStoragePath, "Shortcuts_*.json")
-                    && !Utils.UpgradeOldFileVersions(AppShortcutStoragePath, "Shortcuts_*.json", _shortcutStorageJsonFileName))
-                    throw new IOException("The legacy shortcuts file could not be copied.");
-
-                List<ShortcutItem> shortcuts = AtomicFile.ReadWithBackup(_shortcutStorageJsonFullFileName, Encoding.Unicode, ReadShortcuts,
+                List<ShortcutItem> shortcuts = LoadShortcutFile(_shortcutStorageJsonFullFileName,
                     backup => MessageBox.Show(Program.AppMainForm, $"The Game Shortcuts file could not be loaded. Restore the validated backup at\n\n{backup}?",
-                        "Game Shortcuts Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes);
-
-                ConfigMigrationRunner.MigrationResult migration = ConfigMigrationRunner.MigrateShortcutProgramDelays(_shortcutStorageJsonFullFileName);
-                if (!migration.Success)
-                    throw new InvalidDataException(migration.Message);
+                        "Game Shortcuts Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes, out bool legacyAssignmentsReset);
 
                 foreach (ShortcutItem shortcut in shortcuts ?? Enumerable.Empty<ShortcutItem>())
                 {
@@ -452,6 +443,9 @@ namespace DisplayMagician
                 _allShortcuts = shortcuts ?? new List<ShortcutItem>();
                 _allShortcuts.Sort();
                 _shortcutsLoadFailed = false;
+                if (legacyAssignmentsReset)
+                    MessageBox.Show(Program.AppMainForm, "Your legacy game shortcuts were migrated. Select new display and audio profiles for the shortcuts that need them.",
+                        "Game Shortcuts Migrated", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return true;
             }
             catch (Exception ex)
@@ -468,6 +462,34 @@ namespace DisplayMagician
             }
         }
 
+        private static List<ShortcutItem> LoadShortcutFile(string fileName, Func<string, bool> confirmRestore, out bool legacyAssignmentsReset)
+        {
+            string directory = Path.GetDirectoryName(fileName);
+            if (!File.Exists(fileName) && !File.Exists(fileName + ".bak")
+                && Directory.Exists(directory))
+            {
+                string legacyFile = Directory.EnumerateFiles(directory, "Shortcuts_*.json")
+                    .OrderByDescending(File.GetLastWriteTimeUtc)
+                    .ThenByDescending(path => path, StringComparer.OrdinalIgnoreCase)
+                    .FirstOrDefault();
+                if (legacyFile != null)
+                {
+                    AtomicFile.WriteAllText(fileName, File.ReadAllText(legacyFile, Encoding.Unicode),
+                        Encoding.Unicode, json => ReadShortcuts(json));
+                    logger.Info($"ShortcutRepository/LoadShortcuts: Copied legacy shortcuts from {legacyFile}.");
+                }
+            }
+
+            List<ShortcutItem> shortcuts = AtomicFile.ReadWithBackup(fileName, Encoding.Unicode, ReadShortcuts, confirmRestore);
+
+            legacyAssignmentsReset = ConfigMigrationRunner.MigrateLegacyShortcuts(fileName);
+            ConfigMigrationRunner.MigrationResult migration = ConfigMigrationRunner.MigrateShortcutProgramDelays(fileName);
+            if (!migration.Success)
+                throw new InvalidDataException(migration.Message);
+
+            return shortcuts == null ? null : ReadShortcuts(File.ReadAllText(fileName, Encoding.Unicode));
+        }
+
         private static List<ShortcutItem> ReadShortcuts(string json)
         {
             JToken root = JToken.Parse(json);
@@ -475,7 +497,7 @@ namespace DisplayMagician
             if (root is JObject file)
             {
                 string version = file["ShortcutFileVersion"]?.ToString();
-                if (!string.IsNullOrWhiteSpace(version)
+                if (!string.IsNullOrWhiteSpace(version) && version != "2.6"
                     && (!int.TryParse(version, out int number) || number < 1 || number > int.Parse(CurrentShortcutFileVersion)))
                     throw new InvalidDataException($"Unsupported shortcut file version {version}.");
                 entries = file["Shortcuts"];
@@ -644,47 +666,6 @@ namespace DisplayMagician
             bool restoreAudio = false;
             Func<bool> restoreAudioEndpoints = null;
             bool cleanupComplete = false;
-            bool wallpaperRestoreFailed = false;
-            string displayRestoreCheckpoint = null;
-            string audioRestoreCheckpoint = null;
-            string restoreCheckpointId = $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}";
-
-            string SaveRestoreCheckpoint<TProfile>(string kind, TProfile originalProfile)
-            {
-                string path = Path.Combine(Program.AppDataPath, "Recovery", $"{restoreCheckpointId}-{kind}.json");
-                try
-                {
-                    string json = JsonConvert.SerializeObject(new { Shortcut = shortcutToUse.Name, SavedUtc = DateTime.UtcNow, Profile = originalProfile },
-                        Formatting.Indented, new JsonSerializerSettings
-                        {
-                            TypeNameHandling = TypeNameHandling.Auto,
-                            SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                        });
-                    AtomicFile.WriteAllText(path, json, Encoding.Unicode);
-                    return path;
-                }
-                catch (Exception ex)
-                {
-                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not save the original {kind} settings for {shortcutToUse.Name} to {path}.");
-                    return null;
-                }
-            }
-
-            void ClearRestoreCheckpoint(ref string path)
-            {
-                if (path == null)
-                    return;
-
-                try
-                {
-                    File.Delete(path);
-                    path = null;
-                }
-                catch (Exception ex)
-                {
-                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not remove the completed restore checkpoint at {path}.");
-                }
-            }
 
             // Run pre-game start/stop programs in UI Priority order (interleaved)
             List<(int Priority, string Name, List<Process> Processes, ProcessTreeMonitor Monitor)> startedProgramsForCleanup = new();
@@ -858,11 +839,9 @@ namespace DisplayMagician
                 }
 
                 // Audio endpoints supplied by HDMI or DisplayPort may disappear during display rollback.
-                bool audioEndpointsRestored = false;
                 try
                 {
-                    audioEndpointsRestored = restoreAudioEndpoints == null || restoreAudioEndpoints();
-                    if (!audioEndpointsRestored)
+                    if (restoreAudioEndpoints != null && !restoreAudioEndpoints())
                         failures.Add("Settings on one or more audio devices used by the shortcut could not be restored.");
                 }
                 catch (Exception ex)
@@ -900,11 +879,6 @@ namespace DisplayMagician
                     }
                 }
 
-                if (!restoreDisplay && !wallpaperRestoreFailed)
-                    ClearRestoreCheckpoint(ref displayRestoreCheckpoint);
-                if (!restoreAudio && audioEndpointsRestored)
-                    ClearRestoreCheckpoint(ref audioRestoreCheckpoint);
-
                 if (failures.Count > 0)
                 {
                     string message = string.Join(Environment.NewLine, failures);
@@ -939,17 +913,18 @@ namespace DisplayMagician
                 bool captured = currentDisplayProfile.CreateProfileFromCurrentDisplaySettings(captureWallpaper);
                 bool restoreLayout = !captured || !rollbackProfile.Equals(currentDisplayProfile);
                 if (!restoreLayout && Wallpaper.Matches(rollbackProfile.WallpaperConfiguration, currentDisplayProfile.WallpaperConfiguration))
-                {
-                    wallpaperRestoreFailed = false;
                     return true;
-                }
 
                 ApplyProfileResult rollbackResult = displayOperation.Apply(rollbackProfile, CancellationToken.None, restoreLayout);
+                if (ProfileRepository.IsVendorVerificationIncomplete(rollbackResult))
+                {
+                    logger.Warn($"ShortcutRepository/RunShortcut: The graphics driver settings for '{rollbackProfile.Name}' could not be verified during restoration.");
+                    return false;
+                }
                 if (ProfileRepository.IsLayoutApplied(rollbackResult))
                 {
-                    wallpaperRestoreFailed = rollbackResult == ApplyProfileResult.WallpaperUnavailable;
-                    if (wallpaperRestoreFailed)
-                        ReportWallpaperWarning("The original display layout was restored, but its wallpaper could not be restored.");
+                    if (rollbackResult == ApplyProfileResult.WallpaperUnavailable)
+                        ReportDisplayWarning("The original display layout was restored, but its wallpaper could not be restored.");
                     return true;
                 }
 
@@ -1138,7 +1113,7 @@ namespace DisplayMagician
                 }
             }
 
-            void ReportWallpaperWarning(string message)
+            void ReportDisplayWarning(string message, string title = "Wallpaper Unavailable")
             {
                 logger.Warn($"ShortcutRepository/RunShortcut: {shortcutToUse.Name}: {message}");
                 if (Program.IsWindowsSessionEnding)
@@ -1148,11 +1123,11 @@ namespace DisplayMagician
 
                 try
                 {
-                    new ToastContentBuilder().AddText("Wallpaper Unavailable").AddText(message).Show();
+                    new ToastContentBuilder().AddText(title).AddText(message).Show();
                 }
                 catch (Exception ex)
                 {
-                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not show the wallpaper warning for {shortcutToUse.Name}.");
+                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not show the display warning for {shortcutToUse.Name}.");
                 }
             }
 
@@ -1193,8 +1168,6 @@ namespace DisplayMagician
             if (changeDisplay && (changeLayout || !Wallpaper.Matches(displayProfile.WallpaperConfiguration, rollbackProfile.WallpaperConfiguration)))
             {
                 int timeout = Math.Clamp(Program.AppProgramSettings.DisplayProfileWaitSecs, 5, 120);
-                if (shortcutToUse.DisplayPermanence == ShortcutPermanence.Temporary && !cancelToken.IsCancellationRequested)
-                    displayRestoreCheckpoint = SaveRestoreCheckpoint("display", rollbackProfile);
                 while (!cancelToken.IsCancellationRequested)
                 {
                     bool restorePreviousAttempt = restoreDisplay;
@@ -1219,8 +1192,9 @@ namespace DisplayMagician
 
                     if (ProfileRepository.IsLayoutApplied(result) && (!timedOut || action == DisplayApplyFailureAction.Retry))
                     {
-                        if (result == ApplyProfileResult.WallpaperUnavailable)
-                            ReportWallpaperWarning(ProfileRepository.WallpaperUnavailableMessage);
+                        string warning = ProfileRepository.GetApplyWarning(result);
+                        if (warning != null)
+                            ReportDisplayWarning(warning, result == ApplyProfileResult.WallpaperUnavailable ? "Wallpaper Unavailable" : "Display Profile Applied With Warnings");
                         restoreDisplay = shortcutToUse.DisplayPermanence == ShortcutPermanence.Temporary;
                         break;
                     }
@@ -1250,11 +1224,7 @@ namespace DisplayMagician
                 return RunShortcutResult.Cancelled;
 
             if (!restoreDisplay)
-            {
-                if (!wallpaperRestoreFailed)
-                    ClearRestoreCheckpoint(ref displayRestoreCheckpoint);
                 displayOperation?.Dispose();
-            }
 
             AudioProfileItem targetAudio = changeAudio ? shortcutToUse.AudioProfileToUse.WithVolumeOverrides(
                 shortcutToUse.OverrideAudioSpeakerVolume ? shortcutToUse.OverrideAudioSpeakerVolumeLevel : null,
@@ -1268,17 +1238,12 @@ namespace DisplayMagician
                     && targetAudio.MatchesCurrentAudioSettings(currentAudioProfile.WindowsAudioConfig);
                 if (audioAlreadyApplied && shortcutToUse.AudioPermanence == ShortcutPermanence.Temporary
                     && !rollbackAudioProfile.MatchesCurrentAudioSettings(currentAudioProfile.WindowsAudioConfig))
-                {
                     restoreAudio = true;
-                    audioRestoreCheckpoint = SaveRestoreCheckpoint("audio", rollbackAudioProfile);
-                }
             }
 
             if (changeAudio && !audioAlreadyApplied)
             {
                 int timeout = Math.Clamp(Program.AppProgramSettings.AudioDeviceWaitSecs, 0, 120) * 1000;
-                if (shortcutToUse.AudioPermanence == ShortcutPermanence.Temporary && !cancelToken.IsCancellationRequested)
-                    audioRestoreCheckpoint = SaveRestoreCheckpoint("audio", rollbackAudioProfile);
                 while (!cancelToken.IsCancellationRequested)
                 {
                     restoreAudio = true;
@@ -2152,9 +2117,7 @@ namespace DisplayMagician
                     GameLibrary.LoadGamesInBackground();
                 }
 
-                Game gameToRun = GameLibrary.AllInstalledGamesInAllLibraries != null
-                    ? GameLibrary.GetAnyGameById(shortcutToUse.GameAppId)
-                    : null;
+                Game gameToRun = GameLibrary.GetGameById(shortcutToUse.GameLibrary, shortcutToUse.GameAppId);
 
                 // If the GameAppID is not null, then we've matched a game! Lets run it.
                 if (gameToRun != null)

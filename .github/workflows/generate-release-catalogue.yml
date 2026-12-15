@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   generate:
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'test-')
     runs-on: ubuntu-latest
     steps:
       # Release and workflow_dispatch triggers require this workflow file to

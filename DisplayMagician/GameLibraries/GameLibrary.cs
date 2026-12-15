@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using DisplayMagician;
 using DisplayMagician.AppLibraries;
@@ -139,6 +140,8 @@ namespace DisplayMagician.GameLibraries
             epicLibrary.AllInstalledGames.Clear();
             GogLibrary gogLibrary = GogLibrary.GetLibrary();
             gogLibrary.AllInstalledGames.Clear();
+            XboxLibrary xboxLibrary = XboxLibrary.GetLibrary();
+            xboxLibrary.AllInstalledGames.Clear();
 
             // Now lets prepare loading all the Steam games we have installed
             Action loadSteamGamesAction = new Action(() =>
@@ -261,6 +264,8 @@ namespace DisplayMagician.GameLibraries
             loadGamesActions.Add(loadOriginGamesAction);
             loadGamesActions.Add(loadEpicGamesAction);
             loadGamesActions.Add(loadGogGamesAction);
+            if (Program.AppHasPackageIdentity)
+                loadGamesActions.Add(() => xboxLibrary.LoadInstalledGames());
 
             try
             {
@@ -288,6 +293,7 @@ namespace DisplayMagician.GameLibraries
             GameLibrary.AllInstalledGamesInAllLibraries.AddRange(originLibrary.AllInstalledGames);
             GameLibrary.AllInstalledGamesInAllLibraries.AddRange(epicLibrary.AllInstalledGames);
             GameLibrary.AllInstalledGamesInAllLibraries.AddRange(gogLibrary.AllInstalledGames);
+            GameLibrary.AllInstalledGamesInAllLibraries.AddRange(xboxLibrary.AllInstalledGames);
 
             Program.AppGameList = GameLibrary.AllInstalledGamesInAllLibraries;
 
@@ -371,30 +377,22 @@ namespace DisplayMagician.GameLibraries
             GamesImagesLoaded = true;
         }
 
-        public static Game GetAnyGameById(string gameId)
+        public static Game GetAnyGameById(string gameId) => GetGameById(SupportedGameLibraryType.Unknown, gameId);
+
+        public static Game GetGameById(SupportedGameLibraryType library, string gameId)
         {
-            Game gameToUse = null;
-            foreach (Game game in GameLibrary.AllInstalledGamesInAllLibraries)
-            {
-                if (game.Id.Equals(gameId))
-                {
-                    gameToUse = game;
-                    break;
-                }
-            }
+            if (string.IsNullOrWhiteSpace(gameId) || AllInstalledGamesInAllLibraries == null)
+                return null;
 
-            if (gameToUse is Game)
-            {
-                logger.Info($"GameLibrary/GetGameById: Found {gameToUse.GameLibraryType} App {gameToUse.Name} from ID {gameId}");
-                return gameToUse;
-            }
-            else
-            {
-                logger.Info($"GameLibrary/GetGameById: Didn't find App with ID {gameId}");
-                return gameToUse;
-            }
+            Game game = AllInstalledGamesInAllLibraries.FirstOrDefault(candidate =>
+                (library == SupportedGameLibraryType.Unknown || candidate.GameLibraryType == library)
+                && string.Equals(candidate.Id, gameId, StringComparison.OrdinalIgnoreCase));
+            if (game == null && (library == SupportedGameLibraryType.Origin || library == SupportedGameLibraryType.Unknown))
+                game = AllInstalledGamesInAllLibraries.OfType<OriginGame>().FirstOrDefault(candidate => candidate.MatchesOfferId(gameId));
+            if (game == null)
+                logger.Info($"GameLibrary/GetGameById: Could not find game {gameId} in {library}.");
+            return game;
         }
-
 
         #endregion
 

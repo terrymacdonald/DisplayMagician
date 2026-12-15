@@ -932,7 +932,7 @@ namespace DisplayMagician
             }
         }
 
-        [DefaultValue("")]
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Include)]
         public ShortcutBitmap SelectedImage
         {
             get
@@ -947,7 +947,7 @@ namespace DisplayMagician
             }
         }
 
-        [DefaultValue(default(List<ShortcutBitmap>))]
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Include)]
         public List<ShortcutBitmap> AvailableImages
         {
             get
@@ -1592,7 +1592,7 @@ namespace DisplayMagician
                 // working shortcut temporarily invalid.
                 Game gameToValidate = Game;
                 if (DisplayMagician.GameLibraries.GameLibrary.GamesLoaded && DisplayMagician.GameLibraries.GameLibrary.AllInstalledGamesInAllLibraries != null)
-                    gameToValidate = DisplayMagician.GameLibraries.GameLibrary.GetAnyGameById(GameAppId);
+                    gameToValidate = DisplayMagician.GameLibraries.GameLibrary.GetGameById(GameLibrary, GameAppId);
 
                 bool hasAlternative = MonitorDifferentGameExe && System.IO.File.Exists(DifferentGameExeToMonitor);
                 if (gameToValidate == null || (!gameToValidate.IsInstalled && !hasAlternative))

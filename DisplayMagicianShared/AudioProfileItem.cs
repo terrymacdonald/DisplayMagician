@@ -453,48 +453,23 @@ namespace DisplayMagicianShared
 
             try
             {
-                List<WindowsAudioWrapper.Models.AudioEndpointReference> endpointsToCheck = new List<WindowsAudioWrapper.Models.AudioEndpointReference>();
+                if (WindowsAudioConfig == null)
+                    return unavailableAudioDeviceNames;
 
-                void AddIfNew(WindowsAudioWrapper.Models.AudioEndpointReference endpoint)
-                {
-                    if (endpoint != null && !String.IsNullOrEmpty(endpoint.DeviceId) &&
-                        !endpointsToCheck.Any(existingEndpoint => existingEndpoint.DeviceId == endpoint.DeviceId))
-                    {
-                        endpointsToCheck.Add(endpoint);
-                    }
-                }
-
-                string GetEndpointDisplayName(WindowsAudioWrapper.Models.AudioEndpointReference endpoint)
-                {
-                    if (!String.IsNullOrWhiteSpace(endpoint?.FriendlyName))
-                        return endpoint.FriendlyName;
-                    if (!String.IsNullOrWhiteSpace(endpoint?.DeviceId))
-                        return endpoint.DeviceId;
-                    return "Unknown Audio Device";
-                }
-
-                if (WindowsAudioConfig?.Playback != null)
-                {
-                    AddIfNew(WindowsAudioConfig.Playback.MultimediaDevice);
-                    AddIfNew(WindowsAudioConfig.Playback.CommunicationsDevice);
-                    AddIfNew(WindowsAudioConfig.Playback.ConsoleDevice);
-                }
-
-                if (WindowsAudioConfig?.Recording != null)
-                {
-                    AddIfNew(WindowsAudioConfig.Recording.MultimediaDevice);
-                    AddIfNew(WindowsAudioConfig.Recording.CommunicationsDevice);
-                    AddIfNew(WindowsAudioConfig.Recording.ConsoleDevice);
-                }
-
-                using (WindowsAudioController controller = new WindowsAudioController())
-                {
-                    foreach (WindowsAudioWrapper.Models.AudioEndpointReference endpoint in endpointsToCheck)
-                    {
-                        if (!controller.WaitForAudioDeviceToAppear(endpoint, Math.Max(1, deviceCheckTimeoutInMs)))
-                            unavailableAudioDeviceNames.Add(GetEndpointDisplayName(endpoint));
-                    }
-                }
+                using WindowsAudioController controller = new WindowsAudioController();
+                var unavailable = GetRequiredAudioEndpoints(WindowsAudioConfig)
+                    .Where(target => !controller.WaitForAudioDeviceToAppear(target.Reference, Math.Max(1, deviceCheckTimeoutInMs))).ToList();
+                var allowed = GetEndpointsAllowedToEnable(WindowsAudioConfig, unavailable);
+                var canEnable = allowed.Count > 0
+                    ? GetAudioEndpointStates(controller, AudioDeviceState.Disabled)
+                        .Where(endpoint => endpoint.State == AudioDeviceState.Disabled && allowed.TryGetValue(endpoint.DeviceId, out AudioFlow flow)
+                            && endpoint.Flow == flow)
+                        .Select(endpoint => endpoint.DeviceId)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                unavailableAudioDeviceNames.AddRange(unavailable
+                    .Where(target => !canEnable.Contains(target.Reference.DeviceId))
+                    .Select(target => string.IsNullOrWhiteSpace(target.Reference.FriendlyName) ? target.Reference.DeviceId : target.Reference.FriendlyName));
             }
             catch (Exception ex)
             {
@@ -549,106 +524,253 @@ namespace DisplayMagicianShared
             int timeoutInMs, int delayInMs, CancellationToken cancellationToken, out List<string> missingDeviceNames, out Func<bool> restoreEndpointSettings)
         {
             restoreEndpointSettings = null;
-            var endpoints = new List<WindowsAudioWrapper.Models.AudioEndpointReference>();
-            if (settings.Playback?.IsPlaybackEnabled == true)
-                endpoints.AddRange(new[] { settings.Playback.MultimediaDevice, settings.Playback.ConsoleDevice, settings.Playback.CommunicationsDevice });
-            if (settings.Recording?.IsRecordingEnabled == true)
-                endpoints.AddRange(new[] { settings.Recording.MultimediaDevice, settings.Recording.ConsoleDevice, settings.Recording.CommunicationsDevice });
+            missingDeviceNames = new List<string>();
+            settings.EnsureDefaults();
+            var pending = GetRequiredAudioEndpoints(settings)
+                .Where(target => !controller.WaitForAudioDeviceToAppear(target.Reference, 0)).ToList();
+            var pendingEnable = GetEndpointsAllowedToEnable(settings, pending);
 
-            // A zero timeout asks the wrapper to check the live device immediately.
-            var pending = endpoints.Where(endpoint => !string.IsNullOrWhiteSpace(endpoint?.DeviceId))
-                .DistinctBy(endpoint => endpoint.DeviceId, StringComparer.OrdinalIgnoreCase)
-                .Where(endpoint => !controller.WaitForAudioDeviceToAppear(endpoint, 0)).ToList();
-            Stopwatch wait = Stopwatch.StartNew();
-            int index = 0;
-            while (pending.Count > 0 && wait.ElapsedMilliseconds < timeoutInMs && !cancellationToken.IsCancellationRequested)
+            List<AudioEndpointVisibility> changedVisibility = new List<AudioEndpointVisibility>();
+            AudioProfile original = null;
+            AudioEndpointRollback endpointRollback = null;
+            bool applying = false;
+            bool applied = false;
+
+            bool RestoreFailedAttempt(IWindowsAudioController restoreController)
             {
-                int remaining = (int)Math.Max(0, timeoutInMs - wait.ElapsedMilliseconds);
-                if (controller.WaitForAudioDeviceToAppear(pending[index], Math.Min(250, remaining)))
-                    pending.RemoveAt(index);
-                else
-                    index++;
-                if (index >= pending.Count)
-                    index = 0;
-            }
+                bool settingsRestored = endpointRollback?.Restore() ?? true;
+                bool visibilityRestored = true;
+                if (applying)
+                {
+                    // Apply the original visibility by exact ID. Playback and recording settings are restored separately.
+                    var present = GetAudioEndpointStates(restoreController).ToDictionary(endpoint => endpoint.DeviceId, StringComparer.OrdinalIgnoreCase);
+                    var visibilityToRestore = original.EndpointVisibilities.Where(endpoint =>
+                        present.TryGetValue(endpoint.DeviceId, out AudioEndpointInfo current) && current.Flow == endpoint.Flow
+                        && current.State is AudioDeviceState.Active or AudioDeviceState.Disabled
+                        && (current.State == AudioDeviceState.Disabled) != endpoint.IsDisabled);
+                    var changed = visibilityToRestore.ToList();
+                    ApplyAudioVisibility(restoreController, changed, name);
+                    var live = GetAudioEndpointStates(restoreController).ToDictionary(endpoint => endpoint.DeviceId, StringComparer.OrdinalIgnoreCase);
+                    visibilityRestored = changed.All(endpoint => live.TryGetValue(endpoint.DeviceId, out AudioEndpointInfo current)
+                        && current.Flow == endpoint.Flow && current.State == (endpoint.IsDisabled ? AudioDeviceState.Disabled : AudioDeviceState.Active));
+                }
 
-            missingDeviceNames = pending.Where(endpoint => timeoutInMs <= 0 || !controller.WaitForAudioDeviceToAppear(endpoint, 0))
-                .Select(endpoint => string.IsNullOrWhiteSpace(endpoint.FriendlyName) ? endpoint.DeviceId : endpoint.FriendlyName)
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (cancellationToken.IsCancellationRequested)
-                return false;
-            if (missingDeviceNames.Count > 0)
-            {
-                SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Required devices for {name} are unavailable ({string.Join(", ", missingDeviceNames)}).");
-                return false;
+                bool preparedEndpointsRestored = RestorePreparedEndpoints(restoreController, changedVisibility, name);
+                bool routingRestored = AudioEndpointRollback.RestoreDefaultDevices(restoreController, original, name);
+                return settingsRestored && visibilityRestored && preparedEndpointsRestored && routingRestored;
             }
-
-            var validation = controller.ValidateProfile(settings);
-            if (validation?.Successful != true)
-            {
-                SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Windows rejected the settings in {name} before applying them.");
-                return false;
-            }
-
-            AudioProfile original = controller.GetCurrentProfile();
-            if (original == null)
-            {
-                SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Could not capture audio settings before applying {name}.");
-                return false;
-            }
-
-            AudioEndpointRollback endpointRollback = AudioEndpointRollback.Capture(controller, settings);
-            if (cancellationToken.IsCancellationRequested)
-                return false;
-            restoreEndpointSettings = endpointRollback.Restore;
 
             try
             {
-                if (controller.ApplyProfile(settings)?.Successful == true)
+                Stopwatch wait = Stopwatch.StartNew();
+                int index = 0;
+                while (pending.Count > 0 && !cancellationToken.IsCancellationRequested)
                 {
-                    int delay = Math.Max(0, delayInMs);
-                    if (cancellationToken.CanBeCanceled)
-                        cancellationToken.WaitHandle.WaitOne(delay);
+                    if (pendingEnable.Count > 0)
+                    {
+                        var disabled = GetAudioEndpointStates(controller, AudioDeviceState.Disabled).Where(endpoint =>
+                            endpoint.State == AudioDeviceState.Disabled && pendingEnable.TryGetValue(endpoint.DeviceId, out AudioFlow flow)
+                            && endpoint.Flow == flow).ToList();
+                        if (disabled.Count > 0)
+                        {
+                            original ??= controller.GetCurrentProfile();
+                            if (original == null || cancellationToken.IsCancellationRequested)
+                                return false;
+
+                            foreach (AudioEndpointInfo endpoint in disabled)
+                            {
+                                // Record the old state before any write, including a partial failure from Windows.
+                                changedVisibility.Add(AudioEndpointVisibility.FromEndpointInfo(endpoint));
+                                pendingEnable.Remove(endpoint.DeviceId);
+                            }
+                            if (!ApplyAudioVisibility(controller, disabled.Select(endpoint => new AudioEndpointVisibility
+                                { DeviceId = endpoint.DeviceId, Flow = endpoint.Flow, IsDisabled = false }), name))
+                                return false;
+                        }
+                    }
+
+                    int remaining = (int)Math.Max(0, timeoutInMs - wait.ElapsedMilliseconds);
+                    var target = pending[index];
+                    if (controller.WaitForAudioDeviceToAppear(target.Reference, Math.Min(250, remaining)))
+                    {
+                        pending.RemoveAt(index);
+                        pendingEnable.Remove(target.Reference.DeviceId);
+                    }
                     else
-                        Thread.Sleep(delay);
-                    return true;
+                    {
+                        index++;
+                    }
+                    if (index >= pending.Count)
+                        index = 0;
+                    if (remaining == 0)
+                        break;
                 }
-                SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Windows reported a failure applying {name}.");
+
+                missingDeviceNames = pending.Where(target => !controller.WaitForAudioDeviceToAppear(target.Reference, 0))
+                    .Select(target => string.IsNullOrWhiteSpace(target.Reference.FriendlyName) ? target.Reference.DeviceId : target.Reference.FriendlyName)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (cancellationToken.IsCancellationRequested)
+                    return false;
+                if (missingDeviceNames.Count > 0)
+                {
+                    SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Required devices for {name} are unavailable ({string.Join(", ", missingDeviceNames)}).");
+                    return false;
+                }
+
+                if (controller.ValidateProfile(settings)?.Successful != true)
+                {
+                    SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Windows rejected the settings in {name} before applying them.");
+                    return false;
+                }
+
+                original ??= controller.GetCurrentProfile();
+                if (original == null)
+                {
+                    SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Could not capture audio settings before applying {name}.");
+                    return false;
+                }
+
+                endpointRollback = AudioEndpointRollback.Capture(controller, settings);
+                if (cancellationToken.IsCancellationRequested)
+                    return false;
+
+                applying = true;
+                if (controller.ApplyProfile(settings)?.Successful != true)
+                {
+                    SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Windows reported a failure applying {name}.");
+                    return false;
+                }
+
+                applied = true;
+                restoreEndpointSettings = () =>
+                {
+                    if (!endpointRollback.Restore())
+                        return false;
+                    if (changedVisibility.Count == 0)
+                        return true;
+
+                    return WithAudioRestoreController(controller => RestorePreparedEndpoints(controller, changedVisibility, name), name);
+                };
+
+                int delay = Math.Max(0, delayInMs);
+                if (cancellationToken.CanBeCanceled)
+                    cancellationToken.WaitHandle.WaitOne(delay);
+                else
+                    Thread.Sleep(delay);
+                return true;
             }
             catch (Exception ex)
             {
                 SharedLogger.logger.Warn(ex, $"AudioProfileItem/TrySetActive: An error interrupted the application of {name}.");
+                return false;
             }
+            finally
+            {
+                if (!applied && (applying || changedVisibility.Count > 0))
+                {
+                    bool restored = false;
+                    try
+                    {
+                        restored = RestoreFailedAttempt(controller);
+                    }
+                    catch (Exception ex)
+                    {
+                        SharedLogger.logger.Warn(ex, $"AudioProfileItem/TrySetActive: Could not restore audio settings after applying {name}.");
+                    }
 
-            if (endpointRollback.Restore())
-                restoreEndpointSettings = null;
+                    if (!restored)
+                    {
+                        restoreEndpointSettings = () => WithAudioRestoreController(RestoreFailedAttempt, name);
+                        SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Audio rollback is incomplete for {name}.");
+                    }
+                }
+            }
+        }
 
-            // Endpoint settings are restored from their own snapshots. Reapply only the original defaults and visibility.
-            original.Playback.IsVolumeEnabled = false;
-            original.Playback.IsMuteEnabled = false;
-            original.Playback.IsFormatEnabled = false;
-            original.Playback.IsSpeakerConfigurationEnabled = false;
-            original.Playback.IsAudioEnhancementsEnabled = false;
-            original.Playback.IsChannelVolumeEnabled = false;
-            original.Recording.IsVolumeEnabled = false;
-            original.Recording.IsMuteEnabled = false;
-            original.Recording.IsFormatEnabled = false;
-            original.Recording.IsAudioEnhancementsEnabled = false;
-            original.Recording.IsChannelVolumeEnabled = false;
-            foreach (var endpoint in new[] { original.Playback.MultimediaDevice, original.Playback.ConsoleDevice, original.Playback.CommunicationsDevice,
-                original.Recording.MultimediaDevice, original.Recording.ConsoleDevice, original.Recording.CommunicationsDevice })
-                endpoint?.ApoFxProperties?.Clear();
+        private static IEnumerable<(AudioEndpointReference Reference, AudioFlow Flow)> GetRequiredAudioEndpoints(AudioProfile settings)
+        {
+            var targets = new List<(AudioEndpointReference Reference, AudioFlow Flow)>();
+            if (settings.Playback?.IsPlaybackEnabled == true)
+                targets.AddRange(new[] { settings.Playback.MultimediaDevice, settings.Playback.ConsoleDevice, settings.Playback.CommunicationsDevice }
+                    .Select(reference => (reference, AudioFlow.Render)));
+            if (settings.Recording?.IsRecordingEnabled == true)
+                targets.AddRange(new[] { settings.Recording.MultimediaDevice, settings.Recording.ConsoleDevice, settings.Recording.CommunicationsDevice }
+                    .Select(reference => (reference, AudioFlow.Capture)));
+            return targets.Where(target => !string.IsNullOrWhiteSpace(target.Reference?.DeviceId))
+                .DistinctBy(target => target.Reference.DeviceId, StringComparer.OrdinalIgnoreCase);
+        }
 
+        private static Dictionary<string, AudioFlow> GetEndpointsAllowedToEnable(AudioProfile settings,
+            IEnumerable<(AudioEndpointReference Reference, AudioFlow Flow)> targets)
+        {
+            var allowed = new Dictionary<string, AudioFlow>(StringComparer.OrdinalIgnoreCase);
+            if (settings.EndpointVisibilities == null || settings.EndpointVisibilities.Count == 0)
+                return allowed;
+
+            var savedVisibility = settings.EndpointVisibilities.Where(endpoint => !string.IsNullOrWhiteSpace(endpoint?.DeviceId))
+                .ToLookup(endpoint => endpoint.DeviceId, StringComparer.OrdinalIgnoreCase);
+            foreach (var target in targets)
+            {
+                if (target.Reference.Flow != AudioFlow.Unknown && target.Reference.Flow != target.Flow)
+                    continue;
+
+                var saved = savedVisibility[target.Reference.DeviceId]
+                    .Where(endpoint => endpoint.Flow == target.Flow || endpoint.Flow == AudioFlow.Unknown).ToList();
+                if (saved.Count > 0 && saved.All(endpoint => !endpoint.IsDisabled))
+                    allowed.Add(target.Reference.DeviceId, target.Flow);
+            }
+            return allowed;
+        }
+
+        private static bool WithAudioRestoreController(Func<IWindowsAudioController, bool> restore, string name)
+        {
             try
             {
-                if (controller.ApplyProfile(original)?.Successful != true)
-                    SharedLogger.logger.Error($"AudioProfileItem/TrySetActive: Windows could not fully restore the settings after {name} failed.");
+                using WindowsAudioController controller = new WindowsAudioController();
+                return restore(controller);
             }
             catch (Exception ex)
             {
-                SharedLogger.logger.Error(ex, $"AudioProfileItem/TrySetActive: Could not restore the settings after {name} failed.");
+                SharedLogger.logger.Warn(ex, $"AudioProfileItem/WithAudioRestoreController: Could not restore audio settings for {name}.");
+                return false;
             }
+        }
+
+        private static IEnumerable<AudioEndpointInfo> GetAudioEndpointStates(IWindowsAudioController controller, AudioDeviceState states = AudioDeviceState.All) =>
+            controller.GetPlaybackDevices(states).Concat(controller.GetRecordingDevices(states))
+                .Where(endpoint => !string.IsNullOrWhiteSpace(endpoint.DeviceId));
+
+        private static bool ApplyAudioVisibility(IWindowsAudioController controller, IEnumerable<AudioEndpointVisibility> visibility, string name)
+        {
+            var profile = new AudioProfile
+            {
+                // Only the captured Windows endpoint ID and direction may resolve these writes.
+                EndpointVisibilities = visibility.Select(endpoint => new AudioEndpointVisibility
+                    { DeviceId = endpoint.DeviceId, Flow = endpoint.Flow, IsDisabled = endpoint.IsDisabled }).ToList()
+            };
+            if (profile.EndpointVisibilities.Count == 0)
+                return true;
+
+            var result = controller.ApplyProfile(profile);
+            if (result?.Successful == true)
+                return true;
+
+            SharedLogger.logger.Warn($"AudioProfileItem/ApplyAudioVisibility: Windows could not apply endpoint visibility for {name}.");
             return false;
+        }
+
+        private static bool RestorePreparedEndpoints(IWindowsAudioController controller, List<AudioEndpointVisibility> changedVisibility, string name)
+        {
+            if (changedVisibility.Count == 0)
+                return true;
+
+            ApplyAudioVisibility(controller, changedVisibility, name);
+            var disabled = GetAudioEndpointStates(controller, AudioDeviceState.Disabled)
+                .Where(endpoint => endpoint.State == AudioDeviceState.Disabled)
+                .ToDictionary(endpoint => endpoint.DeviceId, StringComparer.OrdinalIgnoreCase);
+            changedVisibility.RemoveAll(endpoint => disabled.TryGetValue(endpoint.DeviceId, out AudioEndpointInfo current)
+                && current.Flow == endpoint.Flow);
+            return changedVisibility.Count == 0;
         }
 
         public string CreateCommand()

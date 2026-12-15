@@ -12,6 +12,7 @@ namespace DisplayMagician.GameLibraries
     public class OriginGame : Game
     {
         private string _originGameId;
+        private readonly string[] _offerIds;
         private string _originGameName;
         private string _originGameExePath;
         private string _originGameDir;
@@ -25,10 +26,16 @@ namespace DisplayMagician.GameLibraries
 
 
         public OriginGame(string originGameId, string originGameName, string originGameExePath, string originGameIconPath)
+            : this(originGameId, originGameName, originGameExePath, originGameIconPath, Array.Empty<string>())
+        {
+        }
+
+        internal OriginGame(string originGameId, string originGameName, string originGameExePath, string originGameIconPath, string[] offerIds)
         {
 
             //_gameRegistryKey = $@"{OriginLibrary.registryOriginInstallsKey}\\{OriginGameId}";
             _originGameId = originGameId;
+            _offerIds = offerIds;
             _originGameName = originGameName;
             _originGameExePath = originGameExePath;
             _originGameDir = Path.GetDirectoryName(originGameExePath);
@@ -197,12 +204,15 @@ namespace DisplayMagician.GameLibraries
             return name;
         }
 
+        internal bool MatchesOfferId(string id) => _offerIds.Contains(id, StringComparer.OrdinalIgnoreCase);
+
         public override bool Start(out List<Process> processesStarted, string gameArguments = "", ProcessPriority priority = ProcessPriority.Normal, int timeout = 20, bool runExeAsAdmin = false)
         {
             processesStarted = new List<Process>();
             BeginProcessTreeMonitoring(timeout);
 
-            string address = $"origin2://game/launch?offerIds={Id}";
+            string offerIds = _offerIds.Length > 0 ? string.Join(",", _offerIds.Select(Uri.EscapeDataString)) : Uri.EscapeDataString(Id);
+            string address = $"origin2://game/launch?offerIds={offerIds}";
             if (!string.IsNullOrWhiteSpace(gameArguments))
                 address += "&cmdParams=" + Uri.EscapeDataString(gameArguments);
 

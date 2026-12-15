@@ -12,6 +12,7 @@ using System.Web;
 using System.Diagnostics;
 using System.Text;
 using DisplayMagician.Processes;
+using DisplayMagician.AppLibraries;
 
 namespace DisplayMagician.GameLibraries
 {
@@ -28,6 +29,7 @@ namespace DisplayMagician.GameLibraries
         private List<Game> _allOriginGames = new List<Game>();
         private string OriginAppIdRegex = @"^[0-9A-F]{1,10}$";
         private string _originExe;
+        private string _eaAppExe;
         private string _originPath;
         private string _originLocalContent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Origin");
         private bool _isOriginInstalled = false;
@@ -48,11 +50,15 @@ namespace DisplayMagician.GameLibraries
 
         private OriginLibrary()
         {
+            _eaAppExe = FindEaAppExecutable();
+            if (_eaAppExe != null)
+                _originProcessList.Add("EADesktop");
+
             try
             {
                 logger.Trace($"OriginLibrary/OriginLibrary: Origin launcher registry key = HKLM\\{registryOriginLauncherKey}");
                 // Find the OriginExe location, and the OriginPath for later
-                RegistryKey OriginInstallKey = Registry.LocalMachine.OpenSubKey(registryOriginLauncherKey, RegistryKeyPermissionCheck.ReadSubTree);
+                using RegistryKey OriginInstallKey = Registry.LocalMachine.OpenSubKey(registryOriginLauncherKey, RegistryKeyPermissionCheck.ReadSubTree);
                 if (OriginInstallKey == null)
                 {
                     logger.Info($"OriginLibrary/OriginLibrary: Origin library is not installed!");
@@ -117,7 +123,7 @@ namespace DisplayMagician.GameLibraries
         { 
             get 
             {
-                return "Origin";
+                return _eaAppExe != null ? "EA app" : "Origin";
             } 
         }
 
@@ -133,7 +139,7 @@ namespace DisplayMagician.GameLibraries
         {
             get
             {
-                return _originExe;
+                return _eaAppExe ?? _originExe;
             }
         }
 
@@ -141,7 +147,7 @@ namespace DisplayMagician.GameLibraries
         {
             get
             {
-                return _originPath;
+                return _eaAppExe != null ? Path.GetDirectoryName(_eaAppExe) : _originPath;
             }
         }
 
@@ -149,7 +155,7 @@ namespace DisplayMagician.GameLibraries
         {
             get
             {
-                return _isOriginInstalled;
+                return _eaAppExe != null || _isOriginInstalled;
             }
 
         }
@@ -430,23 +436,211 @@ namespace DisplayMagician.GameLibraries
         }
 
 
+        private string FindEaAppExecutable()
+        {
+            string defaultPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Electronic Arts", "EA Desktop", "EA Desktop", "EADesktop.exe");
+            if (File.Exists(defaultPath))
+                return defaultPath;
+
+            const string appPathKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\EADesktop.exe";
+            try
+            {
+                foreach (RegistryView view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+                {
+                    using RegistryKey root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+                    using RegistryKey appPath = root.OpenSubKey(appPathKey);
+                    string executable = (appPath?.GetValue(null) as string)?.Trim('"');
+                    if (File.Exists(executable))
+                        return executable;
+                }
+
+                foreach (UninstallProgram program in UninstallProgram.GetUnistallProgramsList())
+                {
+                    if ((string.Equals(program.DisplayName, "EA app", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(program.DisplayName, "EA Desktop", StringComparison.OrdinalIgnoreCase))
+                        && !string.IsNullOrWhiteSpace(program.InstallLocation))
+                    {
+                        string installPath = program.InstallLocation.Trim('"');
+                        foreach (string candidate in new[] { Path.Combine(installPath, "EADesktop.exe"), Path.Combine(installPath, "EA Desktop", "EADesktop.exe") })
+                        {
+                            if (File.Exists(candidate))
+                                return candidate;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+            {
+                logger.Warn(ex, "OriginLibrary/FindEaAppExecutable: Could not read EA app installation records.");
+            }
+            return null;
+        }
+
+        private void LoadEaAppGames()
+        {
+            var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "EA Games")
+            };
+            string settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Electronic Arts", "EA Desktop");
+            try
+            {
+                if (Directory.Exists(settingsPath))
+                {
+                    foreach (string file in Directory.EnumerateFiles(settingsPath, "user_*.ini"))
+                    {
+                        try
+                        {
+                            foreach (string line in File.ReadLines(file))
+                            {
+                                int separator = line.IndexOf('=');
+                                if (separator <= 0 || !line[..separator].Trim().Equals("user.downloadinplacedir", StringComparison.OrdinalIgnoreCase))
+                                    continue;
+                                string root = Environment.ExpandEnvironmentVariables(line[(separator + 1)..].Trim().Trim('"'));
+                                if (Path.IsPathFullyQualified(root))
+                                    roots.Add(root);
+                            }
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            logger.Warn(ex, $"OriginLibrary/LoadEaAppGames: Could not read EA app settings at {file}.");
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.Warn(ex, $"OriginLibrary/LoadEaAppGames: Could not enumerate EA app settings in {settingsPath}.");
+            }
+
+            var installs = new Dictionary<string, UninstallProgram>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (UninstallProgram program in UninstallProgram.GetUnistallProgramsList())
+                {
+                    string directory = program.InstallLocation?.Trim().Trim('"');
+                    if (Path.IsPathFullyQualified(directory ?? string.Empty))
+                        installs.TryAdd(Path.TrimEndingDirectorySeparator(directory), program);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+            {
+                logger.Warn(ex, "OriginLibrary/LoadEaAppGames: Could not read installed game locations from the registry.");
+            }
+
+            foreach (string root in roots)
+            {
+                try
+                {
+                    if (Directory.Exists(root))
+                    {
+                        foreach (string directory in Directory.EnumerateDirectories(root))
+                            installs.TryAdd(directory, null);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    logger.Warn(ex, $"OriginLibrary/LoadEaAppGames: Could not scan EA app games in {root}.");
+                }
+            }
+
+            foreach (var install in installs)
+            {
+                try
+                {
+                    string manifestPath = Path.Combine(install.Key, "__Installer", "installerdata.xml");
+                    if (!File.Exists(manifestPath))
+                        continue;
+                    OriginGame game = ReadEaAppGame(manifestPath, install.Key, install.Value?.DisplayName, install.Value?.DisplayIcon);
+                    if (game != null && !_allOriginGames.OfType<OriginGame>().Any(installed => installed.MatchesOfferId(game.Id)
+                        || string.Equals(installed.Id, game.Id, StringComparison.OrdinalIgnoreCase)))
+                        _allOriginGames.Add(game);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException or ArgumentException or SecurityException)
+                {
+                    logger.Warn(ex, $"OriginLibrary/LoadEaAppGames: Could not read EA app game metadata in {install.Key}.");
+                }
+            }
+
+            logger.Info($"OriginLibrary/LoadEaAppGames: Found {_allOriginGames.Count} installed EA app games.");
+        }
+
+        internal OriginGame ReadEaAppGame(string manifestPath, string installDirectory, string displayName, string displayIcon)
+        {
+            XDocument manifest = XDocument.Load(manifestPath);
+            string[] offerIds = manifest.Descendants("contentIDs").Elements("contentID")
+                .Select(id => id.Value.Trim())
+                .Where(id => Regex.IsMatch(id, @"^[A-Za-z0-9_.:-]+$"))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            if (offerIds.Length == 0)
+                return null;
+
+            foreach (XElement launcher in manifest.Descendants("runtime").Elements("launcher")
+                .OrderByDescending(launcher => launcher.Element("requires64BitOS")?.Value == "1"))
+            {
+                string gamePath = launcher.Element("filePath")?.Value.Trim();
+                if (string.IsNullOrEmpty(gamePath))
+                    continue;
+                if (gamePath.StartsWith("[", StringComparison.Ordinal))
+                {
+                    // The manifest may still reference an old Origin registry key. Its suffix is relative to this installation.
+                    int bracket = gamePath.IndexOf(']');
+                    if (bracket < 0)
+                        continue;
+                    gamePath = gamePath[(bracket + 1)..].TrimStart('\\', '/');
+                }
+
+                string executable = Path.GetFullPath(Path.Combine(installDirectory, gamePath));
+                if (IsInstalledGameExecutable(installDirectory, executable))
+                    return CreateGame(executable);
+            }
+
+            // Some titles only identify their executable in Windows' installed-app listing.
+            if (!string.IsNullOrWhiteSpace(displayIcon))
+            {
+                string executable = Regex.Replace(displayIcon, @",\s*-?\d+$", "").Trim().Trim('"');
+                if (IsInstalledGameExecutable(installDirectory, executable))
+                    return CreateGame(executable);
+            }
+            return null;
+
+            OriginGame CreateGame(string executable)
+            {
+                string name = manifest.XPathSelectElement("/DiPManifest/gameTitles/gameTitle[@locale='en_US']")?.Value
+                    ?? manifest.XPathSelectElement("/game/metadata/localeInfo[@locale='en_US']/title")?.Value
+                    ?? displayName ?? Path.GetFileName(installDirectory);
+                return new OriginGame(offerIds[0], name, executable, executable, offerIds);
+            }
+        }
+
+        private static bool IsInstalledGameExecutable(string installDirectory, string executable)
+        {
+            if (!Path.IsPathFullyQualified(executable) || !Path.GetExtension(executable).Equals(".exe", StringComparison.OrdinalIgnoreCase)
+                || !File.Exists(executable))
+                return false;
+
+            // Compare the executable against the game's full path, including the directory boundary.
+            string directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(installDirectory)) + Path.DirectorySeparatorChar;
+            return Path.GetFullPath(executable).StartsWith(directory, StringComparison.OrdinalIgnoreCase);
+        }
+
         public override bool LoadInstalledGames()
         {
             try
             {
+                if (_eaAppExe != null)
+                    LoadEaAppGames();
                 if (!_isOriginInstalled)
-                {
-                    logger.Info($"OriginLibrary/LoadInstalledGames: Origin library is not installed");
-                    return false;
-                }
+                    return _eaAppExe != null;
 
                 var localContentPath = Path.Combine(_originLocalContent, "LocalContent");
                 logger.Trace($"OriginLibrary/LoadInstalledGames: Looking for Local Content in {localContentPath}");
 
                 if (!Directory.Exists(localContentPath))
                 {
-                    logger.Warn($"OriginLibrary/LoadInstalledGames: No Origin games installed in the Origin library");
-                    return false;
+                    logger.Trace("OriginLibrary/LoadInstalledGames: No legacy Origin manifests were found.");
+                    return true;
                 }
 
                 logger.Trace($"OriginLibrary/LoadInstalledGames: Local Content Directory {localContentPath} exists!");
@@ -457,8 +651,8 @@ namespace DisplayMagician.GameLibraries
 
                 if (packages.Length == 0)
                 {
-                    logger.Warn($"OriginLibrary/LoadInstalledGames: No Origin games installed in the Origin library");
-                    return false;
+                    logger.Trace("OriginLibrary/LoadInstalledGames: No legacy Origin manifests were found.");
+                    return true;
                 }
 
                 // Fix: Clean list collection index beforehand to completely avoid catalog duplication leaks on re-scans
@@ -636,7 +830,9 @@ namespace DisplayMagician.GameLibraries
 
                             originGame.GameIconPath = originGame.GameExePath;
 
-                            _allOriginGames.Add(new OriginGame(originGame.GameID, originGame.GameName, originGame.GameExePath, originGame.GameIconPath));
+                            if (!_allOriginGames.OfType<OriginGame>().Any(game => game.MatchesOfferId(originGame.GameID)
+                                || string.Equals(game.Id, originGame.GameID, StringComparison.OrdinalIgnoreCase)))
+                                _allOriginGames.Add(new OriginGame(originGame.GameID, originGame.GameName, originGame.GameExePath, originGame.GameIconPath));
                         }
                         else
                         {
@@ -704,6 +900,9 @@ namespace DisplayMagician.GameLibraries
 
         private string GetActualFilePath(string gameFilePath)
         {            
+            if (string.IsNullOrWhiteSpace(gameFilePath))
+                return null;
+
             string originGameInstallLocation = "";
             // Check whether gameFilePath contains a registry key! Cause if it does we need to lookup the path there instead
             if (gameFilePath.StartsWith("[HKEY_LOCAL_MACHINE"))
