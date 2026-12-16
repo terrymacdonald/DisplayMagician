@@ -173,14 +173,16 @@ namespace DisplayMagician.UIForms
             col_title.HeaderText = "Message";
             col_title.Name = "col_title";
             col_title.ReadOnly = true;
+            col_title.SortMode = System.Windows.Forms.DataGridViewColumnSortMode.NotSortable;
             // 
             // col_published
             // 
             col_published.AutoSizeMode = System.Windows.Forms.DataGridViewAutoSizeColumnMode.None;
-            col_published.HeaderText = "Published";
+            col_published.HeaderText = "Date";
             col_published.Name = "col_published";
             col_published.ReadOnly = true;
             col_published.Resizable = System.Windows.Forms.DataGridViewTriState.False;
+            col_published.SortMode = System.Windows.Forms.DataGridViewColumnSortMode.NotSortable;
             col_published.Width = 125;
             // 
             // panelListHeader

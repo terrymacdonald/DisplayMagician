@@ -1887,8 +1887,11 @@ namespace DisplayMagician {
 
         public static void SetMessageReadState(IEnumerable<string> ids, bool isRead)
         {
-            EnsureMessageSyncService().SetReadState(ids, isRead);
+            TrySetMessageReadState(ids, isRead);
         }
+
+        internal static bool TrySetMessageReadState(IEnumerable<string> ids, bool isRead)
+            => EnsureMessageSyncService().SetReadState(ids, isRead);
 
         public static void RefreshMessageIndicators()
         {

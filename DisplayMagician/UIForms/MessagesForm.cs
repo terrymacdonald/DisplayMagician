@@ -17,6 +17,7 @@ namespace DisplayMagician.UIForms
 
         private WebView2 webView;
         private readonly bool _selectNewestUnreadOnLoad;
+        private readonly Font _unreadFont;
 
         private List<LocalMessage> _messages = new List<LocalMessage>();
         private bool _isUpdatingList = false;
@@ -29,6 +30,8 @@ namespace DisplayMagician.UIForms
         {
             _selectNewestUnreadOnLoad = selectNewestUnreadOnLoad;
             InitializeComponent();
+            _unreadFont = new Font(dgv_messages.Font, FontStyle.Bold);
+            Disposed += (_, _) => _unreadFont.Dispose();
             dgv_messages.DefaultCellStyle.BackColor = Color.White;
             dgv_messages.DefaultCellStyle.ForeColor = Color.Black;
             dgv_messages.DefaultCellStyle.SelectionBackColor = SystemColors.Highlight;
@@ -55,8 +58,15 @@ namespace DisplayMagician.UIForms
                 _isUpdatingList = false;
             }
 
-            dgv_messages.ClearSelection();
-            SelectInitialMessageIfNeeded();
+            if (!IsDisposed && !Disposing)
+                SelectInitialMessage(_selectNewestUnreadOnLoad);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (dgv_messages.Rows.Count > 0)
+                dgv_messages.Focus();
         }
 
         private async Task InitializeWebViewIfNeededAsync()
@@ -91,11 +101,10 @@ namespace DisplayMagician.UIForms
             _isUpdatingList = true;
             try
             {
-                _messages = Program.GetStoredMessages();
+                _messages = Program.GetStoredMessages()
+                    .OrderByDescending(message => message.PublishedUtc ?? message.ReceivedUtc)
+                    .ToList();
                 dgv_messages.Rows.Clear();
-
-                Font unreadFont = new Font(dgv_messages.Font, FontStyle.Bold);
-                Font readFont = new Font(dgv_messages.Font, FontStyle.Regular);
 
                 foreach (LocalMessage message in _messages)
                 {
@@ -107,7 +116,7 @@ namespace DisplayMagician.UIForms
                         DefaultCellStyle = new DataGridViewCellStyle
                         {
                             BackColor = Color.White,
-                            Font = message.IsRead ? readFont : unreadFont,
+                            Font = message.IsRead ? null : _unreadFont,
                             ForeColor = Color.Black,
                             SelectionBackColor = SystemColors.Highlight,
                             SelectionForeColor = SystemColors.HighlightText,
@@ -124,8 +133,7 @@ namespace DisplayMagician.UIForms
                     dgv_messages.Rows.Add(row);
                 }
 
-                int unreadCount = _messages.Count(m => !m.IsRead);
-                lbl_count.Text = $"{_messages.Count} messages ({unreadCount} unread)";
+                UpdateMessageCount();
             }
             finally
             {
@@ -135,44 +143,17 @@ namespace DisplayMagician.UIForms
 
         private void dgv_messages_SelectionChanged(object sender, EventArgs e)
         {
-            if (_isUpdatingList)
-            {
-                return;
-            }
+            if (!_isUpdatingList)
+                OpenSelectedMessage();
+        }
 
-            if (dgv_messages.SelectedRows.Count == 0)
-            {
-                panel_release_header.Visible = false;
-                return;
-            }
-
-            List<string> selectedIds = dgv_messages.SelectedRows
-                .Cast<DataGridViewRow>()
-                .Select(row => (row.Tag as LocalMessage)?.Id)
-                .Where(n => !string.IsNullOrWhiteSpace(n))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            try
-            {
-                _isUpdatingList = true;
-                Program.SetMessageReadState(selectedIds, true);
-                LoadMessagesIntoList();
-                RestoreSelection(selectedIds);
-            }
-            finally
-            {
-                _isUpdatingList = false;
-            }
-
-            if (dgv_messages.SelectedRows.Count > 0)
-            {
-                LocalMessage selectedMessage = dgv_messages.SelectedRows[0].Tag as LocalMessage;
-                ConfigureReleaseHeader(selectedMessage);
-                RenderMessage(selectedMessage);
-            }
-
-            Program.RefreshMessageIndicators();
+        private void OpenSelectedMessage()
+        {
+            DataGridViewRow row = dgv_messages.SelectedRows.Count == 1 ? dgv_messages.SelectedRows[0] : null;
+            LocalMessage message = row?.Tag as LocalMessage;
+            ConfigureReleaseHeader(message);
+            RenderMessage(message);
+            SetReadState(row, isRead: true);
         }
 
         private void btn_mark_read_Click(object sender, EventArgs e)
@@ -216,31 +197,31 @@ namespace DisplayMagician.UIForms
                 return;
             }
 
-            List<string> selectedIds = dgv_messages.SelectedRows
-                .Cast<DataGridViewRow>()
-                .Select(row => (row.Tag as LocalMessage)?.Id)
-                .Where(n => !string.IsNullOrWhiteSpace(n))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            if (dgv_messages.SelectedRows.Count == 1)
+                SetReadState(dgv_messages.SelectedRows[0], isRead);
+        }
 
-            if (selectedIds.Count == 0)
+        private void SetReadState(DataGridViewRow row, bool isRead)
+        {
+            if (row?.Tag is not LocalMessage message || message.IsRead == isRead)
+                return;
+
+            if (!Program.TrySetMessageReadState(new[] { message.Id }, isRead))
             {
+                logger.Warn($"MessagesForm/SetReadState: Could not change the read state of message '{message.Id}' to {isRead}.");
                 return;
             }
 
-            try
-            {
-                _isUpdatingList = true;
-                Program.SetMessageReadState(selectedIds, isRead);
-                LoadMessagesIntoList();
-                RestoreSelection(selectedIds);
-            }
-            finally
-            {
-                _isUpdatingList = false;
-            }
-
+            message.IsRead = isRead;
+            row.DefaultCellStyle.Font = isRead ? null : _unreadFont;
+            UpdateMessageCount();
             Program.RefreshMessageIndicators();
+        }
+
+        private void UpdateMessageCount()
+        {
+            int unreadCount = _messages.Count(message => !message.IsRead);
+            lbl_count.Text = $"{_messages.Count} messages ({unreadCount} unread)";
         }
 
         private bool IsApplicableReleaseAnnouncement(LocalMessage message)
@@ -288,41 +269,28 @@ namespace DisplayMagician.UIForms
             }
         }
 
-        private void RestoreSelection(List<string> selectedIds)
+        private void SelectInitialMessage(bool preferUnread = false)
         {
-            foreach (DataGridViewRow row in dgv_messages.Rows)
-            {
-                LocalMessage message = row.Tag as LocalMessage;
-                if (message != null && selectedIds.Contains(message.Id, StringComparer.OrdinalIgnoreCase))
-                {
-                    row.Selected = true;
-                }
-            }
-        }
-
-        private void SelectInitialMessageIfNeeded()
-        {
-            if (dgv_messages.Rows.Count == 0)
-            {
-                return;
-            }
-
-            DataGridViewRow rowToSelect = dgv_messages.Rows[0];
             bool wasUpdatingList = _isUpdatingList;
             _isUpdatingList = true;
             try
             {
-                rowToSelect.Selected = true;
-                dgv_messages.CurrentCell = rowToSelect.Cells[0];
-                dgv_messages.FirstDisplayedScrollingRowIndex = rowToSelect.Index;
-                LocalMessage messageToRender = rowToSelect.Tag as LocalMessage;
-                ConfigureReleaseHeader(messageToRender);
-                RenderMessage(messageToRender);
+                dgv_messages.ClearSelection();
+                if (dgv_messages.Rows.Count > 0)
+                {
+                    int rowIndex = preferUnread ? _messages.FindIndex(message => !message.IsRead) : 0;
+                    DataGridViewRow row = dgv_messages.Rows[Math.Max(0, rowIndex)];
+                    dgv_messages.CurrentCell = row.Cells[0];
+                    row.Selected = true;
+                    dgv_messages.FirstDisplayedScrollingRowIndex = row.Index;
+                }
             }
             finally
             {
                 _isUpdatingList = wasUpdatingList;
             }
+
+            OpenSelectedMessage();
         }
 
         private void RenderMessage(LocalMessage message)
@@ -404,20 +372,16 @@ namespace DisplayMagician.UIForms
             try
             {
                 await Program.CheckForNewMessagesAsync(this);
-                LoadMessagesIntoList();
-                if (dgv_messages.Rows.Count > 0)
+                if (!IsDisposed && !Disposing)
                 {
-                    DataGridViewRow firstRow = dgv_messages.Rows[0];
-                    firstRow.Selected = true;
-                    dgv_messages.CurrentCell = firstRow.Cells[0];
-                    LocalMessage firstMessage = firstRow.Tag as LocalMessage;
-                    ConfigureReleaseHeader(firstMessage);
-                    RenderMessage(firstMessage);
+                    LoadMessagesIntoList();
+                    SelectInitialMessage();
                 }
             }
             finally
             {
-                btn_check_for_new_messages.Enabled = true;
+                if (!IsDisposed && !Disposing)
+                    btn_check_for_new_messages.Enabled = true;
             }
         }
     }
