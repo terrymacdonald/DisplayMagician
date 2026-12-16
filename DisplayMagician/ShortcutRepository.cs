@@ -74,6 +74,9 @@ namespace DisplayMagician
         #region Class Constructors
         static ShortcutRepository()
         {
+            foreach (Type gameType in new[] { typeof(Game), typeof(SteamGame), typeof(UplayGame), typeof(EpicGame), typeof(GogGame), typeof(OriginGame), typeof(XboxGame), typeof(App), typeof(LocalApp) })
+                DisplayMagicianSerializationBinder.RegisterAllowedType(gameType);
+
             // Load the Shortcuts from storage
             try
             {
@@ -430,8 +433,12 @@ namespace DisplayMagician
             try
             {
                 List<ShortcutItem> shortcuts = LoadShortcutFile(_shortcutStorageJsonFullFileName,
-                    backup => MessageBox.Show(Program.AppMainForm, $"The Game Shortcuts file could not be loaded. Restore the validated backup at\n\n{backup}?",
-                        "Game Shortcuts Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes, out bool legacyAssignmentsReset);
+                    backup =>
+                    {
+                        Program.CloseSplashScreen();
+                        return MessageBox.Show(Program.AppMainForm, $"The Game Shortcuts file could not be loaded. Restore the validated backup at\n\n{backup}?",
+                            "Game Shortcuts Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+                    }, out bool legacyAssignmentsReset);
 
                 foreach (ShortcutItem shortcut in shortcuts ?? Enumerable.Empty<ShortcutItem>())
                 {
@@ -451,6 +458,7 @@ namespace DisplayMagician
             {
                 _shortcutsLoadFailed = true;
                 logger.Error(ex, $"ShortcutRepository/LoadShortcuts: Could not load {_shortcutStorageJsonFullFileName}.");
+                Program.CloseSplashScreen();
                 MessageBox.Show(Program.AppMainForm, $"The Game Shortcuts could not be loaded from\n\n{_shortcutStorageJsonFullFileName}\n\nThe file has been preserved. Restore a backup and restart DisplayMagician to edit shortcuts.",
                     "Error Loading Game Shortcuts", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;

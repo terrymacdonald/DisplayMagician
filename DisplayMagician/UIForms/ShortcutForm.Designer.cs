@@ -55,7 +55,7 @@ namespace DisplayMagician.UIForms
             cb_override_microphone_volume = new System.Windows.Forms.CheckBox();
             cb_override_speaker_volume = new System.Windows.Forms.CheckBox();
             lbl_audio_profiles = new System.Windows.Forms.Label();
-            lb_audio_profiles = new System.Windows.Forms.ListBox();
+            lb_audio_profiles = new AudioProfileListBox();
             btn_delete_audio_profile = new System.Windows.Forms.Button();
             btn_create_audio_profile = new System.Windows.Forms.Button();
             btn_update_audio_profile = new System.Windows.Forms.Button();
@@ -1684,7 +1684,7 @@ namespace DisplayMagician.UIForms
         private System.Windows.Forms.Label lbl_audio_access_warning;
         private System.Windows.Forms.LinkLabel lnk_open_microphone_settings;
         private System.Windows.Forms.Label lbl_audio_profiles;
-        private System.Windows.Forms.ListBox lb_audio_profiles;
+        private AudioProfileListBox lb_audio_profiles;
         private System.Windows.Forms.Button btn_create_audio_profile;
         private System.Windows.Forms.Button btn_update_audio_profile;
         private System.Windows.Forms.Button btn_delete_audio_profile;

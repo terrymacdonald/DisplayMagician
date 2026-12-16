@@ -2485,6 +2485,7 @@ namespace DisplayMagician.UIForms
                 lb_audio_profiles.Items.Add(audioProfile);
             }
 
+            lb_audio_profiles.RefreshInUseProfile();
             RefreshAudioAccessWarning();
         }
 
@@ -2505,6 +2506,7 @@ namespace DisplayMagician.UIForms
         {
             base.OnActivated(e);
             Program.RefreshAudioAccessStatus();
+            lb_audio_profiles.RefreshInUseProfile();
             RefreshAudioAccessWarning();
         }
 
@@ -2521,57 +2523,26 @@ namespace DisplayMagician.UIForms
             }
         }
 
-        private void SetAudioProfileUiEnabled(bool enabled)
-        {
-            gb_selected_audio_settings.Enabled = enabled;
-        }
-
-        private string PromptForAudioProfileName(string title, string currentValue = "")
-        {
-            using (Form prompt = new Form())
-            {
-                prompt.Width = 520;
-                prompt.Height = 180;
-                prompt.FormBorderStyle = FormBorderStyle.FixedDialog;
-                prompt.Text = title;
-                prompt.StartPosition = FormStartPosition.CenterParent;
-                prompt.MinimizeBox = false;
-                prompt.MaximizeBox = false;
-
-                Label textLabel = new Label() { Left = 12, Top = 12, Width = 480, Text = "Audio Profile name:" };
-                TextBox inputBox = new TextBox() { Left = 12, Top = 40, Width = 480, Text = currentValue ?? string.Empty };
-                Button confirmation = new Button() { Text = "OK", Left = 326, Width = 80, Top = 80, DialogResult = DialogResult.OK };
-                Button cancel = new Button() { Text = "Cancel", Left = 412, Width = 80, Top = 80, DialogResult = DialogResult.Cancel };
-
-                prompt.Controls.Add(textLabel);
-                prompt.Controls.Add(inputBox);
-                prompt.Controls.Add(confirmation);
-                prompt.Controls.Add(cancel);
-                prompt.AcceptButton = confirmation;
-                prompt.CancelButton = cancel;
-
-                return prompt.ShowDialog(this) == DialogResult.OK ? inputBox.Text?.Trim() : string.Empty;
-            }
-        }
-
         private void cb_dont_change_audio_CheckedChanged(object sender, EventArgs e)
         {
             if (_loadedShortcut)
                 _isUnsaved = true;
 
             bool changeAudio = !cb_dont_change_audio.Checked;
-            SetAudioProfileUiEnabled(changeAudio);
+            gb_audio_profile.Enabled = changeAudio;
             if (!changeAudio)
             {
                 lb_audio_profiles.ClearSelected();
                 _audioProfileToUse = null;
-                gb_audio_profile.Enabled = false;
                 txt_audio_profile_settings.Text = string.Empty;
             }
-            else
+            else if (_loadedShortcut && lb_audio_profiles.SelectedIndex < 0)
             {
-                gb_audio_profile.Enabled = true;
+                lb_audio_profiles.RefreshInUseProfile();
+                lb_audio_profiles.SelectedItem = lb_audio_profiles.InUseProfile;
             }
+
+            gb_selected_audio_settings.Enabled = changeAudio && _audioProfileToUse != null;
         }
 
         private void rb_switch_audio_temp_CheckedChanged(object sender, EventArgs e)
@@ -2614,17 +2585,11 @@ namespace DisplayMagician.UIForms
 
         private void btn_create_audio_profile_Click(object sender, EventArgs e)
         {
-            string profileName = PromptForAudioProfileName("Create Audio Profile");
-            if (string.IsNullOrWhiteSpace(profileName))
+            using AudioProfileNameForm nameForm = new AudioProfileNameForm(AudioProfileNameFormMode.Create);
+            if (nameForm.ShowDialog(this) != DialogResult.OK)
                 return;
 
-            if (!AudioProfileItem.IsValidName(profileName))
-            {
-                MessageBox.Show(this, "That Audio Profile name already exists. Please choose a unique name.", "Audio Profile", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            AudioProfileItem newAudioProfile = new AudioProfileItem { Name = profileName };
+            AudioProfileItem newAudioProfile = new AudioProfileItem { Name = nameForm.ProfileName };
             if (!newAudioProfile.CreateProfileFromCurrentAudioSettings())
             {
                 MessageBox.Show(this, "Windows has not allowed DisplayMagician to access audio settings. Enable microphone access in Windows Settings, then return to DisplayMagician.", "Audio Access Required", MessageBoxButtons.OK, MessageBoxIcon.Error);

@@ -30,7 +30,7 @@ namespace DisplayMagician.UIForms
         {
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(AudioProfilesForm));
             lbl_audio_profiles = new System.Windows.Forms.Label();
-            lb_audio_profiles = new System.Windows.Forms.ListBox();
+            lb_audio_profiles = new AudioProfileListBox();
             btn_create_audio_profile = new System.Windows.Forms.Button();
             btn_update_audio_profile = new System.Windows.Forms.Button();
             btn_apply_audio_profile = new System.Windows.Forms.Button();
@@ -302,7 +302,7 @@ namespace DisplayMagician.UIForms
         private System.Windows.Forms.Label lbl_audio_profile_advisory;
         private System.Windows.Forms.Button btn_open_microphone_settings;
         private System.Windows.Forms.Label lbl_audio_profiles;
-        private System.Windows.Forms.ListBox lb_audio_profiles;
+        private AudioProfileListBox lb_audio_profiles;
         private System.Windows.Forms.Button btn_delete_audio_profile;
         private System.Windows.Forms.Button btn_create_audio_profile;
         private System.Windows.Forms.Button btn_update_audio_profile;

@@ -526,6 +526,19 @@ namespace DisplayMagicianShared
             }
         }
 
+        public static AudioProfileItem FindMatchingCurrentAudioProfile()
+        {
+            List<AudioProfileItem> savedProfiles = AllAudioProfiles;
+            if (savedProfiles.Count == 0 || !CanAccessAudioSettings)
+                return null;
+
+            AudioProfileItem current = new AudioProfileItem();
+            if (!current.CreateProfileFromCurrentAudioSettings())
+                return null;
+
+            return savedProfiles.Find(profile => profile.MatchesCurrentAudioSettings(current.WindowsAudioConfig));
+        }
+
         public static void UpdateActiveAudioProfile()
         {
 

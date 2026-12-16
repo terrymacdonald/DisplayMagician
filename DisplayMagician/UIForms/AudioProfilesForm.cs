@@ -26,17 +26,14 @@ namespace DisplayMagician.UIForms
         {
             base.OnActivated(e);
             Program.RefreshAudioAccessStatus();
+            lb_audio_profiles.RefreshInUseProfile();
             UpdateSelectionState();
         }
 
         private void AudioProfilesForm_Load(object sender, EventArgs e)
         {
             RefreshAudioProfilesList();
-            if (lb_audio_profiles.Items.Count > 0)
-            {
-                lb_audio_profiles.SelectedIndex = 0;
-            }
-            UpdateSelectionState();
+            SelectCurrentAudioProfile();
         }
 
         private void RefreshAudioProfilesList()
@@ -46,6 +43,14 @@ namespace DisplayMagician.UIForms
             {
                 lb_audio_profiles.Items.Add(audioProfile);
             }
+            lb_audio_profiles.RefreshInUseProfile();
+        }
+
+        private void SelectCurrentAudioProfile()
+        {
+            lb_audio_profiles.SelectedItem = lb_audio_profiles.InUseProfile;
+            _selectedAudioProfile = lb_audio_profiles.SelectedItem as AudioProfileItem;
+            UpdateSelectionState();
         }
 
         private void UpdateSelectionState()
@@ -219,16 +224,7 @@ namespace DisplayMagician.UIForms
             if (AudioProfileRepository.RemoveAudioProfile(selected))
             {
                 RefreshAudioProfilesList();
-                if (lb_audio_profiles.Items.Count > 0)
-                {
-                    lb_audio_profiles.SelectedIndex = 0;
-                    _selectedAudioProfile = lb_audio_profiles.SelectedItem as AudioProfileItem;
-                }
-                else
-                {
-                    _selectedAudioProfile = null;
-                }
-                UpdateSelectionState();
+                SelectCurrentAudioProfile();
             }
             else
             {
@@ -270,6 +266,7 @@ namespace DisplayMagician.UIForms
 
                     if (IsDisposed)
                         return;
+                    lb_audio_profiles.RefreshInUseProfile();
                     if (applied)
                     {
                         logger.Trace($"AudioProfilesForm/btn_apply_audio_profile_Click: Applied '{selected.Name}' audio profile successfully.");

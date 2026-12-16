@@ -321,7 +321,7 @@ namespace DisplayMagician {
 
 
             // PACKAGE IDENTITY INITIALIZATION AND CHECKS
-            if (EnsurePackageIdentity(args))
+            if (InitializePackageIdentityAndRestartIfNeeded(args))
                 return (int)ERRORLEVEL.OK;
 
             // SINGLE INSTANCE MODE CHECKS
@@ -1025,6 +1025,7 @@ namespace DisplayMagician {
             {
                 Console.WriteLine($"Program/CreateProfile exception: {ex.Message}: {ex.StackTrace} - {ex.InnerException}");
                 logger.Error(ex, $"Program/CreateProfile top level exception: {ex.Message}: {ex.StackTrace} - {ex.InnerException}");
+                CloseSplashScreen();
                 MessageBox.Show(
                     ex.Message,
                     "Fatal Error",
@@ -1088,6 +1089,7 @@ namespace DisplayMagician {
             catch (Exception ex)
             {
                 logger.Error(ex, $"Program/StartUpApplication top level exception: {ex.Message}: {ex.StackTrace} - {ex.InnerException}");
+                CloseSplashScreen();
                 MessageBox.Show(
                     ex.Message,
                     "Fatal Error",
@@ -1098,6 +1100,26 @@ namespace DisplayMagician {
             }
 
             return errLevel;
+        }
+
+        public static void CloseSplashScreen()
+        {
+            LoadingForm splashScreen = AppSplashScreen;
+            if (splashScreen == null || splashScreen.Disposing || splashScreen.IsDisposed || !splashScreen.IsHandleCreated)
+                return;
+
+            try
+            {
+                splashScreen.Invoke(new Action(() =>
+                {
+                    if (!splashScreen.Disposing && !splashScreen.IsDisposed)
+                        splashScreen.Close();
+                }));
+            }
+            catch (InvalidOperationException ex)
+            {
+                logger.Warn(ex, "Program/CloseSplashScreen: Could not close the splash screen before showing a startup dialog.");
+            }
         }
 
         private static void MainForm_LoadCompleted(object sender, EventArgs e)
@@ -1415,7 +1437,7 @@ namespace DisplayMagician {
             }
         }
 
-        private static bool EnsurePackageIdentity(string[] startupArguments)
+        private static bool InitializePackageIdentityAndRestartIfNeeded(string[] startupArguments)
         {
             if (ExecutionMode.TryGetPackageFullName(out string packageFullName, out int errorCode))
             {
@@ -1995,6 +2017,7 @@ namespace DisplayMagician {
 
             try
             {
+                CloseSplashScreen();
                 StringBuilder summary = new StringBuilder();
                 foreach (ConfigMigrationRunner.MigrationNotice notice in notices)
                 {

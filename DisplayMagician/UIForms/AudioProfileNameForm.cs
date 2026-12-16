@@ -31,7 +31,7 @@ namespace DisplayMagician.UIForms
             {
                 Text = "Create Audio Profile";
                 lbl_instruction.Text = "Enter a name for the new Audio Profile:";
-                txt_profile_name.Text = "New Audio Profile";
+                txt_profile_name.Text = "Current Audio Profile";
                 txt_profile_name.SelectAll();
                 btn_ok.Text = "&Create";
             }

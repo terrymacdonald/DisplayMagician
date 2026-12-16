@@ -169,6 +169,7 @@ namespace DisplayMagician.UIForms
             // Start the donation animation if it's time to do so
             if (Utils.TimeToShowDonationForm())
             {
+                Program.CloseSplashScreen();
                 DonationForm donationForm = new DonationForm();
                 donationForm.NumberofStarts = Program.AppDonationSettings.NumberOfTimesRun;
                 donationForm.ShowDialog(Program.AppMainForm);
