@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using DisplayMagician;
@@ -23,6 +24,12 @@ namespace DisplayMagician.GameLibraries
     {
 
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
+        private static readonly object _gameArtworkLock = new object();
+        private static Dictionary<GameArtworkKey, GameArtwork> _gameArtwork = new();
+
+        private readonly record struct ArtworkSource(string Path, long Length, DateTime LastWriteTimeUtc);
+        private readonly record struct GameArtworkKey(SupportedGameLibraryType Library, string Id, ArtworkSource Icon, ArtworkSource Executable);
+        private sealed record GameArtwork(ShortcutBitmap Main, ShortcutBitmap[] Choices);
 
         public struct GameAppInfo
         {
@@ -287,18 +294,20 @@ namespace DisplayMagician.GameLibraries
             }
             
             // Produce a single array of Games we can reference later
-            GameLibrary.AllInstalledGamesInAllLibraries = new List<Game>();
-            GameLibrary.AllInstalledGamesInAllLibraries.AddRange(steamLibrary.AllInstalledGames);
-            GameLibrary.AllInstalledGamesInAllLibraries.AddRange(uplayLibrary.AllInstalledGames);
-            GameLibrary.AllInstalledGamesInAllLibraries.AddRange(originLibrary.AllInstalledGames);
-            GameLibrary.AllInstalledGamesInAllLibraries.AddRange(epicLibrary.AllInstalledGames);
-            GameLibrary.AllInstalledGamesInAllLibraries.AddRange(gogLibrary.AllInstalledGames);
-            GameLibrary.AllInstalledGamesInAllLibraries.AddRange(xboxLibrary.AllInstalledGames);
+            List<Game> games = new List<Game>();
+            games.AddRange(steamLibrary.AllInstalledGames);
+            games.AddRange(uplayLibrary.AllInstalledGames);
+            games.AddRange(originLibrary.AllInstalledGames);
+            games.AddRange(epicLibrary.AllInstalledGames);
+            games.AddRange(gogLibrary.AllInstalledGames);
+            games.AddRange(xboxLibrary.AllInstalledGames);
 
-            Program.AppGameList = GameLibrary.AllInstalledGamesInAllLibraries;
-
-            // Stop creating Game Bitmaps from the Games so the rest of the program is faster later
-            //RefreshGameBitmaps();
+            lock (_gameArtworkLock)
+            {
+                AllInstalledGamesInAllLibraries = games;
+                Program.AppGameList = games;
+                GamesImagesLoaded = false;
+            }
 
             GamesLoaded = true;
 
@@ -307,74 +316,85 @@ namespace DisplayMagician.GameLibraries
 
         public static void RefreshGameBitmaps()
         {
-            // Create Game Bitmaps from the Games so the rest of the program is faster later
-            // Get the bitmap out of the IconPath 
-            // IconPath can be an ICO, or an EXE
-            foreach (var game in GameLibrary.AllInstalledGamesInAllLibraries)
+            GetGamesWithBitmaps();
+        }
+
+        internal static IReadOnlyList<Game> GetGamesWithBitmaps()
+        {
+            lock (_gameArtworkLock)
             {
-                List<ShortcutBitmap> bmList = new List<ShortcutBitmap>();
-                try
+                List<Game> games = AllInstalledGamesInAllLibraries;
+                Dictionary<GameArtworkKey, GameArtwork> currentArtwork = new();
+                foreach (Game game in games)
                 {
-                    /*ArrayList filesToSearchForIcon = new ArrayList();
-                    filesToSearchForIcon.Add(game.ExePath);
-                    if (game.IconPath != game.ExePath)
-                        filesToSearchForIcon.Add(game.IconPath);
-
-                    bm = ImageUtils.GetMeABitmapFromFile(filesToSearchForIcon);*/
-
-                    // We only want the icon location that the GameLibrary told us to use
-                    // Note: This may be an icon file, or an exe file.
-                    // This function tries to get a 256x256 Vista sized bitmap from the file
-                    logger.Trace($"Program/LoadGamesInBackground: Attempting to get game bitmaps from {game.Name}.");
-                    bmList.AddRange(ImageUtils.GetMeAllBitmapsFromFile(game.IconPath));
-                    if (game.ExePath != game.IconPath)
+                    bool cacheable = TryGetArtworkSource(game.IconPath, out ArtworkSource icon)
+                        & TryGetArtworkSource(game.ExePath, out ArtworkSource executable);
+                    GameArtworkKey key = new(game.GameLibraryType, game.Id, icon, executable);
+                    if (!cacheable || (!_gameArtwork.TryGetValue(key, out GameArtwork artwork)
+                        && !currentArtwork.TryGetValue(key, out artwork)))
                     {
-                        bmList.AddRange(ImageUtils.GetMeAllBitmapsFromFile(game.ExePath));
+                        artwork = BuildGameArtwork(game);
                     }
-                    logger.Trace($"Program/LoadGamesInBackground: Got game bitmaps from {game.Name}.");
 
-                }
-                catch (Exception ex)
-                {
-                    logger.Error(ex, $"Program/LoadGamesInBackground: Exception building game bitmaps for {game.Name} during load");
+                    game.GameBitmap = artwork.Main;
+                    game.AvailableGameBitmaps = new List<ShortcutBitmap>(artwork.Choices);
+                    if (cacheable)
+                        currentArtwork[key] = artwork;
                 }
 
-                if (bmList.Count == 0)
-                {
-                    ShortcutBitmap bm = new ShortcutBitmap();
-                    if (game.GameLibraryType.Equals(SupportedGameLibraryType.Steam))
-                    {
-                        bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.Steam, "Steam Icon", game.ExePath, bmList.Count);
-                    }
-                    else if (game.GameLibraryType.Equals(SupportedGameLibraryType.Uplay))
-                    {
-                        bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.Uplay, "Uplay Icon", game.ExePath, bmList.Count);
-                    }
-                    else if (game.GameLibraryType.Equals(SupportedGameLibraryType.Origin))
-                    {
-                        bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.Origin, "Origin Icon", game.ExePath, bmList.Count);
-                    }
-                    else if (game.GameLibraryType.Equals(SupportedGameLibraryType.Epic))
-                    {
-                        bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.Epic, "Epic Icon", game.ExePath, bmList.Count);
-                    }
-                    else if (game.GameLibraryType.Equals(SupportedGameLibraryType.GOG))
-                    {
-                        bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.GOG, "GOG Icon", game.ExePath, bmList.Count);
-                    }
-                    else
-                    {
-                        bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.displaymagician.ToBitmap(), "DisplayMagician Icon", game.ExePath, bmList.Count);
-                    }
-                    // Add the shortcutbitmap to the list
-                    bmList.Add(bm);
-
-                }
-
-                game.AvailableGameBitmaps = bmList;
-                game.GameBitmap = ImageUtils.GetMeLargestAvailableBitmap(bmList);
+                _gameArtwork = currentArtwork;
+                GamesImagesLoaded = true;
+                return games;
             }
-            GamesImagesLoaded = true;
+        }
+
+        private static bool TryGetArtworkSource(string path, out ArtworkSource source)
+        {
+            source = new ArtworkSource(path, -1, default);
+            if (string.IsNullOrWhiteSpace(path))
+                return true;
+
+            try
+            {
+                FileInfo file = new FileInfo(path);
+                source = new ArtworkSource(path, file.Length, file.LastWriteTimeUtc);
+                return true;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
+            {
+                // Missing icon files are normal; a file appearing later changes the cache key.
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
+            {
+                logger.Warn(ex, $"GameLibrary/TryGetArtworkSource: Could not check game artwork source '{path}'.");
+                return false;
+            }
+        }
+
+        private static GameArtwork BuildGameArtwork(Game game)
+        {
+            List<ShortcutBitmap> bitmaps = new List<ShortcutBitmap>();
+            if (!string.IsNullOrWhiteSpace(game.IconPath))
+                bitmaps.AddRange(ImageUtils.GetMeAllBitmapsFromFile(game.IconPath));
+            if (!string.IsNullOrWhiteSpace(game.ExePath) && !string.Equals(game.ExePath, game.IconPath, StringComparison.OrdinalIgnoreCase))
+                bitmaps.AddRange(ImageUtils.GetMeAllBitmapsFromFile(game.ExePath));
+
+            if (bitmaps.Count == 0)
+            {
+                var (image, name) = game.GameLibraryType switch
+                {
+                    SupportedGameLibraryType.Steam => (Properties.Resources.Steam, "Steam Icon"),
+                    SupportedGameLibraryType.Uplay => (Properties.Resources.Uplay, "Uplay Icon"),
+                    SupportedGameLibraryType.Origin => (Properties.Resources.Origin, "Origin Icon"),
+                    SupportedGameLibraryType.Epic => (Properties.Resources.Epic, "Epic Icon"),
+                    SupportedGameLibraryType.GOG => (Properties.Resources.GOG, "GOG Icon"),
+                    _ => (Properties.Resources.displaymagician.ToBitmap(), "DisplayMagician Icon"),
+                };
+                bitmaps.Add(ImageUtils.CreateShortcutBitmap(image, name, game.ExePath));
+            }
+
+            return new GameArtwork(ImageUtils.GetMeLargestAvailableBitmap(bitmaps), bitmaps.ToArray());
         }
 
         public static Game GetAnyGameById(string gameId) => GetGameById(SupportedGameLibraryType.Unknown, gameId);

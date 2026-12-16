@@ -176,7 +176,9 @@ namespace DisplayMagician
 
                     logger.Trace($"ShortcutItem/GetMeABitmapFromFile: The file we want to get the image from is an image file. Attempting to extract the image from {fileNameAndPath}.");
 
-                    Bitmap bmap = new Bitmap(fileNameAndPath);
+                    // Keep the returned bitmap independent of the source file for in-memory reuse.
+                    using Bitmap source = new Bitmap(fileNameAndPath);
+                    Bitmap bmap = new Bitmap(source);
                     ShortcutBitmap bm = CreateShortcutBitmap(bmap, fileNameOnly, fileNameAndPath, bmCount++);
                     // Add the shortcutbitmap to the list
                     if (!bmList.Contains(bm))

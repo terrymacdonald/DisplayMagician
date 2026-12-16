@@ -990,7 +990,7 @@ namespace DisplayMagician.UIForms
             ilv_games.Items.Clear();
 
             // Add the rest of the true profiles
-            foreach (var game in DisplayMagician.GameLibraries.GameLibrary.AllInstalledGamesInAllLibraries.OrderBy(game => game.Name))
+            foreach (var game in GameLibraries.GameLibrary.GetGamesWithBitmaps().OrderBy(game => game.Name))
             {
                 // Add the game to the game array
                 ImageListViewItem newItem = new ImageListViewItem(game, game.Name);
@@ -1563,12 +1563,7 @@ namespace DisplayMagician.UIForms
                         // If the game is selected, then grab images from the game
                         if (_selectedGame != null)
                         {
-                            _availableImages.AddRange(ImageUtils.GetMeAllBitmapsFromFile(_selectedGame.IconPath));
-                            if (_selectedGame.ExePath != _selectedGame.IconPath)
-                            {
-                                _availableImages.AddRange(ImageUtils.GetMeAllBitmapsFromFile(_selectedGame.ExePath));
-                            }
-
+                            _availableImages.AddRange(_selectedGame.AvailableGameBitmaps);
                         }
                         // If the different exe to monitor is set, then grab the icons from there too!
                         if (!String.IsNullOrWhiteSpace(_shortcutToEdit.DifferentGameExeToMonitor) && File.Exists(_shortcutToEdit.DifferentGameExeToMonitor))
@@ -1844,12 +1839,6 @@ namespace DisplayMagician.UIForms
 
             if (_firstShow)
             {
-                // Parse the game bitmaps now the first time as we need them
-                // We need to add a refresh button to the shortcut page now!
-                if (!GameLibraries.GameLibrary.GamesImagesLoaded)
-                {
-                    GameLibraries.GameLibrary.RefreshGameBitmaps();
-                }
                 if (!AppLibraries.AppLibrary.AppImagesLoaded)
                 {
                     AppLibraries.AppLibrary.RefreshAppBitmaps();
@@ -1944,7 +1933,7 @@ namespace DisplayMagician.UIForms
                     _gameLauncher = _selectedGame.GameLibraryType.ToString("G");
                     lbl_game_library.Text = $"Game Library: {_selectedGame.GameLibrary.GameLibraryName}";
                     _gameId = _selectedGame.Id;
-                    _availableImages = _selectedGame.AvailableGameBitmaps ?? new List<ShortcutBitmap>();
+                    _availableImages = new List<ShortcutBitmap>(_selectedGame.AvailableGameBitmaps);
                     _shortcutToEdit.AvailableImages = _availableImages;
                     _selectedImage = _availableImages.Count > 0
                         ? ImageUtils.GetMeLargestAvailableBitmap(_availableImages)
@@ -3078,7 +3067,7 @@ namespace DisplayMagician.UIForms
                 _gameLauncher = game.GameLibraryType.ToString("G");
                 lbl_game_library.Text = $"Game Library: {game.GameLibrary.GameLibraryName}";
                 _gameId = game.Id;
-                _availableImages = game.AvailableGameBitmaps ?? new List<ShortcutBitmap>();
+                _availableImages = new List<ShortcutBitmap>(game.AvailableGameBitmaps);
                 _shortcutToEdit.AvailableImages = _availableImages;
                 _selectedImage = _availableImages.Count > 0
                     ? ImageUtils.GetMeLargestAvailableBitmap(_availableImages)
@@ -3215,12 +3204,8 @@ namespace DisplayMagician.UIForms
         {
             // Change the mouse crusor so the user knows something is happening
             this.Cursor = Cursors.WaitCursor;
-            // Empty the games list
-            GameLibraries.GameLibrary.AllInstalledGamesInAllLibraries.Clear();
             // Load all the new games
             GameLibraries.GameLibrary.LoadGamesInBackground();
-            // Parse the libraries
-            GameLibraries.GameLibrary.RefreshGameBitmaps();
             // Load all the Games into the Games ListView            
             ImageListViewItem previouslySelectedItem = null;
             if (ilv_games.SelectedItems.Count > 0)
@@ -3228,7 +3213,7 @@ namespace DisplayMagician.UIForms
                 previouslySelectedItem = ilv_games.SelectedItems[0];
             }
             ilv_games.Items.Clear();
-            foreach (var game in DisplayMagician.GameLibraries.GameLibrary.AllInstalledGamesInAllLibraries.OrderBy(game => game.Name))
+            foreach (var game in GameLibraries.GameLibrary.GetGamesWithBitmaps().OrderBy(game => game.Name))
             {
                 // Add the game to the game array
                 ImageListViewItem newItem = new ImageListViewItem(game, game.Name);
