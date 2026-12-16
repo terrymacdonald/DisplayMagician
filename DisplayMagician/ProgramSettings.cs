@@ -90,7 +90,7 @@ namespace DisplayMagician
         private ScreenMeasurementUnit _fovCalcDistanceToScreenUnit = ScreenMeasurementUnit.CM; 
         private double _fovCalcBezelSize = 3;
         private ScreenMeasurementUnit _fovCalcBezelSizeUnit = ScreenMeasurementUnit.MM;
-        private NotifyIconDoubleClickAction _notifyIconDoubleClickAction = NotifyIconDoubleClickAction.ShortcutLibraryForm;
+        private NotifyIconDoubleClickAction _notifyIconDoubleClickAction = NotifyIconDoubleClickAction.MainForm;
         private bool _shortcutLibraryFormMaximized = false;
         private int _shortcutLibraryFormWidth = 0;
         private int _shortcutLibraryFormHeight = 0;
@@ -275,7 +275,7 @@ namespace DisplayMagician
             }
         }
 
-        [DefaultValue(NotifyIconDoubleClickAction.ShortcutLibraryForm)]
+        [DefaultValue(NotifyIconDoubleClickAction.MainForm)]
         public NotifyIconDoubleClickAction NotifyIconDoubleClickAction
         {
             get

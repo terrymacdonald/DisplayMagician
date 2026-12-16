@@ -1,5 +1,6 @@
 ## What to test
 
+- With fresh settings, double-click the tray icon and check that only the main window opens. Select **Open Game Shortcuts** in Settings and confirm the tray icon still opens Game Shortcuts.
 - Install and launch DisplayMagician. When testing an upgrade, start with a copy of your v2 data. Create new display profiles in v3 and check your shortcut assignments.
 - Save and switch between two display and audio profiles. Try a temporary game shortcut and check that your starting layout and audio come back when the game exits.
 - With a saved audio profile matching your Windows settings, open Audio Profiles and check that the matching profile is selected. In the shortcut editor, uncheck 'Don't change audio settings' and check for the same selection. Change Windows audio settings so no saved profile matches, then repeat both checks and verify that neither list selects a profile. Reopen an existing shortcut with an assigned audio profile and confirm its saved choice is preserved.

@@ -819,10 +819,13 @@ namespace DisplayMagician.UIForms
                 case NotifyIconDoubleClickAction.MainForm:
                     openApplicationWindow();
                     break;
-                default:
-                    // Default is ShortcutLibraryForm
+                case NotifyIconDoubleClickAction.ShortcutLibraryForm:
                     openApplicationWindow();
                     openShortcutLibraryWindow();
+                    break;
+                default:
+                    logger.Warn($"MainForm/notifyIcon_MouseDoubleClick: Unknown tray double-click action '{Program.AppProgramSettings.NotifyIconDoubleClickAction}'. Opening the main window.");
+                    openApplicationWindow();
                     break;
             }
         }
