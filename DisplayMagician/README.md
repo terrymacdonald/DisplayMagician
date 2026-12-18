@@ -14,7 +14,7 @@ The game shortcut editor accepts an actual `.exe` for Monitor different executab
 
 Executable and unpackaged application shortcuts wait for whichever executable the user selected for monitoring. Selecting the launched executable ignores retained alternative-path text. Selecting an alternative waits for a new matching process, including broker launches, and then follows that selected process tree. Existing matching processes do not keep the shortcut running after its selected instance closes.
 
-The desktop shortcut model and saved JSON use `MonitorLaunchedExecutable`. The existing legacy configuration migration converts the older flag name, and UserAgent's existing version 8 shortcut migration completes normalization without a new schema version.
+The desktop shortcut model and saved JSON use `MonitorLaunchedExecutable`. The desktop legacy configuration migration and the UserAgent shortcut migration preserve choices saved under older flag names. The shortcut editor lets you set a 0–999 second delay after each Start Program or Stop Program action. The delay applies when the action successfully starts or stops a program.
 
 Shortcut editors work on a separate draft and close successfully only after the service accepts the save. A failed save keeps the editor open with its proposed changes and restores the library cache to its authoritative snapshot. Revision conflicts refresh the library and tell the user to retry. Creation, copying, and deletion propagate commit failures, and local icon/hotkey cleanup occurs only after a successful commit. Retrying an edit preserves window snapshots captured or cleared through their separate actions.
 

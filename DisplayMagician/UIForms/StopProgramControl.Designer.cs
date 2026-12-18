@@ -28,6 +28,9 @@ namespace DisplayMagician.UIForms
             cbx_restart_priority = new System.Windows.Forms.ComboBox();
             chk_run_as_admin = new System.Windows.Forms.CheckBox();
             btn_delete = new System.Windows.Forms.Button();
+            lbl_wait_after_stop = new System.Windows.Forms.Label();
+            nud_wait_after_stop = new System.Windows.Forms.NumericUpDown();
+            ((System.ComponentModel.ISupportInitialize)nud_wait_after_stop).BeginInit();
             ((System.ComponentModel.ISupportInitialize)pb_up_arrow).BeginInit();
             ((System.ComponentModel.ISupportInitialize)pb_down_arrow).BeginInit();
             SuspendLayout();
@@ -188,6 +191,28 @@ namespace DisplayMagician.UIForms
             btn_delete.UseVisualStyleBackColor = true;
             btn_delete.Click += btn_delete_Click;
             // 
+            // lbl_wait_after_stop
+            //
+            lbl_wait_after_stop.AutoSize = true;
+            lbl_wait_after_stop.Font = new System.Drawing.Font("Microsoft Sans Serif", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
+            lbl_wait_after_stop.ForeColor = System.Drawing.Color.White;
+            lbl_wait_after_stop.Location = new System.Drawing.Point(161, 149);
+            lbl_wait_after_stop.Name = "lbl_wait_after_stop";
+            lbl_wait_after_stop.TabIndex = 9;
+            lbl_wait_after_stop.Text = "Wait after stopping (seconds)";
+            //
+            // nud_wait_after_stop
+            //
+            nud_wait_after_stop.AccessibleName = "Wait after stopping (seconds)";
+            nud_wait_after_stop.Font = new System.Drawing.Font("Microsoft Sans Serif", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
+            nud_wait_after_stop.ForeColor = System.Drawing.SystemColors.WindowText;
+            nud_wait_after_stop.Location = new System.Drawing.Point(406, 146);
+            nud_wait_after_stop.Maximum = 999;
+            nud_wait_after_stop.Name = "nud_wait_after_stop";
+            nud_wait_after_stop.Size = new System.Drawing.Size(72, 26);
+            nud_wait_after_stop.TabIndex = 10;
+            nud_wait_after_stop.ValueChanged += nud_wait_after_stop_ValueChanged;
+            //
             // StopProgramControl
             // 
             AllowDrop = true;
@@ -206,11 +231,14 @@ namespace DisplayMagician.UIForms
             Controls.Add(pb_down_arrow);
             Controls.Add(pb_up_arrow);
             Controls.Add(lbl_priority);
+            Controls.Add(lbl_wait_after_stop);
+            Controls.Add(nud_wait_after_stop);
             ForeColor = System.Drawing.Color.White;
             Margin = new System.Windows.Forms.Padding(10);
-            MinimumSize = new System.Drawing.Size(800, 155);
+            MinimumSize = new System.Drawing.Size(800, 185);
             Name = "StopProgramControl";
-            Size = new System.Drawing.Size(900, 155);
+            Size = new System.Drawing.Size(900, 185);
+            ((System.ComponentModel.ISupportInitialize)nud_wait_after_stop).EndInit();
             ((System.ComponentModel.ISupportInitialize)pb_up_arrow).EndInit();
             ((System.ComponentModel.ISupportInitialize)pb_down_arrow).EndInit();
             ResumeLayout(false);
@@ -219,6 +247,8 @@ namespace DisplayMagician.UIForms
 
         #endregion
 
+        private System.Windows.Forms.Label lbl_wait_after_stop;
+        private System.Windows.Forms.NumericUpDown nud_wait_after_stop;
         private System.Windows.Forms.Label lbl_priority;
         private System.Windows.Forms.PictureBox pb_up_arrow;
         private System.Windows.Forms.PictureBox pb_down_arrow;

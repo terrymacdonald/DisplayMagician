@@ -1,3 +1,4 @@
+using DisplayMagician.ConfigurationDefinitions;
 using System;
 using System.ComponentModel;
 using System.IO;
@@ -10,6 +11,7 @@ namespace DisplayMagician.UIForms
     public partial class StopProgramControl : UserControl, IProgramControl
     {
         private StopProgram myStopProgram = new StopProgram();
+        private bool _loadingWaitAfterStop;
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public int ProgramNumber
@@ -75,6 +77,15 @@ namespace DisplayMagician.UIForms
             chk_restart_afterwards.Checked = myStopProgram.RestartAfterwards;
             cbx_restart_priority.SelectedValue = myStopProgram.RestartProcessPriority;
             chk_run_as_admin.Checked = myStopProgram.RunAsAdministrator;
+            _loadingWaitAfterStop = true;
+            try
+            {
+                nud_wait_after_stop.Value = Math.Clamp(myStopProgram.WaitAfterStopSecs, 0, ShortcutDefinition.MaximumProgramDelaySeconds);
+            }
+            finally
+            {
+                _loadingWaitAfterStop = false;
+            }
             UpdateRestartDependentControls();
         }
 
@@ -112,8 +123,19 @@ namespace DisplayMagician.UIForms
             myStopProgram.Executable = txt_stop_program.Text;
         }
 
+        private void nud_wait_after_stop_ValueChanged(object sender, EventArgs e)
+        {
+            if (_loadingWaitAfterStop) return;
+
+            myStopProgram.WaitAfterStopSecs = (int)nud_wait_after_stop.Value;
+            if (FindForm() is ShortcutForm shortcutForm)
+                shortcutForm.MarkAsUnsaved();
+        }
+
         private void chk_disabled_CheckedChanged(object sender, EventArgs e)
         {
+            nud_wait_after_stop.Enabled = !chk_disabled.Checked;
+            lbl_wait_after_stop.Enabled = !chk_disabled.Checked;
             myStopProgram.Disabled = chk_disabled.Checked;
             bool enabled = !chk_disabled.Checked;
             txt_stop_program.Enabled = enabled;

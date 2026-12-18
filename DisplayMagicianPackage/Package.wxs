@@ -2,7 +2,7 @@
 	 xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util" 
 	 xmlns:netfx="http://wixtoolset.org/schemas/v4/wxs/netfx">
 	<Package Name="DisplayMagician" Manufacturer="LittleBitBig" Version="!(bind.fileVersion.DisplayMagicianExe)" UpgradeCode="33E22B4C-982F-4B02-A3DE-085693742DB5">
-		<MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeError)" AllowSameVersionUpgrades="yes" />
+		<MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeError)" AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize" />
 
 		<!-- Make a single setup exe by embedding the cab within the setup.exe -->
 		<MediaTemplate EmbedCab="yes" />
@@ -41,12 +41,23 @@
 		</UI>
 
 		<InstallExecuteSequence>
-			<!-- Register sparse MSIX after files are copied (install/upgrade only) -->
-			<Custom Action="SetRegisterIdentityPkgCommand" After="InstallFiles" Condition="NOT Installed OR REINSTALL" />
-			<Custom Action="RegisterIdentityPkg" After="SetRegisterIdentityPkgCommand" Condition="NOT Installed OR REINSTALL" />
-			<!-- Unregister sparse MSIX before files are removed (uninstall only) -->
+			<!-- Queue identity rollback while the script and MSIX are available on disk. -->
+			<Custom Action="SetSaveIdentityStateCommand" After="InstallFiles" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"' />
+			<Custom Action="SaveIdentityState" After="SetSaveIdentityStateCommand" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"' />
+			<Custom Action="SetRestoreIdentityStateCommand" After="SaveIdentityState" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"' />
+			<Custom Action="RestoreIdentityState" After="SetRestoreIdentityStateCommand" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"' />
+			<Custom Action="SetRegisterIdentityPkgCommand" After="RestoreIdentityState" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"' />
+			<Custom Action="RegisterIdentityPkg" After="SetRegisterIdentityPkgCommand" Condition='(NOT Installed OR REINSTALL) AND NOT REMOVE~="ALL"' />
+
+			<!-- During uninstall, rollback restores the removed files before restoring registration. -->
+			<Custom Action="SetSaveIdentityStateOnRemoveCommand" Before="SaveIdentityStateOnRemove" Condition='REMOVE~="ALL"' />
+			<Custom Action="SaveIdentityStateOnRemove" Before="SetRestoreIdentityStateOnRemoveCommand" Condition='REMOVE~="ALL"' />
+			<Custom Action="SetRestoreIdentityStateOnRemoveCommand" Before="RestoreIdentityStateOnRemove" Condition='REMOVE~="ALL"' />
+			<Custom Action="RestoreIdentityStateOnRemove" Before="SetUnregisterIdentityPkgCommand" Condition='REMOVE~="ALL"' />
 			<Custom Action="SetUnregisterIdentityPkgCommand" Before="UnregisterIdentityPkg" Condition='REMOVE~="ALL"' />
 			<Custom Action="UnregisterIdentityPkg" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
+			<Custom Action="SetCommitIdentityStateCommand" Before="CommitIdentityState" Condition='NOT Installed OR REINSTALL OR REMOVE~="ALL"' />
+			<Custom Action="CommitIdentityState" Before="InstallFinalize" Condition='NOT Installed OR REINSTALL OR REMOVE~="ALL"' />
 			<Custom Action="CleanUserData" After="RemoveFiles" Condition='REMOVE~="ALL" AND REMOVE_USER_DATA="1" AND NOT UPGRADINGPRODUCTCODE' />
 			<Custom Action="CleanProgramData" After="CleanUserData" Condition='REMOVE~="ALL" AND REMOVE_USER_DATA="1" AND NOT UPGRADINGPRODUCTCODE' />
 		</InstallExecuteSequence>
@@ -62,10 +73,36 @@
 
 		<!-- Microsoft sparse-package guidance: the immediate type-51 action stores the
 		     resolved command as CustomActionData for the deferred action with this ID. -->
+		<CustomAction Id="SetSaveIdentityStateCommand" Property="SaveIdentityState"
+			Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]RegisterSparsePackage.ps1&quot; -Action SaveRollbackState -PackageName &quot;50566LittleBitBig.DisplayMagician&quot; -RollbackStateKey &quot;[ProductCode]&quot;" />
+		<CustomAction Id="SaveIdentityState" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+			DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="check" />
+
+		<CustomAction Id="SetRestoreIdentityStateCommand" Property="RestoreIdentityState"
+			Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]RegisterSparsePackage.ps1&quot; -Action RestoreRollbackState -PackageName &quot;50566LittleBitBig.DisplayMagician&quot; -RollbackStateKey &quot;[ProductCode]&quot; -MsixPath &quot;[INSTALLFOLDER]DisplayMagicianIdentityPkg.msix&quot; -ExternalLocation &quot;[INSTALLFOLDER].&quot;" />
+		<CustomAction Id="RestoreIdentityState" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+			DllEntry="WixQuietExec64" Execute="rollback" Impersonate="yes" Return="check" />
+
+		<CustomAction Id="SetSaveIdentityStateOnRemoveCommand" Property="SaveIdentityStateOnRemove"
+			Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]RegisterSparsePackage.ps1&quot; -Action SaveRollbackState -PackageName &quot;50566LittleBitBig.DisplayMagician&quot; -RollbackStateKey &quot;[ProductCode]&quot;" />
+		<CustomAction Id="SaveIdentityStateOnRemove" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+			DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="check" />
+
+		<CustomAction Id="SetRestoreIdentityStateOnRemoveCommand" Property="RestoreIdentityStateOnRemove"
+			Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]RegisterSparsePackage.ps1&quot; -Action RestoreRollbackState -PackageName &quot;50566LittleBitBig.DisplayMagician&quot; -RollbackStateKey &quot;[ProductCode]&quot; -MsixPath &quot;[INSTALLFOLDER]DisplayMagicianIdentityPkg.msix&quot; -ExternalLocation &quot;[INSTALLFOLDER].&quot;" />
+		<CustomAction Id="RestoreIdentityStateOnRemove" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+			DllEntry="WixQuietExec64" Execute="rollback" Impersonate="yes" Return="check" />
+
+		<!-- Uninstall has removed the installed script by the time the commit action runs. -->
+		<CustomAction Id="SetCommitIdentityStateCommand" Property="CommitIdentityState"
+			Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;$ErrorActionPreference = 'Stop'; $key = [\[]guid[\]]'[ProductCode]'; $path = Join-Path ([\[]IO.Path[\]]::GetTempPath()) ('DisplayMagicianIdentity-' + $key.ToString('D') + '.json'); if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }&quot;" />
+		<CustomAction Id="CommitIdentityState" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+			DllEntry="WixQuietExec64" Execute="commit" Impersonate="yes" Return="ignore" />
+
 		<CustomAction Id="SetRegisterIdentityPkgCommand"
 			Property="RegisterIdentityPkg"
 			Execute="immediate"
-			Value="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]RegisterSparsePackage.ps1&quot; -Action Register -MsixPath &quot;[INSTALLFOLDER]DisplayMagicianIdentityPkg.msix&quot; -ExternalLocation &quot;[INSTALLFOLDER].&quot; -PackageName &quot;50566LittleBitBig.DisplayMagician&quot;" />
+			Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]RegisterSparsePackage.ps1&quot; -Action Register -MsixPath &quot;[INSTALLFOLDER]DisplayMagicianIdentityPkg.msix&quot; -ExternalLocation &quot;[INSTALLFOLDER].&quot; -PackageName &quot;50566LittleBitBig.DisplayMagician&quot;" />
 		<CustomAction Id="RegisterIdentityPkg"
 			BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
 			DllEntry="WixQuietExec64"
@@ -77,7 +114,7 @@
 		<CustomAction Id="SetUnregisterIdentityPkgCommand"
 			Property="UnregisterIdentityPkg"
 			Execute="immediate"
-			Value="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]RegisterSparsePackage.ps1&quot; -Action Unregister -PackageName &quot;50566LittleBitBig.DisplayMagician&quot;" />
+			Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]RegisterSparsePackage.ps1&quot; -Action Unregister -PackageName &quot;50566LittleBitBig.DisplayMagician&quot;" />
 		<CustomAction Id="UnregisterIdentityPkg"
 			BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
 			DllEntry="WixQuietExec64"

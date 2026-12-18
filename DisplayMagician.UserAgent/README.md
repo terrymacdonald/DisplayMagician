@@ -10,7 +10,7 @@ Automatic game detection compares the PID and start time of processes matching t
 
 Manual game launches also exclude existing process identities and select the newest observed matching root. The selected tree owns both window placement and shortcut completion, including descendants that survive a launcher. Descendants are discovered before exited parent identities are retired, with creation-time checks to exclude reused PIDs. Start/After Programs check full executable paths, and Stop Programs verify full paths and process identities before stopping anything.
 
-Shortcut JSON uses `MonitorLaunchedExecutable` as its canonical monitoring flag. The existing version 8 migration normalizes the older `ProcessNameToMonitorUsesExecutable` and `MonitorExecutablePath` names, including development files already marked version 8, without increasing the schema version. Existing canonical values take precedence, unrelated fields are retained, and the original file is backed up before replacement.
+Shortcut JSON uses `MonitorLaunchedExecutable` as its canonical monitoring flag. Migration normalizes the older `ProcessNameToMonitorUsesExecutable` and `MonitorExecutablePath` names and preserves existing canonical choices. Version 9 adds per-program delays after Start Program and Stop Program actions. Migration preserves configured delays, defaults missing delays to zero, and backs up the source file. UserAgent waits only after a successful start or stop, before running the next step. Cancelling a wait runs the shortcut's normal cleanup.
 
 Process-tree callers retain distinct selection rules:
 

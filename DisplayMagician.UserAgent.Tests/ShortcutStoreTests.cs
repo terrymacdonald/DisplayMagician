@@ -25,7 +25,7 @@ public sealed class ShortcutStoreTests
             ShortcutStore store = new ShortcutStore(root);
             using JsonDocument document = JsonDocument.Parse(store.GetSnapshot().Json);
             JsonElement shortcut = document.RootElement.GetProperty("Shortcuts")[0];
-            Assert.Equal("8", document.RootElement.GetProperty("ShortcutFileVersion").GetString());
+            Assert.Equal("9", document.RootElement.GetProperty("ShortcutFileVersion").GetString());
             Assert.Equal("Original", shortcut.GetProperty("Name").GetString());
             Assert.True(Guid.TryParse(shortcut.GetProperty("StartPrograms")[0].GetProperty("Id").GetString(), out _));
             Assert.Equal(20, shortcut.GetProperty("WindowPlacementTimeoutSeconds").GetInt32());
@@ -52,7 +52,7 @@ public sealed class ShortcutStoreTests
             ShortcutStore store = new ShortcutStore(root);
             using JsonDocument document = JsonDocument.Parse(store.GetSnapshot().Json);
             JsonElement placement = document.RootElement.GetProperty("Shortcuts")[0].GetProperty("WindowPlacements")[0];
-            Assert.Equal("8", document.RootElement.GetProperty("ShortcutFileVersion").GetString());
+            Assert.Equal("9", document.RootElement.GetProperty("ShortcutFileVersion").GetString());
             Assert.Equal(3, placement.GetProperty("ShowCommand").GetInt32());
             Assert.False(placement.TryGetProperty("MaximizedLeft", out _));
             Assert.Single(Directory.GetFiles(directory, "Shortcuts.json.v7.*.bak"));
@@ -62,6 +62,48 @@ public sealed class ShortcutStoreTests
         finally
         {
             if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void Constructor_MigratesProgramDelaysAndPreservesPreviouslyConfiguredValues()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"DisplayMagician-ShortcutStore-{Guid.NewGuid():N}");
+        string directory = Path.Combine(root, "Shortcuts");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            const string original = """
+                {
+                  "ShortcutFileVersion":"8",
+                  "Shortcuts":[{
+                    "UUID":"shortcut-one",
+                    "CustomChoice":true,
+                    "StartPrograms":[{"Executable":"before.exe","WaitAfterStartSecs":15},{"Executable":"other.exe"}],
+                    "StopPrograms":[{"Executable":"stop.exe","WaitAfterStopSecs":30},{"Executable":"another.exe"}]
+                  }]
+                }
+                """;
+            File.WriteAllText(Path.Combine(directory, "Shortcuts.json"), original, Encoding.Unicode);
+
+            ShortcutStore store = new ShortcutStore(root);
+            Assert.True(store.TryGetShortcutDefinition("shortcut-one", out ShortcutDefinition? migrated));
+            Assert.Equal(15, migrated!.StartPrograms[0].WaitAfterStartSeconds);
+            Assert.Equal(0, migrated.StartPrograms[1].WaitAfterStartSeconds);
+            Assert.Equal(30, migrated.StopPrograms[0].WaitAfterStopSeconds);
+            Assert.Equal(0, migrated.StopPrograms[1].WaitAfterStopSeconds);
+            using JsonDocument document = JsonDocument.Parse(store.GetSnapshot().Json);
+            Assert.Equal("9", document.RootElement.GetProperty("ShortcutFileVersion").GetString());
+            JsonElement shortcut = document.RootElement.GetProperty("Shortcuts")[0];
+            Assert.True(shortcut.GetProperty("CustomChoice").GetBoolean());
+            Assert.Equal(0, shortcut.GetProperty("StartPrograms")[1].GetProperty("WaitAfterStartSecs").GetInt32());
+            Assert.Equal(0, shortcut.GetProperty("StopPrograms")[1].GetProperty("WaitAfterStopSecs").GetInt32());
+            string backup = Assert.Single(Directory.GetFiles(directory, "Shortcuts.json.v8.*.bak"));
+            Assert.Equal(original, File.ReadAllText(backup, Encoding.Unicode));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
         }
     }
 

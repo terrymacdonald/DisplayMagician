@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 //using DisplayMagician.Resources;
+using DisplayMagician.ConfigurationDefinitions;
 using DisplayMagician.Contracts;
 using Manina.Windows.Forms;
 using System.Windows.Forms.VisualStyles;
@@ -595,6 +596,12 @@ namespace DisplayMagician.UIForms
             }
         }
 
+        internal void MarkAsUnsaved()
+        {
+            if (_loadedShortcut)
+                _isUnsaved = true;
+        }
+
         private bool AllowedToSave(bool showErrorsToUser = false)
         {
             RefreshAudioAccessWarning();
@@ -767,21 +774,25 @@ namespace DisplayMagician.UIForms
             {
                 if (ctrl is StartProgramControl spControl)
                 {
+                    int priority = flp_start_programs.Controls.GetChildIndex(spControl) + 1;
                     if (String.IsNullOrWhiteSpace(spControl.StartProgram.Executable))
                     {
-                        int priority = flp_start_programs.Controls.GetChildIndex(spControl) + 1;
                         logger.Error($"ShortcutForm/AllowedToSave: The start program at position #{priority} doesn't have an executable listed");
                         errors.Add($"The start program executable at position #{priority} doesn't have an executable listed. Please either add a valid path to an executable, or remove the start program from the list.");
                     }
+                    if (!spControl.StartProgram.Disabled && !ShortcutDefinition.IsValidProgramDelay(spControl.StartProgram.WaitAfterStartSecs))
+                        errors.Add($"The start program at position #{priority} needs a delay between 0 and {ShortcutDefinition.MaximumProgramDelaySeconds} seconds.");
                 }
                 else if (ctrl is StopProgramControl stpControl)
                 {
+                    int priority = flp_start_programs.Controls.GetChildIndex(stpControl) + 1;
                     if (String.IsNullOrWhiteSpace(stpControl.StopProgram.Executable))
                     {
-                        int priority = flp_start_programs.Controls.GetChildIndex(stpControl) + 1;
                         logger.Error($"ShortcutForm/AllowedToSave: The stop program at position #{priority} doesn't have an executable listed");
                         errors.Add($"The stop program executable at position #{priority} doesn't have an executable listed. Please either add a valid path to an executable, or remove the stop program from the list.");
                     }
+                    if (!stpControl.StopProgram.Disabled && !ShortcutDefinition.IsValidProgramDelay(stpControl.StopProgram.WaitAfterStopSecs))
+                        errors.Add($"The stop program at position #{priority} needs a delay between 0 and {ShortcutDefinition.MaximumProgramDelaySeconds} seconds.");
                 }
             }
 

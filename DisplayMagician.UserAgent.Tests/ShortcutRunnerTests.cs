@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Diagnostics;
@@ -55,9 +56,11 @@ public sealed class ShortcutRunnerTests
         {
             MethodInfo stop = typeof(ShortcutRunner).GetMethod("StopProgram", BindingFlags.NonPublic | BindingFlags.Static)!;
             object cleanup = Activator.CreateInstance(stop.GetParameters()[2].ParameterType)!;
-            bool result = (bool)stop.Invoke(null, new object[] { new ShortcutStopProgramDefinition { ExecutablePath = firstPath }, 0, cleanup })!;
+            object?[] arguments = { new ShortcutStopProgramDefinition { ExecutablePath = firstPath }, 0, cleanup, null };
+            bool result = (bool)stop.Invoke(null, arguments)!;
 
             Assert.True(result);
+            Assert.Equal(true, arguments[3]);
             Assert.True(first.HasExited);
             Assert.False(second.HasExited);
             Assert.False(ProcessTreeMonitor.IsExecutableRunning(firstPath));
@@ -67,6 +70,57 @@ public sealed class ShortcutRunnerTests
         {
             if (!first.HasExited) { first.Kill(); first.WaitForExit(5000); }
             if (!second.HasExited) { second.Kill(); second.WaitForExit(5000); }
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task ApplyShortcutProfilesAsync_WaitsOnlyWhenAStopProgramActuallyStops()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"DisplayMagician-ProgramDelay-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        string executable = Path.Combine(root, $"dm-delay-{Guid.NewGuid():N}.exe");
+        File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "ping.exe"), executable);
+        using Process program = Process.Start(new ProcessStartInfo(executable, "-n 30 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true })!;
+        try
+        {
+            ShortcutStore store = new ShortcutStore(root);
+            store.Commit(new RepositoryCommitRequest
+            {
+                Repository = RepositoryKind.Shortcuts,
+                ExpectedRevision = 0,
+                Json = JsonSerializer.Serialize(new
+                {
+                    Shortcuts = new[]
+                    {
+                        new { UUID = "program-delay", Category = 2, StopPrograms = new[] { new { Executable = executable, WaitAfterStopSecs = 60 } } }
+                    }
+                })
+            });
+            ShortcutRunner runner = new ShortcutRunner(store, new AutomaticGameDetectionRegistry(), new UserProfileOperationService(), new ShortcutRecoveryStore(root));
+            using CancellationTokenSource duringDelay = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            TaskCompletionSource delayStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<ShortcutRunResult> run = runner.ApplyShortcutProfilesAsync("program-delay", 0, duringDelay.Token, (status, _) =>
+            {
+                if (status.Phase == OperationPhase.StartingPrograms && status.Message.Contains(Path.GetFileName(executable)))
+                    delayStarted.TrySetResult();
+                return Task.CompletedTask;
+            });
+
+            Task finishedFirst = await Task.WhenAny(run, delayStarted.Task);
+            Assert.Same(delayStarted.Task, finishedFirst);
+            Assert.False(run.IsCompleted);
+            duringDelay.Cancel();
+            Assert.Equal(ShortcutRunOutcome.Cancelled, (await run).Outcome);
+            Assert.True(program.HasExited);
+
+            using CancellationTokenSource alreadyStopped = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            ShortcutRunResult secondRun = await runner.ApplyShortcutProfilesAsync("program-delay", 0, alreadyStopped.Token);
+            Assert.Equal(ShortcutRunOutcome.Completed, secondRun.Outcome);
+        }
+        finally
+        {
+            if (!program.HasExited) { program.Kill(); program.WaitForExit(5000); }
             Directory.Delete(root, true);
         }
     }

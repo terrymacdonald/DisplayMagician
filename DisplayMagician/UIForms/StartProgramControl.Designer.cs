@@ -44,6 +44,9 @@ namespace DisplayMagician.UIForms
             cbx_start_program_priority = new System.Windows.Forms.ComboBox();
             lbl_start_program_priority = new System.Windows.Forms.Label();
             cb_run_as_administrator = new System.Windows.Forms.CheckBox();
+            lbl_wait_after_start = new System.Windows.Forms.Label();
+            nud_wait_after_start = new System.Windows.Forms.NumericUpDown();
+            ((System.ComponentModel.ISupportInitialize)nud_wait_after_start).BeginInit();
             ((System.ComponentModel.ISupportInitialize)pb_up_arrow).BeginInit();
             ((System.ComponentModel.ISupportInitialize)pb_down_arrow).BeginInit();
             SuspendLayout();
@@ -238,6 +241,28 @@ namespace DisplayMagician.UIForms
             cb_run_as_administrator.UseVisualStyleBackColor = true;
             cb_run_as_administrator.CheckedChanged += cb_run_as_administrator_CheckedChanged;
             // 
+            // lbl_wait_after_start
+            //
+            lbl_wait_after_start.AutoSize = true;
+            lbl_wait_after_start.Font = new System.Drawing.Font("Microsoft Sans Serif", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
+            lbl_wait_after_start.ForeColor = System.Drawing.Color.White;
+            lbl_wait_after_start.Location = new System.Drawing.Point(160, 179);
+            lbl_wait_after_start.Name = "lbl_wait_after_start";
+            lbl_wait_after_start.TabIndex = 11;
+            lbl_wait_after_start.Text = "Wait after starting (seconds)";
+            //
+            // nud_wait_after_start
+            //
+            nud_wait_after_start.AccessibleName = "Wait after starting (seconds)";
+            nud_wait_after_start.Font = new System.Drawing.Font("Microsoft Sans Serif", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
+            nud_wait_after_start.ForeColor = System.Drawing.SystemColors.WindowText;
+            nud_wait_after_start.Location = new System.Drawing.Point(406, 176);
+            nud_wait_after_start.Maximum = 999;
+            nud_wait_after_start.Name = "nud_wait_after_start";
+            nud_wait_after_start.Size = new System.Drawing.Size(72, 26);
+            nud_wait_after_start.TabIndex = 12;
+            nud_wait_after_start.ValueChanged += nud_wait_after_start_ValueChanged;
+            //
             // StartProgramControl
             // 
             AllowDrop = true;
@@ -259,11 +284,14 @@ namespace DisplayMagician.UIForms
             Controls.Add(btn_start_program);
             Controls.Add(txt_start_program_args);
             Controls.Add(cb_start_program_pass_args);
+            Controls.Add(lbl_wait_after_start);
+            Controls.Add(nud_wait_after_start);
             ForeColor = System.Drawing.Color.White;
             Margin = new System.Windows.Forms.Padding(10);
-            MinimumSize = new System.Drawing.Size(900, 185);
+            MinimumSize = new System.Drawing.Size(900, 215);
             Name = "StartProgramControl";
-            Size = new System.Drawing.Size(900, 185);
+            Size = new System.Drawing.Size(900, 215);
+            ((System.ComponentModel.ISupportInitialize)nud_wait_after_start).EndInit();
             ((System.ComponentModel.ISupportInitialize)pb_up_arrow).EndInit();
             ((System.ComponentModel.ISupportInitialize)pb_down_arrow).EndInit();
             ResumeLayout(false);
@@ -282,6 +310,8 @@ namespace DisplayMagician.UIForms
         private System.Windows.Forms.Button btn_delete;
         private System.Windows.Forms.CheckBox cb_disable_start_program;
         private System.Windows.Forms.Label lbl_start_program;
+        private System.Windows.Forms.Label lbl_wait_after_start;
+        private System.Windows.Forms.NumericUpDown nud_wait_after_start;
         private System.Windows.Forms.Label lbl_priority;
         private System.Windows.Forms.PictureBox pb_down_arrow;
         private System.Windows.Forms.PictureBox pb_up_arrow;

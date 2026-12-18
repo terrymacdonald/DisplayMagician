@@ -256,7 +256,7 @@ public sealed class ShortcutRunner
             }
 
             await PublishStatusAsync(publishStatusAsync, preparedRun.OperationId, OperationPhase.StartingPrograms, "Starting shortcut programs.", cancellationToken).ConfigureAwait(false);
-            if (!await RunPreGameProgramsAsync(shortcut, startedPrograms, stoppedProgramsToRestart, windowRun, requestDecisionAsync, preparedRun.OperationId, cancellationToken).ConfigureAwait(false))
+            if (!await RunPreGameProgramsAsync(shortcut, startedPrograms, stoppedProgramsToRestart, windowRun, requestDecisionAsync, publishStatusAsync, preparedRun.OperationId, cancellationToken).ConfigureAwait(false))
             {
                 return new ShortcutRunResult(preparedRun.OperationId, ShortcutRunOutcome.Failed, shortcut);
             }
@@ -452,15 +452,16 @@ public sealed class ShortcutRunner
         }
 
         return shortcut.StartPrograms.Where(program => !program.Disabled).All(IsRunnable) &&
-               shortcut.StopPrograms.Where(program => !program.Disabled).All(program => !string.IsNullOrWhiteSpace(program.ExecutablePath) && File.Exists(program.ExecutablePath)) &&
+               shortcut.StopPrograms.Where(program => !program.Disabled).All(program =>
+                   ShortcutDefinition.IsValidProgramDelay(program.WaitAfterStopSeconds) && File.Exists(program.ExecutablePath)) &&
                shortcut.AfterPrograms.Where(program => !program.Disabled).All(IsRunnable);
     }
 
     private static bool IsRunnable(ShortcutStartProgramDefinition program)
     {
-        return (!string.IsNullOrWhiteSpace(program.ApplicationId) && (!program.ArgumentsRequired || !string.IsNullOrWhiteSpace(program.Arguments))) ||
-            (string.IsNullOrWhiteSpace(program.ApplicationId) && !string.IsNullOrWhiteSpace(program.ExecutablePath) &&
-             File.Exists(program.ExecutablePath) && (!program.ArgumentsRequired || !string.IsNullOrWhiteSpace(program.Arguments)));
+        return ShortcutDefinition.IsValidProgramDelay(program.WaitAfterStartSeconds) &&
+            (!program.ArgumentsRequired || !string.IsNullOrWhiteSpace(program.Arguments)) &&
+            (!string.IsNullOrWhiteSpace(program.ApplicationId) || File.Exists(program.ExecutablePath));
     }
 
     private static bool IsRunnable(ShortcutAfterProgramDefinition program)
@@ -469,7 +470,7 @@ public sealed class ShortcutRunner
             (!program.ArgumentsRequired || !string.IsNullOrWhiteSpace(program.Arguments));
     }
 
-    private static async Task<bool> RunPreGameProgramsAsync(ShortcutDefinition shortcut, List<StartedProgram> startedPrograms, List<StoppedProgram> stoppedProgramsToRestart, WindowPlacementRun windowRun, Func<RequestOperationDecisionRequest, CancellationToken, Task<OperationDecision>>? requestDecisionAsync, Guid operationId, CancellationToken cancellationToken)
+    private static async Task<bool> RunPreGameProgramsAsync(ShortcutDefinition shortcut, List<StartedProgram> startedPrograms, List<StoppedProgram> stoppedProgramsToRestart, WindowPlacementRun windowRun, Func<RequestOperationDecisionRequest, CancellationToken, Task<OperationDecision>>? requestDecisionAsync, Func<OperationStatusUpdate, CancellationToken, Task>? publishStatusAsync, Guid operationId, CancellationToken cancellationToken)
     {
         IReadOnlyList<PreGameProgramAction> actions = BuildPreGameProgramActions(shortcut);
 
@@ -478,21 +479,38 @@ public sealed class ShortcutRunner
         {
             cancellationToken.ThrowIfCancellationRequested();
             string? failure = null;
-            if (action.StopProgram != null)
+            bool changed = false;
+            int delaySeconds = 0;
+            string programName = "the configured program";
+            if (action.StopProgram is { } stopProgram)
             {
-                if (!StopProgram(action.StopProgram, executionOrder, stoppedProgramsToRestart))
+                programName = Path.GetFileName(stopProgram.ExecutablePath);
+                delaySeconds = stopProgram.WaitAfterStopSeconds;
+                if (!StopProgram(stopProgram, executionOrder, stoppedProgramsToRestart, out changed))
                 {
-                    failure = $"Could not stop '{action.StopProgram.ExecutablePath}'.";
+                    failure = $"Could not stop '{stopProgram.ExecutablePath}'.";
                 }
             }
-            else if (action.StartProgram == null || !StartProgram(action.StartProgram, executionOrder, startedPrograms, windowRun))
+            else if (action.StartProgram is { } startProgram)
             {
-                failure = $"Could not start '{action.StartProgram?.ExecutablePath ?? action.StartProgram?.ApplicationId ?? "the configured program"}'.";
+                programName = string.IsNullOrWhiteSpace(startProgram.ApplicationId) ? Path.GetFileName(startProgram.ExecutablePath) : startProgram.ApplicationId;
+                delaySeconds = startProgram.WaitAfterStartSeconds;
+                if (!StartProgram(startProgram, executionOrder, startedPrograms, windowRun, out changed))
+                {
+                    failure = $"Could not start '{programName}'.";
+                }
             }
 
             if (failure != null && !await ShouldContinueAfterFailureAsync(requestDecisionAsync, operationId, "Shortcut program step failed", failure, cancellationToken).ConfigureAwait(false))
             {
                 return false;
+            }
+
+            if (failure == null && changed && delaySeconds > 0)
+            {
+                await PublishStatusAsync(publishStatusAsync, operationId, OperationPhase.StartingPrograms,
+                    $"Waiting {TimeSpan.FromSeconds(delaySeconds):c} after '{programName}'.", cancellationToken).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(delaySeconds), cancellationToken).ConfigureAwait(false);
             }
 
             executionOrder++;
@@ -543,8 +561,9 @@ public sealed class ShortcutRunner
         }
     }
 
-    private static bool StartProgram(ShortcutStartProgramDefinition program, int sequence, List<StartedProgram> startedPrograms, WindowPlacementRun windowRun)
+    private static bool StartProgram(ShortcutStartProgramDefinition program, int sequence, List<StartedProgram> startedPrograms, WindowPlacementRun windowRun, out bool changed)
     {
+        changed = false;
         if (!string.IsNullOrWhiteSpace(program.ApplicationId))
         {
             if ((program.ArgumentsRequired && string.IsNullOrWhiteSpace(program.Arguments)) ||
@@ -568,6 +587,7 @@ public sealed class ShortcutRunner
                 uwpProcess.Dispose();
             }
 
+            changed = true;
             return true;
         }
 
@@ -602,11 +622,13 @@ public sealed class ShortcutRunner
             ProcessUtils.DisposeProcesses(startedProcesses);
         }
 
+        changed = true;
         return true;
     }
 
-    private static bool StopProgram(ShortcutStopProgramDefinition program, int sequence, List<StoppedProgram> stoppedProgramsToRestart)
+    private static bool StopProgram(ShortcutStopProgramDefinition program, int sequence, List<StoppedProgram> stoppedProgramsToRestart, out bool changed)
     {
+        changed = false;
         if (string.IsNullOrWhiteSpace(program.ExecutablePath))
         {
             return false;
@@ -652,6 +674,7 @@ public sealed class ShortcutRunner
                 stoppedProgramsToRestart.Add(new StoppedProgram(program, sequence));
             }
 
+            changed = true;
             return true;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
