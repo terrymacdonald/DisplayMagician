@@ -1,4 +1,4 @@
-<Project Sdk="WixToolset.Sdk/7.0.0">
+<Project Sdk="WixToolset.Sdk/7.0.1">
   <!-- Optional, local-only signing settings created by prepare_displaymagician.ps1. -->
   <Import Project="..\SigningConfig.props" Condition="Exists('..\SigningConfig.props')" />
   <Import Project="RuntimeConfig.props"
@@ -32,10 +32,10 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Nerdbank.GitVersioning"
-                    Version="3.9.50"
+                    Version="3.10.94"
                     PrivateAssets="all" />
-    <PackageReference Include="WixToolset.Bal.wixext" Version="7.0.0" />
-    <PackageReference Include="WixToolset.Netfx.wixext" Version="7.0.0" />
+    <PackageReference Include="WixToolset.Bal.wixext" Version="7.0.1" />
+    <PackageReference Include="WixToolset.Netfx.wixext" Version="7.0.1" />
   </ItemGroup>
   <Target Name="ValidateRuntimeConfig" BeforeTargets="Build">
     <Error
