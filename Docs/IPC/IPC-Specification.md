@@ -247,12 +247,15 @@ Decision choices are `Unknown=0`, `Continue=1`, and `StopAndRestore=2`. Expired 
 | 13 | `StopAgentIfIdle` | Empty | General success |
 | 38 | `SyncClient` | `ClientSyncRequest` | `ClientSyncResult` |
 | 31 | `ListMessages` | Empty | `MessageListResult` |
+| 100 | `GetMessageMedia` | `MessageMediaRequest` | `MessageMediaChunk` |
 | 32 | `SetMessageReadState` | `SetMessageReadStateRequest` | `MessageListResult` |
 | 33 | `SyncMessages` | Empty | `MessageSyncResult` |
 | 40 | `GetAnonymousMetricsSettings` | Empty | `AnonymousMetricsSettings` |
 | 41 | `UpdateAnonymousMetricsSettings` | `AnonymousMetricsSettings` | `AnonymousMetricsSettings` |
 | 42 | `InitializeAnonymousMetrics` | `InitializeAnonymousMetricsRequest` | General success |
 | 43 | `ReportAnonymousMetricsUsage` | `AnonymousMetricsUsageReport` | General success |
+
+`GetMessageMedia` requires the `message-media` capability and the same-user local pipe. The request identifies a verified image by its SHA-256 file name and a byte offset aligned to the chunk size. Responses carry a total byte length, image content type and at most 2 MiB of bytes encoded as Base64URL. Images are limited to 16 MiB.
 
 ### 10.5 Pairing, settings, diagnostics, and administration
 

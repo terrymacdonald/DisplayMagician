@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Text;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
@@ -224,6 +225,38 @@ internal sealed class ControlServicePipeClient
         return response.IsSuccessful && response.MessageList != null ? response.MessageList : throw new InvalidOperationException(response.Message);
     }
 
+    public async Task<(MemoryStream Content, string ContentType)?> ReadMessageMediaAsync(string fileName, CancellationToken cancellationToken)
+    {
+        using MemoryStream content = new MemoryStream();
+        int totalLength = 0;
+        string contentType = string.Empty;
+        do
+        {
+            ControlResponse response = await SendAsync(new ControlEnvelope
+            {
+                MessageType = ControlMessageType.GetMessageMedia,
+                Payload = JsonSerializer.Serialize(new MessageMediaRequest { FileName = fileName, Offset = (int)content.Length })
+            }, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessful || response.MessageMedia is not MessageMediaChunk chunk)
+                return null;
+
+            if (content.Length == 0)
+            {
+                totalLength = chunk.TotalLength;
+                contentType = chunk.ContentType;
+            }
+            if (totalLength <= 0 || totalLength > ControlProtocol.MaximumMessageMediaLength || chunk.TotalLength != totalLength || chunk.ContentType != contentType)
+                throw new InvalidDataException("The User Agent returned inconsistent message media metadata.");
+
+            byte[] bytes = Base64Url.DecodeFromChars(chunk.Base64UrlData);
+            if (bytes.Length != Math.Min(ControlProtocol.MessageMediaChunkLength, totalLength - content.Length))
+                throw new InvalidDataException("The User Agent returned an invalid message media chunk.");
+            content.Write(bytes);
+        } while (content.Length < totalLength);
+
+        return (new MemoryStream(content.ToArray(), writable: false), contentType);
+    }
+
     public async Task<MessageListResult> SetMessageReadStateAsync(IEnumerable<string> messageIds, bool isRead, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(messageIds);
@@ -241,12 +274,12 @@ internal sealed class ControlServicePipeClient
         return response.IsSuccessful && response.MessageSync != null ? response.MessageSync : throw new InvalidOperationException(response.Message);
     }
 
-    public async Task<ClientSyncResult> SyncClientAsync(bool isManual, bool preferPrerelease, CancellationToken cancellationToken)
+    public async Task<ClientSyncResult> SyncClientAsync(bool isManual, bool preferPrerelease, CancellationToken cancellationToken, bool useTestUpdateFeed = false)
     {
         ControlResponse response = await SendAsync(new ControlEnvelope
         {
             MessageType = ControlMessageType.SyncClient,
-            Payload = JsonSerializer.Serialize(new ClientSyncRequest { IsManual = isManual, PreferPrerelease = preferPrerelease })
+            Payload = JsonSerializer.Serialize(new ClientSyncRequest { IsManual = isManual, PreferPrerelease = preferPrerelease, UseTestUpdateFeed = useTestUpdateFeed })
         }, cancellationToken).ConfigureAwait(false);
         return response.IsSuccessful && response.ClientSync != null ? response.ClientSync : throw new InvalidOperationException(response.Message);
     }
@@ -517,13 +550,16 @@ internal sealed class ControlServicePipeClient
     private static async Task<ControlResponse> SendAsync(ControlEnvelope request, CancellationToken cancellationToken)
     {
         request.Hello = ControlProtocol.CreateHello(ControlClientKind.DesktopApplication, "DisplayMagician.WinForms", "DisplayMagician");
+        if (request.MessageType == ControlMessageType.GetMessageMedia)
+            request.Hello.RequiredCapabilities = new[] { ControlCapabilities.MessageMedia };
         using NamedPipeClientStream pipe = new NamedPipeClientStream(".", ControlProtocol.ClientPipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         await pipe.ConnectAsync(ControlProtocol.ConnectionTimeout, cancellationToken).ConfigureAwait(false);
         ControlEnvelope response = await SendAndReceiveEnvelopeAsync(pipe, request, cancellationToken).ConfigureAwait(false);
 
         ControlResponse controlResponse = JsonSerializer.Deserialize<ControlResponse>(response.Payload)
             ?? throw new InvalidDataException("The Control Service returned an unreadable response.");
-        if (controlResponse.IsSuccessful && !ControlProtocol.IsCompatibleWelcome(request.Hello, controlResponse.ProtocolWelcome))
+        if (controlResponse.IsSuccessful && (!ControlProtocol.IsCompatibleWelcome(request.Hello, controlResponse.ProtocolWelcome) ||
+            request.Hello.RequiredCapabilities.Except(controlResponse.ProtocolWelcome.SupportedCapabilities ?? Array.Empty<string>(), StringComparer.Ordinal).Any()))
         {
             throw new InvalidDataException("The Control Service did not complete a compatible protocol negotiation.");
         }

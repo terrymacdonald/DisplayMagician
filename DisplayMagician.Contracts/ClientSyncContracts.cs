@@ -9,6 +9,8 @@ public sealed class ClientSyncRequest
     public bool IsManual { get; set; }
 
     public bool PreferPrerelease { get; set; }
+
+    public bool UseTestUpdateFeed { get; set; }
 }
 
 /// <summary>Represents one validated update channel from the combined client-sync document.</summary>
@@ -28,6 +30,7 @@ public sealed class ClientSyncUpdateView
 public sealed class ClientSyncResult
 {
     public bool WasDue { get; set; }
+    public bool IsTestUpdateFeed { get; set; }
     public ClientSyncUpdateView? StableUpdate { get; set; }
     public ClientSyncUpdateView? PrereleaseUpdate { get; set; }
     public MessageSyncResult? MessageSync { get; set; }

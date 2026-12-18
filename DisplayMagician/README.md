@@ -4,6 +4,10 @@ This project is the designer-backed WinForms desktop application. It provides th
 
 The desktop application is a client of `DisplayMagician.ControlService`; it must not directly perform Agent-owned display, audio, game, process, or authoritative per-user storage work. Shared transport types come from `DisplayMagician.Contracts`, while portable shortcut definitions come from `DisplayMagician.ConfigurationDefinitions`.
 
+Messages and release notes render in a restricted WebView2 control. Images are retrieved as verified media from the User Agent through the Control Service. HTTPS links opened by the user go to the default browser.
+
+The updater verifies the download checksum, Authenticode signature, expected publisher and installer version before asking Windows to launch it. Release builds supply the trusted publisher through SignPath configuration. The explicit `--test-update-feed` mode uses the test update feed and requires a configured test publisher.
+
 While an eligible shortcut runs, Save Window Positions is available beside Cancel in the Shortcut Library, in its running notification, and in the system tray menu. The tray menu uses cached session state and refreshes it asynchronously so opening the menu does not wait for a service response. Saving replaces the shortcut's previous complete window snapshot after confirmation. A confirmed Clear Saved Window Positions action in the Shortcut Library context menu removes an existing snapshot. The desktop shows one short restoration summary with the count and program names; per-window details go to Agent logs. The Windows desktop background context menu remains unchanged.
 
 The game shortcut editor accepts an actual `.exe` for Monitor different executable. Game launches and automatic game detection require this path when the game library cannot provide a usable executable path. Previously saved scripts or links remain in the shortcut data and show a validation warning until changed.

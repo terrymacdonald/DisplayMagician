@@ -324,7 +324,7 @@ namespace DisplayMagician.UIForms
                     ProcessPriority = (ProcessPriority)cbx_game_priority.SelectedValue,
                 };
 
-                _gameToUse.GameToPlay = _availableGames.FirstOrDefault(game => string.Equals(game.Id, _gameId, StringComparison.OrdinalIgnoreCase));
+                _gameToUse.GameToPlay = FindAvailableGame(_gameId);
 
                 if (_gameToUse.GameToPlay == null)
                 {
@@ -728,23 +728,13 @@ namespace DisplayMagician.UIForms
                     errors.Add("No game has been selected. Please choose a game from the list of games shown in the list.");
                 }
 
-                bool gameStillInstalled = false;
-                foreach (ImageListViewItem gameItem in ilv_games.Items)
-                {
-                    if (gameItem.Text.Equals(txt_game_name.Text))
-                    {
-                        gameStillInstalled = true;
-                        break;
-                    }
-
-                }
-                if (!gameStillInstalled)
+                GameView selectedGame = FindAvailableGame(_gameId);
+                if (selectedGame == null)
                 {
                     logger.Error($"ShortcutForm/AllowedToSave: The {_gameLauncher} game with ID {_gameId} isn't installed at present, so can't be used!");
                     errors.Add("This shortcut uses a game that is no longer installed on this computer. Please choose a different game from the list of games shown in the list, or reinstall the game this shortcut uses.");
                 }
 
-                GameView selectedGame = _availableGames.FirstOrDefault(game => string.Equals(game.Id, _gameId, StringComparison.OrdinalIgnoreCase));
                 if (_shortcutToEdit?.GameLaunchMode == GameLaunchMode.DetectGameRunning && !cb_wait_alternative_game.Checked &&
                     (selectedGame == null || !string.Equals(Path.GetExtension(selectedGame.ExecutablePath), ".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(selectedGame.ExecutablePath)))
                     errors.Add("Automatic game detection requires the actual game .exe. Select it with 'Monitor different executable'.");
@@ -1522,35 +1512,27 @@ namespace DisplayMagician.UIForms
 
                     if (_shortcutToEdit.GameAppId != null)
                     {
-                        bool gameStillInstalled = false;
+                        _selectedGame = FindAvailableGame(_shortcutToEdit.GameAppId);
                         foreach (ImageListViewItem gameItem in ilv_games.Items)
                         {
-                            if (gameItem.Text.Equals(_shortcutToEdit.GameName))
+                            if (_selectedGame != null && ReferenceEquals(gameItem.VirtualItemKey, _selectedGame))
                             {
-                                gameStillInstalled = true;
                                 gameItem.Selected = true;
                                 ilv_games.EnsureVisible(gameItem.Index);
                                 break;
                             }
 
                         }
-                        if (!gameStillInstalled)
+                        if (_selectedGame == null)
                         {
                             DialogResult result = MessageBox.Show(
+                                this,
                                 $"This shortcut refers to the '{_shortcutToEdit.GameName}' game that was installed in your {_shortcutToEdit.GameLibrary.ToString("G")} library. This game is no longer installed, so the shortcut won't work. You either need to change the game used in the Shortcut to another installed game, or you need to install the game files on your computer again.",
                                 @"Game no longer exists",
                                 MessageBoxButtons.OK,
                                 MessageBoxIcon.Exclamation);
                         }
 
-                        foreach (GameView game in _availableGames)
-                        {
-                            if (string.Equals(game.Id, _shortcutToEdit.GameAppId, StringComparison.OrdinalIgnoreCase))
-                            {
-                                _selectedGame = game;
-                                break;
-                            }
-                        }
                     }
 
 
@@ -3118,6 +3100,9 @@ namespace DisplayMagician.UIForms
             if (_loadedShortcut)
                 _isUnsaved = true;
         }
+
+        private GameView FindAvailableGame(string gameId) => _availableGames.FirstOrDefault(game => string.Equals(game.Id, gameId, StringComparison.OrdinalIgnoreCase))
+            ?? _availableGames.FirstOrDefault(game => game.AlternateIds.Contains(gameId, StringComparer.OrdinalIgnoreCase));
 
         private void ilv_games_ItemClick(object sender, ItemClickEventArgs e)
         {

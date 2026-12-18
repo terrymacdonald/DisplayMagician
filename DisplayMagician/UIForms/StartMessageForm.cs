@@ -10,7 +10,6 @@ using System.Windows.Forms;
 using System.IO;
 using System.Net.Http;
 using Microsoft.Web.WebView2.WinForms;
-using Markdig;
 
 namespace DisplayMagician.UIForms
 {
@@ -75,18 +74,7 @@ namespace DisplayMagician.UIForms
                 {
                     if (MessageMode == "html" || MessageMode == "md" || MessageMode == "markdown")
                     {
-                        string htmlBody = MessageMode == "html"
-                            ? Content
-                            : Markdown.ToHtml(Content, new MarkdownPipelineBuilder().UseAdvancedExtensions().Build());
-                        string htmlDocument = $"<!DOCTYPE html><html><head><meta charset='utf-8'><base href='https://sync.displaymagician.com/' /><style>body{{font-family:'Segoe UI',sans-serif;padding:20px;line-height:1.45;color:#1a1a1a;}}</style></head><body>{htmlBody}</body></html>";
-                        WebView2 webView = new WebView2
-                        {
-                            Dock = DockStyle.Fill,
-                        };
-                        pnl_richtextbox.Controls.Add(webView);
-                        webView.BringToFront();
-                        rtb_message.Hide();
-                        webView.NavigateToString(htmlDocument);
+                        await ShowRichMessageAsync(Content);
                     }
                     else
                     {
@@ -139,27 +127,7 @@ namespace DisplayMagician.UIForms
                         {
                             try
                             {
-                                string fileContent = File.ReadAllText(FullPath);
-                                string htmlDoc;
-                                if (MessageMode == "html")
-                                {
-                                    htmlDoc = fileContent;
-                                }
-                                else
-                                {
-                                    string htmlBody = Markdown.ToHtml(fileContent, new MarkdownPipelineBuilder().UseAdvancedExtensions().Build());
-                                    htmlDoc = $"<!DOCTYPE html><html><head><meta charset='utf-8'><style>body{{font-family:'Segoe UI',sans-serif;padding:20px;line-height:1.45;color:#1a1a1a;}} pre{{background:#f4f4f4;padding:10px;overflow:auto;}} code{{font-family:Consolas,monospace;}} table{{border-collapse:collapse;}} th,td{{border:1px solid #ddd;padding:6px 8px;}}</style></head><body>{htmlBody}</body></html>";
-                                }
-
-                                // Designers-backed Form utilizes WebView2 dynamic injection on runtime as a fallback scenario to provide advanced rendering
-                                WebView2 webView = new WebView2
-                                {
-                                    Dock = DockStyle.Fill,
-                                };
-                                pnl_richtextbox.Controls.Add(webView);
-                                webView.BringToFront();
-                                rtb_message.Hide();
-                                webView.NavigateToString(htmlDoc);
+                                await ShowRichMessageAsync(File.ReadAllText(FullPath));
                             }
                             catch (Exception webEx)
                             {
@@ -238,6 +206,25 @@ namespace DisplayMagician.UIForms
                     this.Close();
                     return;
                 }
+            }
+        }
+
+        private async Task ShowRichMessageAsync(string content)
+        {
+            WebView2 webView = new WebView2 { Dock = DockStyle.Fill, Visible = false };
+            pnl_richtextbox.Controls.Add(webView);
+            try
+            {
+                await MessageContentRenderer.InitializeAsync(webView);
+                webView.NavigateToString(MessageContentRenderer.CreateDocument(content, MessageMode));
+                webView.BringToFront();
+                webView.Show();
+                rtb_message.Hide();
+            }
+            catch
+            {
+                webView.Dispose();
+                throw;
             }
         }
 

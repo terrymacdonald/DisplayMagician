@@ -17,6 +17,7 @@ public sealed class ClientSyncCoordinator
 {
     private const int MaximumDocumentBytes = 1024 * 1024;
     private static readonly Uri SyncUri = new Uri("https://sync.displaymagician.com/sync/client-sync.json");
+    private static readonly Uri TestSyncUri = new Uri("https://sync.displaymagician.com/sync/test-client-sync.json");
     private static readonly Uri SyncBaseUri = new Uri("https://sync.displaymagician.com/");
     private static readonly Regex Sha256Pattern = new Regex("^[a-fA-F0-9]{64}$", RegexOptions.Compiled);
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
@@ -57,13 +58,26 @@ public sealed class ClientSyncCoordinator
         await _syncGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (request.UseTestUpdateFeed)
+            {
+                // The explicitly selected test feed supplies update metadata only. It cannot change machine schedules or user messages.
+                ClientSyncSnapshot? test = await DownloadAndValidateAsync(TestSyncUri, cancellationToken).ConfigureAwait(false);
+                return new ClientSyncResult
+                {
+                    IsTestUpdateFeed = true,
+                    WasDue = test != null,
+                    StableUpdate = test?.StableUpdate,
+                    PrereleaseUpdate = test?.PrereleaseUpdate
+                };
+            }
+
             now = DateTime.UtcNow;
             if (!request.IsManual && !_machineScheduleCoordinator.IsClientSyncDue(now))
             {
                 return new ClientSyncResult { WasDue = false };
             }
 
-            ClientSyncSnapshot? snapshot = await DownloadAndValidateAsync(cancellationToken).ConfigureAwait(false);
+            ClientSyncSnapshot? snapshot = await DownloadAndValidateAsync(SyncUri, cancellationToken).ConfigureAwait(false);
             if (snapshot == null)
             {
                 RecordClientSyncFailure(now);
@@ -84,13 +98,15 @@ public sealed class ClientSyncCoordinator
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            RecordClientSyncFailure(now);
+            if (!request.UseTestUpdateFeed)
+                RecordClientSyncFailure(now);
             Logger.Warn(ex, "ClientSyncCoordinator/SyncAsync: Combined client sync timed out.");
             return new ClientSyncResult();
         }
         catch (Exception ex) when (ex is HttpRequestException || ex is JsonException || ex is InvalidOperationException || ex is IOException || ex is TimeoutException)
         {
-            RecordClientSyncFailure(now);
+            if (!request.UseTestUpdateFeed)
+                RecordClientSyncFailure(now);
             Logger.Warn(ex, "ClientSyncCoordinator/SyncAsync: Combined client sync failed.");
             return new ClientSyncResult();
         }
@@ -151,9 +167,9 @@ public sealed class ClientSyncCoordinator
         }
     }
 
-    private async Task<ClientSyncSnapshot?> DownloadAndValidateAsync(CancellationToken cancellationToken)
+    private async Task<ClientSyncSnapshot?> DownloadAndValidateAsync(Uri feed, CancellationToken cancellationToken)
     {
-        using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, SyncUri);
+        using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, feed);
         using HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaximumDocumentBytes)
         {

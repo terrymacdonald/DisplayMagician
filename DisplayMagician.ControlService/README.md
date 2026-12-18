@@ -4,6 +4,8 @@ This project hosts the machine-wide Windows service named **DisplayMagician Cont
 
 It does not show UI, launch games, inspect Steam or desktop windows, or change display/audio settings directly. Those interactive-session responsibilities belong to `DisplayMagician.UserAgent`. It owns approved remote-device grants and credential hashes, ten-minute pairing sessions, host/TLS identity state, and the Gateway's HTTP idempotency ledger. Completed responses are retained for 24 hours; interrupted reservations remain blocked and return an outcome-unknown result. Local and paired-client approval grant exactly the candidate-requested capabilities. `DisplayMagician.Gateway` is the only network-facing adapter and asks the service to enforce these rules.
 
+The local client pipe routes verified message media requests to the same user's Agent. Explicit test update feed requests return update metadata to the requester without changing the production sync schedule or distributing test messages.
+
 Active shortcut window-placement queries, snapshot requests, and clear requests are routed to the current user's Agent. The service never enumerates or moves windows. Save and clear requests use the normal mutating-request replay protection.
 
 The Gateway replay ledger uses the shared atomic JSON writer and retains its backup. If the ledger cannot be loaded or contains invalid records, ControlService still starts and local functionality remains available, while remote mutations requiring replay protection are rejected. Existing files are preserved for repair; an older backup is never silently substituted because it could forget an already executed command. Repair the authoritative ledger and restart ControlService to re-enable those mutations.

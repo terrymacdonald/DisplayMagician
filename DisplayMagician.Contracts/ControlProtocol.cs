@@ -17,6 +17,8 @@ public static class ControlProtocol
     public const string GatewayControlPipeName = "DisplayMagician.Gateway.Control.v1";
     public const int DefaultAudioDeviceWaitMilliseconds = 20000;
     public const int MaximumMessageLength = 5 * 1024 * 1024;
+    public const int MaximumMessageMediaLength = 16 * 1024 * 1024;
+    public const int MessageMediaChunkLength = 2 * 1024 * 1024;
     public const int MaximumRequiredCapabilities = 64;
     public const int MaximumOptionalCapabilities = 64;
     public const int MaximumClientIdLength = 128;
@@ -28,8 +30,8 @@ public static class ControlProtocol
     public static readonly TimeSpan EventKeepAliveInterval = TimeSpan.FromSeconds(20);
 
     public static readonly string EndpointInstanceId = Guid.NewGuid().ToString("N");
-    public static readonly string[] ControlServiceCapabilities = new[] { ControlCapabilities.ProtocolNegotiation, ControlCapabilities.OperationStatus, ControlCapabilities.OperationDecisions, ControlCapabilities.Profiles, ControlCapabilities.AudioProfiles, ControlCapabilities.Shortcuts, ControlCapabilities.ClientEvents, ControlCapabilities.ClientSync, ControlCapabilities.Diagnostics };
-    public static readonly string[] UserAgentCapabilities = new[] { ControlCapabilities.ProtocolNegotiation, ControlCapabilities.OperationStatus, ControlCapabilities.OperationDecisions, ControlCapabilities.Profiles, ControlCapabilities.AudioProfiles, ControlCapabilities.Shortcuts, ControlCapabilities.Messages };
+    public static readonly string[] ControlServiceCapabilities = new[] { ControlCapabilities.ProtocolNegotiation, ControlCapabilities.OperationStatus, ControlCapabilities.OperationDecisions, ControlCapabilities.Profiles, ControlCapabilities.AudioProfiles, ControlCapabilities.Shortcuts, ControlCapabilities.ClientEvents, ControlCapabilities.ClientSync, ControlCapabilities.Diagnostics, ControlCapabilities.MessageMedia };
+    public static readonly string[] UserAgentCapabilities = new[] { ControlCapabilities.ProtocolNegotiation, ControlCapabilities.OperationStatus, ControlCapabilities.OperationDecisions, ControlCapabilities.Profiles, ControlCapabilities.AudioProfiles, ControlCapabilities.Shortcuts, ControlCapabilities.Messages, ControlCapabilities.MessageMedia };
 
     public static ProtocolHello CreateHello(ControlClientKind clientKind, string clientId, string? displayName = null)
     {
@@ -104,6 +106,7 @@ public static class ControlCapabilities
     public const string ClientSync = "client-sync";
     public const string Diagnostics = "diagnostics";
     public const string Messages = "messages";
+    public const string MessageMedia = "message-media";
 }
 
 /// <summary>Stable authorisation scopes that may be granted to a paired remote device.</summary>
@@ -228,7 +231,8 @@ public enum ControlMessageType
     ReadRemoteEvents = 96,
     GetActiveWindowPlacementSession = 97,
     SaveWindowPlacements = 98,
-    ClearWindowPlacements = 99
+    ClearWindowPlacements = 99,
+    GetMessageMedia = 100
 }
 
 public enum ControlErrorCode
@@ -259,7 +263,8 @@ public enum ControlErrorCode
     PairingRequired = 23,
     PairingAlreadyResolved = 24,
     OperationNotCancellable = 25,
-    ResourceNotFound = 26
+    ResourceNotFound = 26,
+    DisplayAdaptersUnavailable = 27
 }
 
 public enum ControlClientKind
@@ -736,6 +741,7 @@ public sealed class AgentRegistration
 public sealed class GameView
 {
     public string Id { get; set; } = string.Empty;
+    public string[] AlternateIds { get; set; } = Array.Empty<string>();
     public string Name { get; set; } = string.Empty;
     public int Library { get; set; }
     public string ExecutablePath { get; set; } = string.Empty;
@@ -803,6 +809,19 @@ public sealed class MessageListResult
 {
     public MessageView[] Messages { get; set; } = Array.Empty<MessageView>();
     public int UnreadCount { get; set; }
+}
+
+public sealed class MessageMediaRequest
+{
+    public string FileName { get; set; } = string.Empty;
+    public int Offset { get; set; }
+}
+
+public sealed class MessageMediaChunk
+{
+    public string ContentType { get; set; } = string.Empty;
+    public string Base64UrlData { get; set; } = string.Empty;
+    public int TotalLength { get; set; }
 }
 
 public sealed class SetMessageReadStateRequest
@@ -1347,6 +1366,7 @@ public sealed class ControlResponse
     public ShortcutListResult? ShortcutList { get; set; }
 
     public MessageListResult? MessageList { get; set; }
+    public MessageMediaChunk? MessageMedia { get; set; }
 
     public MessageSyncResult? MessageSync { get; set; }
 

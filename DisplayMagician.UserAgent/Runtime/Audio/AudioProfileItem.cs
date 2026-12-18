@@ -446,6 +446,9 @@ namespace DisplayMagician.UserAgent.Runtime
         /// <param name="missingDeviceNames">Any audio device names that did not become available before timeout.</param>
         /// <returns>true if profile applied and all devices became available; false if devices were still missing at timeout or if an exception occurs.</returns>
         public bool TrySetActive(int timeoutInMs, int delayInMs, out List<string> missingDeviceNames)
+            => TrySetActive(timeoutInMs, delayInMs, out missingDeviceNames, null);
+
+        internal bool TrySetActive(int timeoutInMs, int delayInMs, out List<string> missingDeviceNames, Action<string>? saveEndpointSnapshot)
         {
             missingDeviceNames = new List<string>();
 
@@ -486,21 +489,21 @@ namespace DisplayMagician.UserAgent.Runtime
                         return "Unknown Audio Device";
                     }
 
-                    if (windowsAudioConfig.Playback != null)
+                    if (windowsAudioConfig.Playback?.IsPlaybackEnabled == true)
                     {
                         AddIfNew(windowsAudioConfig.Playback.MultimediaDevice);
                         AddIfNew(windowsAudioConfig.Playback.CommunicationsDevice);
                         AddIfNew(windowsAudioConfig.Playback.ConsoleDevice);
                     }
 
-                    if (windowsAudioConfig.Recording != null)
+                    if (windowsAudioConfig.Recording?.IsRecordingEnabled == true)
                     {
                         AddIfNew(windowsAudioConfig.Recording.MultimediaDevice);
                         AddIfNew(windowsAudioConfig.Recording.CommunicationsDevice);
                         AddIfNew(windowsAudioConfig.Recording.ConsoleDevice);
                     }
 
-                    var pendingEndpoints = new List<WindowsAudioWrapper.Models.AudioEndpointReference>(endpointsToWaitFor);
+                    var pendingEndpoints = endpointsToWaitFor.Where(endpoint => !controller.WaitForAudioDeviceToAppear(endpoint, 0)).ToList();
                     var waitStopwatch = Stopwatch.StartNew();
                     int endpointIndex = 0;
 
@@ -538,10 +541,17 @@ namespace DisplayMagician.UserAgent.Runtime
                             .Distinct(StringComparer.OrdinalIgnoreCase)
                             .ToList();
 
-                        SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Timed out after {clampedTimeoutInMs}ms waiting for audio devices: {string.Join(", ", missingDeviceNames)}. Attempting to apply profile anyway.");
+                        SharedLogger.logger.Warn($"AudioProfileItem/TrySetActive: Timed out after {clampedTimeoutInMs}ms waiting for audio devices: {string.Join(", ", missingDeviceNames)}.");
                     }
 
                     // Apply the audio profile now that we've waited for the devices
+                    if (saveEndpointSnapshot != null)
+                    {
+                        if (missingDeviceNames.Count != 0)
+                            return false;
+
+                        saveEndpointSnapshot(AudioEndpointRollback.Capture(controller, windowsAudioConfig));
+                    }
                     SharedLogger.logger.Trace($"AudioProfileItem/TrySetActive: Applying Windows audio profile {Name}...");
                     var applyResult = controller.ApplyProfile(windowsAudioConfig);
                     bool profileAppliedSuccessfully = applyResult != null && applyResult.Successful;

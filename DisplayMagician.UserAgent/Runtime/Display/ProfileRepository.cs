@@ -30,7 +30,11 @@ namespace DisplayMagician.UserAgent.Runtime
     {
         Successful,
         Cancelled,
-        Error
+        Error,
+        AdapterUnavailable,
+        WallpaperUnavailable,
+        VendorVerificationIncomplete,
+        VendorVerificationIncompleteAndWallpaperUnavailable
     }
 
 
@@ -1040,16 +1044,21 @@ namespace DisplayMagician.UserAgent.Runtime
         {
             DisplayConfigurationNormalizer.Normalize(profile);
 
-            WINDOWS_DISPLAY_CONFIG windowsDisplayConfig = profile.WindowsDisplayConfig;
-            NVIDIA_DISPLAY_CONFIG nvidiaDisplayConfig = profile.NVIDIADisplayConfig;
-            WinLibrary winLibrary = WinLibrary.GetLibrary();
-            Dictionary<ulong, ulong> adapterOldToNewMap = winLibrary.GetAdapterIdMap(windowsDisplayConfig);
-
-            NVIDIALibrary.GetLibrary().PatchNVIDADisplayConfig(ref nvidiaDisplayConfig, adapterOldToNewMap);
-            winLibrary.PatchWindowsDisplayConfig(ref windowsDisplayConfig, adapterOldToNewMap);
-
-            profile.NVIDIADisplayConfig = nvidiaDisplayConfig;
-            profile.WindowsDisplayConfig = windowsDisplayConfig;
+            // Keep the saved monitor identity if a fallback would be needed. Validate that mapping just before applying.
+            try
+            {
+                if (WinLibrary.GetLibrary().TryPrepareDisplayConfig(profile.WindowsDisplayConfig, out WINDOWS_DISPLAY_CONFIG windowsConfig,
+                    out Dictionary<ulong, ulong> adapterMap, out _, allowFallback: false))
+                {
+                    ProfileItem remapped = profile.WithDisplayConfiguration(windowsConfig, adapterMap);
+                    profile.NVIDIADisplayConfig = remapped.NVIDIADisplayConfig;
+                    profile.WindowsDisplayConfig = remapped.WindowsDisplayConfig;
+                }
+            }
+            catch (WinLibraryException ex)
+            {
+                SharedLogger.logger.Warn(ex, $"ProfileRepository/PatchLoadedProfile: Could not read the live adapters for {profile.Name}.");
+            }
         }
 
         private static void DeleteUnusedProfileWallpapers(IEnumerable<string> candidatePaths)
@@ -1693,94 +1702,71 @@ namespace DisplayMagician.UserAgent.Runtime
             return uncheckedFilename;
         }
 
-        // ApplyProfile lives here so that the UI works.
-        public static ApplyProfileResult ApplyProfile(ProfileItem profile)
+        public static ApplyProfileResult ApplyProfile(ProfileItem profile, CancellationToken cancellationToken = default)
         {
-            SharedLogger.logger.Trace($"Program/ApplyProfile: Starting");
-            // We try to time the profile display swap
-            Stopwatch stopWatch = new Stopwatch();
-            ApplyProfileResult result = ApplyProfileResult.Successful;
-
-            if (profile == null)
-            {
-                SharedLogger.logger.Debug($"ProfileRepository/ApplyProfile: The supplied profile is null! Can't be used.");
+            if (profile == null || !profile.HasUsableSavedConfiguration(out _))
                 return ApplyProfileResult.Error;
-            }
 
-            if (!profile.HasUsableSavedConfiguration(out string errorMessage))
-            {
-                SharedLogger.logger.Error($"ProfileRepository/ApplyProfile: The supplied profile '{profile.Name}' has invalid configuration data and cannot be applied. {errorMessage}");
-                return ApplyProfileResult.Error;
-            }
-
+            Stopwatch timer = Stopwatch.StartNew();
+            _userChangingProfiles = true;
             try
             {
-                // We start the timer just before we attempt the display change
-                stopWatch.Start();
-
-                // We also set the variable that the user is changing profiles
-                _userChangingProfiles = true;
-
-                // We try to use this profile. We apply the profiles the number of times that the user The profiles have checking logic in them
-                for (int i = profile.ApplyProfileCount; i > 0; i--)
+                cancellationToken.ThrowIfCancellationRequested();
+                WINDOWS_DISPLAY_CONFIG prepared;
+                Dictionary<ulong, ulong> adapterMap;
+                try
                 {
-                    if (!(profile.SetActive()))
-                    {
-                        SharedLogger.logger.Error($"ProfileRepository/ApplyProfile: Error applying the {profile.Name} Profile!");
-                        result = ApplyProfileResult.Error;
-                    }
-                    else
-                    {
-                        SharedLogger.logger.Trace($"ProfileRepository/ApplyProfile: Successfully applied the  {profile.Name} Profile!");
-                        result = ApplyProfileResult.Successful;
-                    }
-
-                    if (i > 1 && profile.ApplyProfileDelay > 0 && profile.ApplyProfileDelay <= 1000)
-                    {
-                        // we have more than one profile attempt to go, so delay the requested amount, converting seconds to milliseconds.
-                        // Note - usiong THread.Sleep instead of Task.Delay, as this is not a UI thread and we want to delay this thread.
-                        Thread.Sleep(profile.ApplyProfileDelay * 1000);
-                    }
+                    WinLibrary.WakeUpAllDisplays(500);
+                    if (!WinLibrary.GetLibrary().TryPrepareDisplayConfig(profile.WindowsDisplayConfig, out prepared, out adapterMap, out _))
+                        return ApplyProfileResult.AdapterUnavailable;
                 }
+                catch (WinLibraryException ex)
+                {
+                    SharedLogger.logger.Warn(ex, $"ProfileRepository/ApplyProfile: Could not validate display adapters for {profile.Name}.");
+                    return ApplyProfileResult.AdapterUnavailable;
+                }
+
+                ProfileItem remapped = profile.WithDisplayConfiguration(prepared, adapterMap);
+                bool applied = false;
+                bool vendorVerified = false;
+                for (int attempt = Math.Max(1, profile.ApplyProfileCount); attempt > 0; attempt--)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    applied = remapped.SetActive(out vendorVerified);
+                    if (attempt > 1 && profile.ApplyProfileDelay is > 0 and <= 1000)
+                        cancellationToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(profile.ApplyProfileDelay));
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!applied)
+                    return ApplyProfileResult.Error;
+
+                bool wallpaperApplied = profile.WallpaperConfiguration?.WallpaperMode != Wallpaper.Mode.Apply
+                    || Wallpaper.Apply(profile.WallpaperConfiguration);
+                if (!wallpaperApplied)
+                    SharedLogger.logger.Warn($"ProfileRepository/ApplyProfile: Could not apply the requested wallpaper for {profile.Name}.");
+                if (!vendorVerified)
+                    SharedLogger.logger.Warn($"ProfileRepository/ApplyProfile: Could not verify all graphics driver settings for {profile.Name}.");
+
+                UpdateActiveProfile();
+                if (!vendorVerified)
+                    return wallpaperApplied ? ApplyProfileResult.VendorVerificationIncomplete : ApplyProfileResult.VendorVerificationIncompleteAndWallpaperUnavailable;
+                return wallpaperApplied ? ApplyProfileResult.Successful : ApplyProfileResult.WallpaperUnavailable;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return ApplyProfileResult.Cancelled;
             }
             catch (Exception ex)
             {
-                SharedLogger.logger.Error(ex, $"ProfileRepository/ApplyProfile: Failed to complete changing the Windows Display layout");
-                result = ApplyProfileResult.Error;
+                SharedLogger.logger.Error(ex, $"ProfileRepository/ApplyProfile: Could not apply display profile {profile.Name}.");
+                return ApplyProfileResult.Error;
             }
             finally
             {
-                // If the applying path info worked, then we attempt to set the desktop background if needed
-                if (profile.WallpaperConfiguration.WallpaperMode.Equals(Wallpaper.Mode.Apply))
-                {
-                    if (Wallpaper.Apply(profile.WallpaperConfiguration))
-                    {
-                        SharedLogger.logger.Trace($"Program/ApplyProfile: We attempted to apply the desktop wallpaper configuration for profile {profile.Name}, and it worked!");
-                    }
-                    else
-                    {
-                        SharedLogger.logger.Warn($"Program/ApplyProfile: We attempted to apply the desktop wallpaper configuration for profile {profile.Name}, and it failed :(");
-                    }
-                }
-                // We stop the stop watch
-                stopWatch.Stop();
-                // We unset the variable that the user is changing profiles
                 _userChangingProfiles = false;
-                // Pause for a bit to let things settle
-                Thread.Sleep(200);
-                // Get the elapsed time as a TimeSpan value.
-                TimeSpan ts = stopWatch.Elapsed;
-                string resultString = "failed";
-                if (result == ApplyProfileResult.Successful)
-                {
-                    resultString = "was successful";
-                    ProfileRepository.UpdateActiveProfile();
-
-                }
-                // Display the TimeSpan time and result.
-                SharedLogger.logger.Debug($"ProfileRepository/ApplyProfile: Display change attempt took {ts.Minutes}:{ts.Seconds}.{ts.Milliseconds} and {resultString}.");
+                SharedLogger.logger.Debug($"ProfileRepository/ApplyProfile: Display profile operation for {profile.Name} took {timer.Elapsed}.");
             }
-            return result;
         }
 
         #endregion

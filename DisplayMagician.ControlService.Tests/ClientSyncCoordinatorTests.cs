@@ -49,6 +49,38 @@ public sealed class ClientSyncCoordinatorTests
     }
 
     [Fact]
+    public async Task TestFeedReturnsUpdatesWithoutPublishingTestMessagesOrChangingTheSchedule()
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory("DisplayMagician-TestFeed-");
+        try
+        {
+            StoragePaths paths = new StoragePaths(root.FullName);
+            MachineScheduleCoordinator schedule = new MachineScheduleCoordinator(new MachineScheduleStore(paths));
+            ControlStateCoordinator state = new ControlStateCoordinator();
+            AgentRegistration agent = new AgentRegistration { UserSid = "S-1-5-21-101", SessionId = 10, ProcessId = 1000, CommandPipeName = "agent-command" };
+            state.RegisterAgent(agent, DateTime.UtcNow);
+            RecordingAgentCommandClient agentClient = new RecordingAgentCommandClient();
+            StaticDocumentHandler document = new StaticDocumentHandler(CreateDocument());
+            using HttpClient http = new HttpClient(document);
+            ClientSyncCoordinator coordinator = new ClientSyncCoordinator(http, schedule, state, agentClient, paths);
+            MachineScheduleState originalSchedule = schedule.GetState();
+
+            ClientSyncResult test = await coordinator.SyncAsync(new ClientSyncRequest { UseTestUpdateFeed = true }, agent.UserSid, agent.SessionId, CancellationToken.None);
+
+            Assert.True(test.WasDue);
+            Assert.True(test.IsTestUpdateFeed);
+            Assert.Equal("/sync/test-client-sync.json", document.RequestUri!.AbsolutePath);
+            Assert.Equal("4.1.2.3", test.StableUpdate!.Version);
+            Assert.False(agentClient.WasCalled);
+            Assert.False(File.Exists(Path.Combine(paths.MachinePath, "ClientSyncMessageManifest.json")));
+            MachineScheduleState finalSchedule = schedule.GetState();
+            Assert.Equal(originalSchedule.NextClientSyncUtc, finalSchedule.NextClientSyncUtc);
+            Assert.Equal(originalSchedule.ConsecutiveClientSyncFailures, finalSchedule.ConsecutiveClientSyncFailures);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Fact]
     public async Task SyncAsync_TreatsAnHttpTimeoutAsARecoverableFailure()
     {
         string storageRoot = Path.Combine(Path.GetTempPath(), "DisplayMagicianTests", Guid.NewGuid().ToString("N"));
@@ -135,6 +167,7 @@ public sealed class ClientSyncCoordinatorTests
     private sealed class StaticDocumentHandler : HttpMessageHandler
     {
         private readonly string _document;
+        public Uri? RequestUri { get; private set; }
 
         public StaticDocumentHandler(string document)
         {
@@ -143,6 +176,7 @@ public sealed class ClientSyncCoordinatorTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            RequestUri = request.RequestUri;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(_document, Encoding.UTF8, "application/json") });
         }
     }

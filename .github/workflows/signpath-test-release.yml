@@ -18,6 +18,8 @@ jobs:
       SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
       SIGNPATH_POLICY_SLUG: test-signing
       IdentityPackagePublisherOverride: ${{ vars.SIGNPATH_TEST_PUBLISHER }}
+      ProductionUpdatePublisher: ${{ vars.SIGNPATH_RELEASE_PUBLISHER }}
+      TestUpdatePublisher: ${{ vars.SIGNPATH_TEST_PUBLISHER }}
 
     steps:
       - name: Verify v3 test build branch

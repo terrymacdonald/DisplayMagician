@@ -1,8 +1,10 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using DisplayMagician.ConfigurationDefinitions;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using IUserAgentRepositoryConnection = DisplayMagician.Contracts.IUserAgentRepositoryConnection;
@@ -41,7 +43,7 @@ namespace DisplayMagician
         private static List<ShortcutItem> _allShortcuts = new List<ShortcutItem>();
         private static bool _shortcutsLoaded = false;
         //private static bool _cancelWait = false;
-        private static string _shortcutFileVersion = "8";
+        private static readonly string _shortcutFileVersion = ShortcutDefinition.CurrentFileVersion.ToString(CultureInfo.InvariantCulture);
         private static string uuidV4Regex = @"(?im)^[{(]?[0-9A-F]{8}[-]?(?:[0-9A-F]{4}[-]?){3}[0-9A-F]{12}[)}]?$";
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
         private static IUserAgentRepositoryConnection _userAgentRepositoryConnection;

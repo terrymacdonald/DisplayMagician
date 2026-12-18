@@ -55,7 +55,7 @@ These message types are implemented by `ControlClientPipeServer`.
 | Operations | `GetOperationStatus`, `ListOperationStatuses`, `CancelOperation` |
 | Decisions | `ListOperationDecisions`, `ResolveOperationDecision` |
 | Status/Agent | `GetServiceStatus`, `StopAgentIfIdle`, `RestartUserAgent` |
-| Messages/sync | `ListMessages`, `SetMessageReadState`, `SyncMessages`, `SyncClient` |
+| Messages/sync | `ListMessages`, `SetMessageReadState`, `GetMessageMedia`, `SyncMessages`, `SyncClient` |
 | Metrics | `GetAnonymousMetricsSettings`, `UpdateAnonymousMetricsSettings`, `InitializeAnonymousMetrics`, `ReportAnonymousMetricsUsage` |
 | Pairing/Gateway | `GetGatewaySettings`, `UpdateGatewaySettings`, `GetGatewayIdentity`, `CreateDevicePairingQr`, `ListDevicePairingRequests`, `ApproveDevicePairing`, `RejectDevicePairing`, `ListPairedClients`, `RevokePairedClient` |
 | Diagnostics/admin | `CreateUserSupportBundle`, `ForceReleaseDisplayControl`, `RecordRecoveryAdministration`, `SetTemporaryDiagnosticLogLevel`, `ReleaseTemporaryDiagnosticLogLevel` |

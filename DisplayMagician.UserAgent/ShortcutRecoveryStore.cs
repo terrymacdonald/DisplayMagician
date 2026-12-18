@@ -33,8 +33,8 @@ public sealed class ShortcutRecoveryStore
         {
             string json = File.ReadAllText(_recoveryFilePath, Encoding.UTF8);
             ShortcutRecoveryRecord? record = JsonSerializer.Deserialize<ShortcutRecoveryRecord>(json);
-            if (record == null || record.SchemaVersion is < 1 or > 2 ||
-                (record.SchemaVersion == 2 &&
+            if (record == null || record.SchemaVersion is < 1 or > 3 ||
+                (record.SchemaVersion >= 2 &&
                  ((record.RequiresDisplayRestore && string.IsNullOrWhiteSpace(record.DisplayProfileSnapshotJson)) ||
                   (record.RequiresAudioRestore && string.IsNullOrWhiteSpace(record.AudioProfileSnapshotJson)))))
             {
@@ -109,6 +109,7 @@ public sealed class ShortcutRecoveryRecord
     public string AudioProfileId { get; set; } = string.Empty;
     public string DisplayProfileSnapshotJson { get; set; } = string.Empty;
     public string AudioProfileSnapshotJson { get; set; } = string.Empty;
+    public string AudioEndpointSnapshotJson { get; set; } = string.Empty;
     public bool RequiresDisplayRestore { get; set; }
     public bool RequiresAudioRestore { get; set; }
     public bool RequiresAudioVolumeRestore { get; set; }

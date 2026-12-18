@@ -27,7 +27,7 @@ Native snapshots use a collection-time boundary to reject identities born after 
 
 Failed, empty, incomplete, or unverifiable snapshots do not count as completed discovery. Retry attempts are separated by at least 250 ms and stop after three consecutive failures, with an explicit error log. Active shortcut lifecycle checks report tracking failure through the shared operation status and restore temporary settings, rather than reporting normal process completion. A successful retry clears transient snapshot uncertainty so window capture can resume. Cleanup refreshes the owned tree before selecting processes to stop.
 
-Shortcut recovery record version 2 embeds the original display (including wallpaper) and audio configurations before temporary changes. Restoration uses these snapshots independently of the saved profile collections. Version 1 records continue to recover by their existing profile IDs without being rewritten: the original configuration cannot be reconstructed after a change has already occurred. Missing or unsupported recovery data remains in place and requires recovery rather than silently discarding it. Snapshot serialization excludes rendered icons and cache files.
+Shortcut recovery record version 3 also captures the settings a temporary audio profile will change on destination endpoints. The Agent persists that snapshot before applying the profile and restores it before changing a display layout that could disconnect HDMI or DisplayPort audio. Versions 2 and 3 embed the original display (including wallpaper) and audio configurations independently of the saved profile collections. Version 1 records continue to recover by their existing profile IDs without being rewritten. Missing or unsupported recovery data remains in place. Snapshot serialization excludes rendered icons and cache files.
 
 Profile list responses include compact layout thumbnails. A client may request a labelled preview and multi-size desktop `.ico` for one selected profile or a preview for the current layout; the Agent renders these from its authoritative display and saved wallpaper configuration, falling back to the display colour when a saved wallpaper cannot be read. Compact thumbnails are used for list and game shortcut overlays. Shortcut-list icons prefer the user's saved composite image over an executable-derived fallback.
 
@@ -37,7 +37,11 @@ Shortcut startup refreshes current display/audio state before deciding whether a
 
 Direct audio, display, and shortcut execution share Agent admission checks. Active work prevents an idle stop and overlapping execution; once stopping is accepted, new operations are rejected. On a new Agent process, startup recovery resolves previously persisted active operations as interrupted failures. A Control Service reconnect preserves operations still executing in the same Agent process.
 
-MessageSyncService owns message-index writes. Sync downloads are serialized, while final metadata commits merge the latest read/unread states under the same lock used for read-state edits. Downloads do not block a user from marking messages read or unread. Existing persisted schemas and transport contracts are unchanged.
+Before applying a saved display layout, the Agent maps it to the current adapters and validates any inferred mapping with Windows. Results identify unavailable adapters and report when wallpaper application or graphics-driver verification is incomplete.
+
+Game discovery supports EA app installs and legacy Origin manifests, including alternate EA offer IDs for existing shortcuts. Steam imports non-Steam shortcuts independently of native game discovery and continues to other Steam users when one shortcut cache cannot be read.
+
+MessageSyncService owns message-index writes. Sync downloads are serialized, while final metadata commits merge the latest read/unread states under the same lock used for read-state edits. The Agent verifies cached message images and serves their bytes in bounded chunks through the Control Service.
 
 ## Development
 

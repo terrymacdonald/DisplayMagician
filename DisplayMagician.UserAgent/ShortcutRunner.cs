@@ -147,7 +147,7 @@ public sealed class ShortcutRunner
                 captureAudioSnapshot: shouldApplyAudioProfile && shortcut.AudioPermanence == ShortcutDefinitionPermanence.Temporary);
             recoveryRecord = new ShortcutRecoveryRecord
             {
-                SchemaVersion = 2,
+                SchemaVersion = 3,
                 OperationId = preparedRun.OperationId,
                 ShortcutId = shortcut.Id,
                 DisplayProfileId = originalState.DisplayProfileId,
@@ -196,17 +196,35 @@ public sealed class ShortcutRunner
                 if (!displayResult.IsSuccessful)
                 {
                     windowRun.DisplayProfileFailed = true;
-                    if (displayResult.WasCancelled || !await ShouldContinueAfterFailureAsync(requestDecisionAsync, preparedRun.OperationId, "Display profile could not be applied", "Continue starting the shortcut without applying its display profile?", cancellationToken).ConfigureAwait(false))
+                    string decisionMessage = displayResult.Message.Length != 0 ? $"{displayResult.Message} Continue starting the shortcut without applying its display profile?"
+                        : "Continue starting the shortcut without applying its display profile?";
+                    if (displayResult.WasCancelled || !await ShouldContinueAfterFailureAsync(requestDecisionAsync, preparedRun.OperationId, "Display profile could not be applied", decisionMessage, cancellationToken).ConfigureAwait(false))
                     {
                         return new ShortcutRunResult(preparedRun.OperationId, displayResult.WasCancelled ? ShortcutRunOutcome.Cancelled : ShortcutRunOutcome.Failed, shortcut);
                     }
+                }
+                else if (displayResult.Message.Length != 0)
+                {
+                    await PublishStatusAsync(publishStatusAsync, preparedRun.OperationId, OperationPhase.ApplyingDisplayProfile, displayResult.Message, cancellationToken).ConfigureAwait(false);
                 }
             }
 
             if (shouldApplyAudioProfile)
             {
                 await PublishStatusAsync(publishStatusAsync, preparedRun.OperationId, OperationPhase.ApplyingAudioProfile, "Applying audio profile.", cancellationToken).ConfigureAwait(false);
-                if (!_profileOperationService.ApplyAudioProfile(shortcut.AudioProfileId, audioDeviceWaitMilliseconds).IsSuccessful &&
+                Action<string>? saveEndpointSnapshot = null;
+                if (recoveryRecord?.RequiresAudioRestore == true)
+                {
+                    saveEndpointSnapshot = snapshot =>
+                    {
+                        if (snapshot.Length != 0)
+                        {
+                            recoveryRecord.AudioEndpointSnapshotJson = snapshot;
+                            _recoveryStore.Save(recoveryRecord);
+                        }
+                    };
+                }
+                if (!_profileOperationService.ApplyAudioProfile(shortcut.AudioProfileId, audioDeviceWaitMilliseconds, null, saveEndpointSnapshot).IsSuccessful &&
                     !await ShouldContinueAfterFailureAsync(requestDecisionAsync, preparedRun.OperationId, "Audio profile could not be applied", "Continue starting the shortcut without applying its audio profile?", cancellationToken).ConfigureAwait(false))
                 {
                     return new ShortcutRunResult(preparedRun.OperationId, ShortcutRunOutcome.Failed, shortcut);
@@ -223,7 +241,7 @@ public sealed class ShortcutRunner
 
                 recoveryRecord ??= new ShortcutRecoveryRecord
                 {
-                    SchemaVersion = 2,
+                    SchemaVersion = 3,
                     OperationId = preparedRun.OperationId,
                     ShortcutId = shortcut.Id,
                     CreatedUtc = DateTime.UtcNow
@@ -390,26 +408,8 @@ public sealed class ShortcutRunner
             }
             foreach (ProcessTreeMonitor helperMonitor in windowRun.OwnedHelperMonitors) helperMonitor.Dispose();
             RunPostGameProgramCleanup(startedPrograms, stoppedProgramsToRestart);
-            bool recoveryRestored = true;
-            if (recoveryRecord?.RequiresDisplayRestore == true)
-            {
-                await PublishStatusAsync(publishStatusAsync, preparedRun.OperationId, OperationPhase.RestoringDisplayProfile, "Restoring display profile.", CancellationToken.None).ConfigureAwait(false);
-                recoveryRestored = (await _profileOperationService.ApplyDisplayProfileAsync(recoveryRecord.DisplayProfileId, CancellationToken.None, recoveryRecord.DisplayProfileSnapshotJson).ConfigureAwait(false)).IsSuccessful;
-            }
-            if (recoveryRecord?.RequiresAudioRestore == true)
-            {
-                await PublishStatusAsync(publishStatusAsync, preparedRun.OperationId, OperationPhase.RestoringAudioProfile, "Restoring audio profile.", CancellationToken.None).ConfigureAwait(false);
-                recoveryRestored = _profileOperationService.ApplyAudioProfile(recoveryRecord.AudioProfileId, audioDeviceWaitMilliseconds, recoveryRecord.AudioProfileSnapshotJson).IsSuccessful && recoveryRestored;
-            }
-            if (recoveryRecord?.RequiresAudioVolumeRestore == true)
-            {
-                await PublishStatusAsync(publishStatusAsync, preparedRun.OperationId, OperationPhase.RestoringAudioProfile, "Restoring audio volume overrides.", CancellationToken.None).ConfigureAwait(false);
-                recoveryRestored = _audioVolumeOverrideService.Restore(recoveryRecord.AudioVolumeOverrides) && recoveryRestored;
-            }
-            if (recoveryRecord != null && recoveryRestored)
-            {
-                _recoveryStore.Clear();
-            }
+            if (recoveryRecord != null)
+                await RestoreRecoveryAsync(recoveryRecord, audioDeviceWaitMilliseconds, publishStatusAsync, CancellationToken.None).ConfigureAwait(false);
             RunAfterPrograms(shortcut);
             if (automaticDetectionWasSuspended)
             {
@@ -747,22 +747,60 @@ public sealed class ShortcutRunner
             return !_recoveryStore.HasPendingRecovery();
         }
 
+        return await RestoreRecoveryAsync(recoveryRecord, audioDeviceWaitMilliseconds, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> RestoreRecoveryAsync(ShortcutRecoveryRecord recoveryRecord, int audioDeviceWaitMilliseconds,
+        Func<OperationStatusUpdate, CancellationToken, Task>? publishStatusAsync, CancellationToken cancellationToken)
+    {
         bool recoveryRestored = true;
+        if (recoveryRecord.RequiresAudioVolumeRestore || !string.IsNullOrWhiteSpace(recoveryRecord.AudioEndpointSnapshotJson))
+        {
+            await PublishStatusAsync(publishStatusAsync, recoveryRecord.OperationId, OperationPhase.RestoringAudioProfile,
+                "Restoring audio endpoint settings.", cancellationToken).ConfigureAwait(false);
+
+            // Undo changes on the destination devices before restoring a display layout that may disconnect them.
+            bool volumesRestored = !recoveryRecord.RequiresAudioVolumeRestore || _audioVolumeOverrideService.Restore(recoveryRecord.AudioVolumeOverrides);
+            bool endpointsRestored = string.IsNullOrWhiteSpace(recoveryRecord.AudioEndpointSnapshotJson) ||
+                _profileOperationService.RestoreAudioEndpoints(recoveryRecord.AudioEndpointSnapshotJson);
+            recoveryRestored = volumesRestored && endpointsRestored;
+            if (recoveryRestored)
+            {
+                recoveryRecord.RequiresAudioVolumeRestore = false;
+                recoveryRecord.AudioEndpointSnapshotJson = string.Empty;
+                try
+                {
+                    _recoveryStore.Save(recoveryRecord);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _logger.Warn(ex, "ShortcutRunner/RestoreRecoveryAsync: Could not checkpoint restored endpoint settings for shortcut {0}.", recoveryRecord.ShortcutId);
+                }
+            }
+        }
         if (recoveryRecord.RequiresDisplayRestore)
         {
-            recoveryRestored = (await _profileOperationService.ApplyDisplayProfileAsync(recoveryRecord.DisplayProfileId, cancellationToken, recoveryRecord.DisplayProfileSnapshotJson).ConfigureAwait(false)).IsSuccessful;
+            await PublishStatusAsync(publishStatusAsync, recoveryRecord.OperationId, OperationPhase.RestoringDisplayProfile,
+                "Restoring display profile.", cancellationToken).ConfigureAwait(false);
+            recoveryRestored = (await _profileOperationService.ApplyDisplayProfileAsync(recoveryRecord.DisplayProfileId, cancellationToken, recoveryRecord.DisplayProfileSnapshotJson).ConfigureAwait(false)).IsSuccessful && recoveryRestored;
         }
         if (recoveryRecord.RequiresAudioRestore)
         {
+            await PublishStatusAsync(publishStatusAsync, recoveryRecord.OperationId, OperationPhase.RestoringAudioProfile,
+                "Restoring audio profile.", cancellationToken).ConfigureAwait(false);
             recoveryRestored = _profileOperationService.ApplyAudioProfile(recoveryRecord.AudioProfileId, audioDeviceWaitMilliseconds, recoveryRecord.AudioProfileSnapshotJson).IsSuccessful && recoveryRestored;
-        }
-        if (recoveryRecord.RequiresAudioVolumeRestore)
-        {
-            recoveryRestored = _audioVolumeOverrideService.Restore(recoveryRecord.AudioVolumeOverrides) && recoveryRestored;
         }
         if (recoveryRestored)
         {
-            _recoveryStore.Clear();
+            try
+            {
+                _recoveryStore.Clear();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.Warn(ex, "ShortcutRunner/RestoreRecoveryAsync: Could not clear the recovery record for shortcut {0}.", recoveryRecord.ShortcutId);
+                recoveryRestored = false;
+            }
         }
 
         return recoveryRestored;

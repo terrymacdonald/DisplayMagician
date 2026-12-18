@@ -3993,48 +3993,27 @@ namespace DisplayMagician.UserAgent.Runtime.NVIDIA
 
         public void PatchNVIDADisplayConfig(ref NVIDIA_DISPLAY_CONFIG savedDisplayConfig, Dictionary<ulong, ulong> adapterOldToNewMap)
         {
-
-            try
+            var updatedAdapters = new Dictionary<string, NVIDIA_PER_ADAPTER_CONFIG>(savedDisplayConfig.PhysicalAdapters, savedDisplayConfig.PhysicalAdapters.Comparer);
+            foreach (var entry in savedDisplayConfig.PhysicalAdapters)
             {
-                // Update the AdapterLuid in the DisplayIdInfo with the current adapter id
-                SharedLogger.logger.Trace($"NVIDIALibrary/PatchNVIDADisplayConfig: Going through the display adapters to update the adapter id");
-                string[] currentPAKeys = savedDisplayConfig.PhysicalAdapters.Keys.ToArray();
-                var currentPALength = savedDisplayConfig.PhysicalAdapters.Count;
-                for (int i = 0; i < currentPALength; i++)
+                var adapter = entry.Value;
+                if (adapter.Displays == null || adapter.Displays.Count == 0)
+                    continue;
+                var displays = new Dictionary<string, NVIDIA_PER_DISPLAY_CONFIG>(adapter.Displays, adapter.Displays.Comparer);
+                foreach (var displayEntry in adapter.Displays)
                 {
-                    var displaysDict = savedDisplayConfig.PhysicalAdapters[currentPAKeys[i]].Displays;
-                    if (displaysDict != null && displaysDict.Count > 0)
+                    var display = displayEntry.Value;
+                    var savedId = unchecked((ulong)display.DisplayIdInfo.AdapterLuid);
+                    if (display.HasDisplayIdInfo && adapterOldToNewMap.TryGetValue(savedId, out ulong currentId))
                     {
-                        var displayKeys = displaysDict.Keys.ToList();
-                        for (int j = 0; j < displayKeys.Count; j++)
-                        {
-                            var displayIdInfo = displaysDict[displayKeys[j]];
-                            var displayIdInfoAdapterLuid = displayIdInfo.DisplayIdInfo.AdapterLuid;
-
-                            if (adapterOldToNewMap.TryGetValue((ulong)displayIdInfoAdapterLuid, out ulong newAdapterValue))
-                            {
-                                // We get here if there is a matching adapter
-                                displayIdInfo.DisplayIdInfo.AdapterLuid = (long)newAdapterValue;
-                                SharedLogger.logger.Trace($"NVIDIALibrary/PatchNVIDADisplayConfig: Updated DisplayIdInfo for display {displayIdInfo.DisplayId} from adapter {displayIdInfoAdapterLuid} to adapter {newAdapterValue} instead.");
-                            }
-                            else if (adapterOldToNewMap.Count == 0)
-                            {
-                                SharedLogger.logger.Warn($"NVIDIALibrary/PatchNVIDADisplayConfig: No current adapter mapping is available for saved adapter {displayIdInfoAdapterLuid}; leaving the NVIDIA adapter LUID unchanged.");
-                            }
-                            else
-                            {
-                                SharedLogger.logger.Warn($"NVIDIALibrary/PatchNVIDADisplayConfig: Saved adapter {displayIdInfoAdapterLuid} does not have a current match; leaving the NVIDIA adapter LUID unchanged.");
-                            }
-                            // Write the modified struct back into the dictionary
-                            displaysDict[displayKeys[j]] = displayIdInfo;
-                        }
+                        display.DisplayIdInfo.AdapterLuid = unchecked((long)currentId);
+                        displays[displayEntry.Key] = display;
                     }
                 }
+                adapter.Displays = displays;
+                updatedAdapters[entry.Key] = adapter;
             }
-            catch (Exception ex)
-            {
-                SharedLogger.logger.Error(ex, "NVIDIALibrary/PatchNVIDADisplayConfig: Exception while going through the display adapters update the adapter ids");
-            }
+            savedDisplayConfig.PhysicalAdapters = updatedAdapters;
         }
 
 

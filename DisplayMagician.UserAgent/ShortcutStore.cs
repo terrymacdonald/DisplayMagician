@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -22,7 +23,7 @@ public sealed class ShortcutStore
     {
         _shortcutFilePath = Path.Combine(userDataPath, "Shortcuts", "Shortcuts.json");
         MigrateLegacyApplicationObjects();
-        MigrateWindowPlacementSchema();
+        MigrateShortcutSchema();
     }
 
     public RepositorySnapshot GetSnapshot()
@@ -180,7 +181,7 @@ public sealed class ShortcutStore
             int previousCount = (shortcut["WindowPlacements"] as JsonArray)?.Count ?? 0;
             shortcut["WindowPlacements"] = JsonSerializer.SerializeToNode(placements);
             shortcut["WindowPlacementTimeoutSeconds"] ??= 20;
-            root["ShortcutFileVersion"] = "8";
+            root["ShortcutFileVersion"] ??= ShortcutDefinition.CurrentFileVersion.ToString(CultureInfo.InvariantCulture);
             RepositoryCommitResult result = Commit(new RepositoryCommitRequest
             {
                 Repository = RepositoryKind.Shortcuts,
@@ -192,7 +193,7 @@ public sealed class ShortcutStore
         }
     }
 
-    private void MigrateWindowPlacementSchema()
+    private void MigrateShortcutSchema()
     {
         if (!File.Exists(_shortcutFilePath)) return;
         try
@@ -201,10 +202,10 @@ public sealed class ShortcutStore
             if (root?["Shortcuts"] is not JsonArray shortcuts) return;
             string? storedVersion = root["ShortcutFileVersion"]?.GetValue<string>();
             bool knownVersion = int.TryParse(storedVersion, out int versionNumber);
-            if (knownVersion && versionNumber > 8) return;
+            if (knownVersion && versionNumber > ShortcutDefinition.CurrentFileVersion) return;
             bool hasLegacyMonitorName = shortcuts.OfType<JsonObject>().Any(shortcut =>
                 shortcut.ContainsKey("ProcessNameToMonitorUsesExecutable") || shortcut.ContainsKey("MonitorExecutablePath"));
-            if (knownVersion && versionNumber == 8 && !hasLegacyMonitorName) return;
+            if (knownVersion && versionNumber == ShortcutDefinition.CurrentFileVersion && !hasLegacyMonitorName) return;
             foreach (JsonObject shortcut in shortcuts.OfType<JsonObject>())
             {
                 shortcut["MonitorLaunchedExecutable"] ??= shortcut["ProcessNameToMonitorUsesExecutable"]?.DeepClone()
@@ -216,22 +217,30 @@ public sealed class ShortcutStore
                 if (shortcut["StartPrograms"] is JsonArray programs)
                 {
                     foreach (JsonObject program in programs.OfType<JsonObject>())
+                    {
                         program["Id"] ??= Guid.NewGuid().ToString("D");
+                        program["WaitAfterStartSecs"] ??= 0;
+                    }
+                }
+                if (shortcut["StopPrograms"] is JsonArray stopPrograms)
+                {
+                    foreach (JsonObject program in stopPrograms.OfType<JsonObject>())
+                        program["WaitAfterStopSecs"] ??= 0;
                 }
             }
             string previousVersion = int.TryParse(storedVersion, out versionNumber) && versionNumber >= 0
                 ? versionNumber.ToString() : "unknown";
-            root["ShortcutFileVersion"] = "8";
+            root["ShortcutFileVersion"] = ShortcutDefinition.CurrentFileVersion.ToString(CultureInfo.InvariantCulture);
             string backupPath = $"{_shortcutFilePath}.v{previousVersion}.{DateTime.UtcNow:yyyyMMddHHmmss}.bak";
             File.Copy(_shortcutFilePath, backupPath, overwrite: false);
             string temporaryPath = Path.Combine(Path.GetDirectoryName(_shortcutFilePath)!, $".Shortcuts.{Guid.NewGuid():N}.tmp");
             File.WriteAllText(temporaryPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), Encoding.Unicode);
             File.Replace(temporaryPath, _shortcutFilePath, null);
-            Logger.Info("ShortcutStore/MigrateWindowPlacementSchema: Upgraded {0} with backup {1}.", _shortcutFilePath, backupPath);
+            Logger.Info("ShortcutStore/MigrateShortcutSchema: Upgraded {0} with backup {1}.", _shortcutFilePath, backupPath);
         }
         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is InvalidOperationException)
         {
-            Logger.Error(ex, "ShortcutStore/MigrateWindowPlacementSchema: Could not migrate {0}.", _shortcutFilePath);
+            Logger.Error(ex, "ShortcutStore/MigrateShortcutSchema: Could not migrate {0}.", _shortcutFilePath);
             // Loading the old false-valued flag as a missing new flag would silently
             // select the wrong executable. Do not expose an unmigrated snapshot.
             throw new InvalidDataException("The shortcut configuration could not be migrated safely. Existing settings were preserved.", ex);
@@ -331,7 +340,8 @@ public sealed class ShortcutStore
                 ArgumentsRequired = GetBoolean(program, "ExecutableArgumentsRequired"),
                 CloseOnFinish = GetBoolean(program, "CloseOnFinish"),
                 DoNotStartIfAlreadyRunning = GetBoolean(program, "DontStartIfAlreadyRunning"),
-                RunAsAdministrator = GetBoolean(program, "RunAsAdministrator")
+                RunAsAdministrator = GetBoolean(program, "RunAsAdministrator"),
+                WaitAfterStartSeconds = GetInt32(program, "WaitAfterStartSecs")
             });
         }
 
@@ -396,7 +406,8 @@ public sealed class ShortcutStore
                 ExecutablePath = GetString(program, "Executable"),
                 RestartAfterwards = GetBoolean(program, "RestartAfterwards"),
                 RestartProcessPriority = GetEnum(program, "RestartProcessPriority", ShortcutDefinitionProcessPriority.Normal),
-                RunAsAdministrator = GetBoolean(program, "RunAsAdministrator")
+                RunAsAdministrator = GetBoolean(program, "RunAsAdministrator"),
+                WaitAfterStopSeconds = GetInt32(program, "WaitAfterStopSecs")
             });
         }
 

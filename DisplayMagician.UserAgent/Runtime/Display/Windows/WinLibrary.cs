@@ -405,279 +405,173 @@ namespace DisplayMagician.UserAgent.Runtime.Windows
             return myDefaultConfig;
         }
 
-        public Dictionary<ulong, ulong> GetAdapterIdMap(WINDOWS_DISPLAY_CONFIG savedDisplayConfig)
+        internal bool TryPrepareDisplayConfig(WINDOWS_DISPLAY_CONFIG saved, out WINDOWS_DISPLAY_CONFIG prepared,
+            out Dictionary<ulong, ulong> adapterMap, out bool usedFallback, bool allowFallback = true)
         {
-            Dictionary<ulong, ulong> adapterOldToNewMap = new Dictionary<ulong, ulong>();
-            Dictionary<ulong, string> currentAdapterMap = GetAllAdapterIDs();
-            try
-            {
-                SharedLogger.logger.Trace("WinLibrary/PatchWindowsDisplayConfig: Going through the list of adapters we stored in the config to figure out the old adapterIDs");
-                foreach (KeyValuePair<ulong, string> savedAdapter in savedDisplayConfig.DisplayAdapters)
-                {
-                    bool adapterMatched = false;
-                    foreach (KeyValuePair<ulong, string> currentAdapter in currentAdapterMap)
-                    {
-                        SharedLogger.logger.Trace($"WinLibrary/PatchWindowsDisplayConfig: Checking if saved adapter {savedAdapter.Key} (AdapterName is {savedAdapter.Value}) is equal to current adapter id {currentAdapter.Key} (AdapterName is {currentAdapter.Value})");
+            prepared = saved;
+            adapterMap = new Dictionary<ulong, ulong>();
+            Dictionary<ulong, string> currentAdapters = GetAllAdapterIDs(out DISPLAYCONFIG_PATH_INFO[] currentPaths);
+            var savedSources = saved.DisplaySources.Values.Where(sources => sources != null).SelectMany(sources => sources).ToArray();
+            var requiredAdapters = saved.DisplayConfigPaths.SelectMany(path => new[] { path.SourceInfo.AdapterId.Value, path.TargetInfo.AdapterId.Value })
+                .Concat(saved.DisplayConfigModes.Select(mode => mode.AdapterId.Value))
+                .Concat(saved.DisplayHDRStates.Select(hdr => hdr.AdapterId.Value))
+                .Concat(saved.DisplayHDRStates.Where(hdr => hdr.AdvancedColorInfo.Header.Size != 0).Select(hdr => hdr.AdvancedColorInfo.Header.AdapterId.Value))
+                .Concat(saved.DisplayHDRStates.Where(hdr => hdr.SDRWhiteLevel.Header.Size != 0).Select(hdr => hdr.SDRWhiteLevel.Header.AdapterId.Value))
+                .Concat(savedSources.Select(source => source.AdapterId.Value)).ToHashSet();
 
-                        if (currentAdapter.Value.Equals(savedAdapter.Value))
-                        {
-                            // we have found the new LUID Value for the same adapter
-                            // So we want to store it
-                            SharedLogger.logger.Trace($"WinLibrary/PatchWindowsDisplayConfig: We found that saved adapter {savedAdapter.Key} has now been assigned adapter id {currentAdapter.Key} (AdapterName is {savedAdapter.Value})");
-                            adapterOldToNewMap.Add(savedAdapter.Key, currentAdapter.Key);
-                            adapterMatched = true;
-                        }
-                    }
-                    if (!adapterMatched)
-                    {
-                        SharedLogger.logger.Error($"WinLibrary/PatchWindowsDisplayConfig: Saved adapter {savedAdapter.Key} (AdapterName is {savedAdapter.Value}) doesn't have a current match! The adapters have changed since the configuration was last saved.");
-                    }
+            var monitorPaths = new Dictionary<(ulong Adapter, uint Target), string>();
+            usedFallback = requiredAdapters.Any(id => !saved.DisplayAdapters.TryGetValue(id, out string? name) || string.IsNullOrWhiteSpace(name)
+                || currentAdapters.Values.Count(current => string.Equals(current, name, StringComparison.OrdinalIgnoreCase)) != 1);
+            if (usedFallback && !allowFallback)
+                return false;
+
+            if (usedFallback)
+            {
+                foreach (var path in currentPaths)
+                {
+                    var target = (path.TargetInfo.AdapterId.Value, path.TargetInfo.Id);
+                    if (monitorPaths.ContainsKey(target))
+                        continue;
+
+                    var deviceName = new DISPLAYCONFIG_TARGET_DEVICE_NAME();
+                    deviceName.Header.Type = DISPLAYCONFIG_DEVICE_INFO_TYPE.DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+                    deviceName.Header.Size = (uint)Marshal.SizeOf<DISPLAYCONFIG_TARGET_DEVICE_NAME>();
+                    deviceName.Header.AdapterId = path.TargetInfo.AdapterId;
+                    deviceName.Header.Id = path.TargetInfo.Id;
+                    var status = CCDImport.DisplayConfigGetDeviceInfo(ref deviceName);
+                    monitorPaths[target] = status == WIN32STATUS.ERROR_SUCCESS ? deviceName.MonitorDevicePath ?? string.Empty : string.Empty;
                 }
             }
-            catch (Exception ex)
+
+            if (!TryResolveAdapterIds(saved, requiredAdapters, savedSources, currentAdapters, currentPaths, monitorPaths, out var resolved))
+                return false;
+
+            WINDOWS_DISPLAY_CONFIG candidate = RemapDisplayConfig(saved, currentAdapters, resolved, monitorPaths);
+            if (usedFallback)
             {
-                SharedLogger.logger.Error(ex, "WinLibrary/PatchWindowsDisplayConfig: Exception while going through the list of adapters we stored in the config to figure out the old adapterIDs");
+                // Vendor topology changes can create new paths. Validate inferred paths before calling any vendor setters.
+                const SDC baseFlags = SDC.SDC_VALIDATE | SDC.SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC.SDC_ALLOW_CHANGES;
+                SDC flags = baseFlags;
+                if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+                    flags |= SDC.SDC_VIRTUAL_MODE_AWARE | SDC.SDC_VIRTUAL_REFRESH_RATE_AWARE;
+                uint pathCount = (uint)candidate.DisplayConfigPaths.Length;
+                uint modeCount = (uint)candidate.DisplayConfigModes.Length;
+                var status = CCDImport.SetDisplayConfig(pathCount, candidate.DisplayConfigPaths, modeCount, candidate.DisplayConfigModes, flags);
+                if (flags != baseFlags && (status == WIN32STATUS.ERROR_INVALID_PARAMETER || status == WIN32STATUS.ERROR_NOT_SUPPORTED))
+                    status = CCDImport.SetDisplayConfig(pathCount, candidate.DisplayConfigPaths, modeCount, candidate.DisplayConfigModes, baseFlags);
+                if (status != WIN32STATUS.ERROR_SUCCESS)
+                {
+                    SharedLogger.logger.Warn($"WinLibrary/TryPrepareDisplayConfig: Windows rejected the remapped layout during validation ({status}).");
+                    return false;
+                }
             }
 
-            return adapterOldToNewMap;
+            prepared = candidate;
+            adapterMap = resolved;
+            return true;
         }
-        public void PatchWindowsDisplayConfig(ref WINDOWS_DISPLAY_CONFIG savedDisplayConfig)
+
+        private static WINDOWS_DISPLAY_CONFIG RemapDisplayConfig(WINDOWS_DISPLAY_CONFIG saved, Dictionary<ulong, string> currentAdapters,
+            Dictionary<ulong, ulong> resolved, Dictionary<(ulong Adapter, uint Target), string> monitorPaths)
         {
-            Dictionary<ulong, ulong> adapterOldToNewMap = GetAdapterIdMap(savedDisplayConfig);
-            PatchWindowsDisplayConfig(ref savedDisplayConfig, adapterOldToNewMap);
+            WINDOWS_DISPLAY_CONFIG candidate = saved;
+            candidate.DisplayAdapters = currentAdapters;
+            candidate.DisplayConfigPaths = saved.DisplayConfigPaths.Select(path =>
+            {
+                path.SourceInfo.AdapterId = AdapterValueToLUID(resolved[path.SourceInfo.AdapterId.Value]);
+                path.TargetInfo.AdapterId = AdapterValueToLUID(resolved[path.TargetInfo.AdapterId.Value]);
+                return path;
+            }).ToArray();
+            candidate.DisplayConfigModes = saved.DisplayConfigModes.Select(mode =>
+            {
+                mode.AdapterId = AdapterValueToLUID(resolved[mode.AdapterId.Value]);
+                return mode;
+            }).ToArray();
+            candidate.DisplayHDRStates = saved.DisplayHDRStates.Select(hdr =>
+            {
+                hdr.AdapterId = AdapterValueToLUID(resolved[hdr.AdapterId.Value]);
+                if (resolved.TryGetValue(hdr.AdvancedColorInfo.Header.AdapterId.Value, out ulong colorAdapter))
+                    hdr.AdvancedColorInfo.Header.AdapterId = AdapterValueToLUID(colorAdapter);
+                if (resolved.TryGetValue(hdr.SDRWhiteLevel.Header.AdapterId.Value, out ulong whiteLevelAdapter))
+                    hdr.SDRWhiteLevel.Header.AdapterId = AdapterValueToLUID(whiteLevelAdapter);
+                return hdr;
+            }).ToList();
+            candidate.DisplaySources = saved.DisplaySources.Where(entry => entry.Value?.Count > 0).ToDictionary(entry => entry.Key, entry => entry.Value.Select(source =>
+            {
+                ulong sourceAdapter = resolved[source.AdapterId.Value];
+                var sourceId = source.SourceId;
+                var targetId = source.TargetId;
+                var targets = candidate.DisplayConfigPaths.Where(path => path.SourceInfo.AdapterId.Value == sourceAdapter
+                    && path.SourceInfo.Id == sourceId && path.TargetInfo.Id == targetId).Select(path => path.TargetInfo.AdapterId.Value).Distinct().ToArray();
+                if (targets.Length == 1 && monitorPaths.TryGetValue((targets[0], targetId), out string? devicePath) && !string.IsNullOrEmpty(devicePath))
+                    source.DevicePath = devicePath;
+                source.AdapterId = AdapterValueToLUID(sourceAdapter);
+                return source;
+            }).ToList());
+            return candidate;
         }
 
-        public void PatchWindowsDisplayConfig(ref WINDOWS_DISPLAY_CONFIG savedDisplayConfig, Dictionary<ulong, ulong> adapterOldToNewMap)
+        internal static bool TryResolveAdapterIds(WINDOWS_DISPLAY_CONFIG saved, HashSet<ulong> requiredAdapters, DISPLAY_SOURCE[] savedSources,
+            Dictionary<ulong, string> currentAdapters, DISPLAYCONFIG_PATH_INFO[] currentPaths,
+            Dictionary<(ulong Adapter, uint Target), string> monitorPaths, out Dictionary<ulong, ulong> resolved)
         {
-            Dictionary<ulong, string> currentAdapterMap = GetAllAdapterIDs();
-
-            ulong fallbackAdapterId = 0;
-            bool hasFallbackAdapter = currentAdapterMap.Count > 0;
-            if (hasFallbackAdapter)
+            resolved = new Dictionary<ulong, ulong>();
+            var inferred = new HashSet<ulong>();
+            bool singleAdapter = requiredAdapters.Count == 1 && currentAdapters.Count == 1;
+            foreach (ulong savedId in requiredAdapters)
             {
-                fallbackAdapterId = currentAdapterMap.First().Key;
+                if (!saved.DisplayAdapters.TryGetValue(savedId, out string? identity) || string.IsNullOrWhiteSpace(identity))
+                    continue;
+                var matches = currentAdapters.Where(adapter => string.Equals(adapter.Value, identity, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (matches.Length == 1)
+                    resolved[savedId] = matches[0].Key;
             }
-            else
-            {
-                SharedLogger.logger.Warn("WinLibrary/PatchWindowsDisplayConfig: No current adapters were found. Any unmatched adapter IDs will not be patched.");
-            }
 
-            ulong newAdapterValue = 0;
-            ulong oldAdapterValue = 0;
+            inferred.UnionWith(requiredAdapters);
+            inferred.ExceptWith(resolved.Keys);
+            if (singleAdapter && inferred.Count == 1)
+                resolved[inferred.Single()] = currentAdapters.Keys.Single();
 
-            try
+            foreach (var savedPath in saved.DisplayConfigPaths)
             {
-                // Update the DisplayAdapters with the current adapter id
-                SharedLogger.logger.Trace($"WinLibrary/PatchWindowsDisplayConfig: Going through the display adatpers to update the adapter id");
-                ulong[] currentKeys = savedDisplayConfig.DisplayAdapters.Keys.ToArray();
-                var currentLength = savedDisplayConfig.DisplayAdapters.Count;
-                for (int i = 0; i < currentLength; i++)
+                ulong sourceAdapter = savedPath.SourceInfo.AdapterId.Value;
+                ulong targetAdapter = savedPath.TargetInfo.AdapterId.Value;
+                if (!inferred.Contains(sourceAdapter) && !inferred.Contains(targetAdapter))
+                    continue;
+
+                string[] savedMonitors = savedSources.Where(source => source.AdapterId.Value == sourceAdapter
+                    && source.SourceId == savedPath.SourceInfo.Id && source.TargetId == savedPath.TargetInfo.Id
+                    && !string.IsNullOrWhiteSpace(source.DevicePath))
+                    .Select(source => source.DevicePath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                var liveMonitors = monitorPaths.Where(monitor => savedMonitors.Contains(monitor.Value, StringComparer.OrdinalIgnoreCase)).Select(monitor => monitor.Key).ToArray();
+                if (savedMonitors.Length > 1 || liveMonitors.Length > 1 || (!singleAdapter && liveMonitors.Length != 1))
                 {
-                    oldAdapterValue = currentKeys[i];
-                    // Change the Dictionary Key AdapterIDs
-                    if (adapterOldToNewMap.ContainsKey(oldAdapterValue))
-                    {
-                        // We get here if there is a matching adapter
-                        newAdapterValue = adapterOldToNewMap[oldAdapterValue];
-
-                        // Skip if we've already replaced something!
-                        if (!savedDisplayConfig.DisplayAdapters.ContainsKey(newAdapterValue))
-                        {
-                            // Add a new dictionary key with the old value
-                            savedDisplayConfig.DisplayAdapters.Add(newAdapterValue, savedDisplayConfig.DisplayAdapters[oldAdapterValue]);
-                            // Remove the old dictionary key
-                            savedDisplayConfig.DisplayAdapters.Remove(oldAdapterValue);
-                        }
-                        SharedLogger.logger.Trace($"WinLibrary/PatchWindowsDisplayConfig: Updated DisplayAdapter from adapter {oldAdapterValue} to adapter {newAdapterValue} instead.");
-                    }
+                    SharedLogger.logger.Warn($"WinLibrary/TryResolveAdapterIds: No unique monitor match for saved adapter {targetAdapter}, target {savedPath.TargetInfo.Id}.");
+                    return false;
                 }
-            }
-            catch (Exception ex)
-            {
-                SharedLogger.logger.Error(ex, "WinLibrary/PatchWindowsDisplayConfig: Exception while going through the display adapters update the adapter ids");
-            }
 
-            try
-            {
-                // Update the paths with the current adapter id
-                SharedLogger.logger.Trace($"WinLibrary/PatchWindowsDisplayConfig: Going through the display config paths to update the adapter id");
-                for (int i = 0; i < savedDisplayConfig.DisplayConfigPaths.Length; i++)
+                bool sourceKnown = resolved.TryGetValue(sourceAdapter, out ulong currentSource);
+                bool targetKnown = resolved.TryGetValue(targetAdapter, out ulong currentTarget);
+                var matches = currentPaths.Where(path => path.SourceInfo.Id == savedPath.SourceInfo.Id && path.TargetInfo.Id == savedPath.TargetInfo.Id
+                    && (!sourceKnown || path.SourceInfo.AdapterId.Value == currentSource)
+                    && (!targetKnown || path.TargetInfo.AdapterId.Value == currentTarget)
+                    && (sourceAdapter != targetAdapter || path.SourceInfo.AdapterId == path.TargetInfo.AdapterId)
+                    && (liveMonitors.Length == 0 || (path.TargetInfo.AdapterId.Value, path.TargetInfo.Id) == liveMonitors[0]))
+                    .Select(path => (Source: path.SourceInfo.AdapterId.Value, Target: path.TargetInfo.AdapterId.Value)).Distinct().ToArray();
+                if (matches.Length != 1)
                 {
-                    // Change the Path SourceInfo and TargetInfo AdapterIDs
-                    if (adapterOldToNewMap.ContainsKey(savedDisplayConfig.DisplayConfigPaths[i].SourceInfo.AdapterId.Value))
-                    {
-                        // We get here if there is a matching adapter
-                        newAdapterValue = adapterOldToNewMap[savedDisplayConfig.DisplayConfigPaths[i].SourceInfo.AdapterId.Value];
-                        savedDisplayConfig.DisplayConfigPaths[i].SourceInfo.AdapterId = AdapterValueToLUID(newAdapterValue);
-                        if (adapterOldToNewMap.ContainsKey(savedDisplayConfig.DisplayConfigPaths[i].TargetInfo.AdapterId.Value))
-                        {
-                            newAdapterValue = adapterOldToNewMap[savedDisplayConfig.DisplayConfigPaths[i].TargetInfo.AdapterId.Value];
-                            savedDisplayConfig.DisplayConfigPaths[i].TargetInfo.AdapterId = AdapterValueToLUID(newAdapterValue);
-                        }
-                        else
-                        {
-                            if (!hasFallbackAdapter)
-                            {
-                                SharedLogger.logger.Error($"WinLibrary/PatchWindowsDisplayConfig: Cannot patch target adapter for path #{i} as no current adapters are available.");
-                                continue;
-                            }
-                            newAdapterValue = fallbackAdapterId;
-                            SharedLogger.logger.Warn($"WinLibrary/PatchWindowsDisplayConfig: Uh Oh. Target adapter {savedDisplayConfig.DisplayConfigPaths[i].TargetInfo.AdapterId.Value} for path #{i} didn't have a current match! Attempting to use adapter {newAdapterValue} instead.");
-                            savedDisplayConfig.DisplayConfigPaths[i].TargetInfo.AdapterId = AdapterValueToLUID(newAdapterValue);
-                        }
-                        SharedLogger.logger.Trace($"WinLibrary/PatchWindowsDisplayConfig: Updated DisplayConfig Path #{i} from adapter {savedDisplayConfig.DisplayConfigPaths[i].SourceInfo.AdapterId.Value} to adapter {newAdapterValue} instead.");
-                    }
-                    else
-                    {
-                        // if there isn't a matching adapter, then we just pick the first current one and hope that works!
-                        // (it is highly likely to... its only if the user has multiple graphics cards with some weird config it may break)
-                        if (!hasFallbackAdapter)
-                        {
-                            SharedLogger.logger.Error($"WinLibrary/PatchWindowsDisplayConfig: Cannot patch source adapter for path #{i} as no current adapters are available.");
-                            continue;
-                        }
-                        newAdapterValue = fallbackAdapterId;
-                        SharedLogger.logger.Warn($"WinLibrary/PatchWindowsDisplayConfig: Uh Oh. Adapter {savedDisplayConfig.DisplayConfigPaths[i].SourceInfo.AdapterId.Value} didn't have a current match! It's possible the adapter was swapped or disabled. Attempting to use adapter {newAdapterValue} instead.");
-                        savedDisplayConfig.DisplayConfigPaths[i].SourceInfo.AdapterId = AdapterValueToLUID(newAdapterValue);
-                        savedDisplayConfig.DisplayConfigPaths[i].TargetInfo.AdapterId = AdapterValueToLUID(newAdapterValue);
-                    }
+                    SharedLogger.logger.Warn($"WinLibrary/TryResolveAdapterIds: No compatible path for saved source {sourceAdapter}/{savedPath.SourceInfo.Id} and target {targetAdapter}/{savedPath.TargetInfo.Id}.");
+                    return false;
                 }
-            }
-            catch (Exception ex)
-            {
-                SharedLogger.logger.Error(ex, "WinLibrary/PatchWindowsDisplayConfig: Exception while going through the display config paths to update the adapter id");
+                resolved[sourceAdapter] = matches[0].Source;
+                resolved[targetAdapter] = matches[0].Target;
             }
 
+            if (resolved.Count == requiredAdapters.Count && resolved.Values.Distinct().Count() == resolved.Count)
+                return true;
 
-            try
-            {
-                SharedLogger.logger.Trace($"WinLibrary/PatchWindowsDisplayConfig: Going through the display config modes to update the adapter id");
-                // Update the modes with the current adapter id
-                for (int i = 0; i < savedDisplayConfig.DisplayConfigModes.Length; i++)
-                {
-                    // Change the Mode AdapterID
-                    if (adapterOldToNewMap.ContainsKey(savedDisplayConfig.DisplayConfigModes[i].AdapterId.Value))
-                    {
-                        // We get here if there is a matching adapter
-                        newAdapterValue = adapterOldToNewMap[savedDisplayConfig.DisplayConfigModes[i].AdapterId.Value];
-                        savedDisplayConfig.DisplayConfigModes[i].AdapterId = AdapterValueToLUID(newAdapterValue);
-                        SharedLogger.logger.Trace($"WinLibrary/PatchWindowsDisplayConfig: Updated DisplayConfig Mode #{i} from adapter {savedDisplayConfig.DisplayConfigModes[i].AdapterId.Value} to adapter {newAdapterValue} instead.");
-                    }
-                    else
-                    {
-                        // if there isn't a matching adapter, then we just pick the first current one and hope that works!
-                        // (it is highly likely to... its only if the user has multiple graphics cards with some weird config it may break)
-                        if (!hasFallbackAdapter)
-                        {
-                            SharedLogger.logger.Error($"WinLibrary/PatchWindowsDisplayConfig: Cannot patch adapter for mode #{i} as no current adapters are available.");
-                            continue;
-                        }
-                        newAdapterValue = fallbackAdapterId;
-                        SharedLogger.logger.Warn($"WinLibrary/PatchWindowsDisplayConfig: Uh Oh. Adapter {savedDisplayConfig.DisplayConfigModes[i].AdapterId.Value} didn't have a current match! It's possible the adapter was swapped or disabled. Attempting to use adapter {newAdapterValue} instead.");
-                        savedDisplayConfig.DisplayConfigModes[i].AdapterId = AdapterValueToLUID(newAdapterValue);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                SharedLogger.logger.Error(ex, "WinLibrary/PatchWindowsDisplayConfig: Exception while going through the display config modes to update the adapter id");
-            }
-
-
-            try
-            {
-                SharedLogger.logger.Trace($"WinLibrary/PatchWindowsDisplayConfig: Going through the display config HDR info to update the adapter id");
-                if (savedDisplayConfig.DisplayHDRStates.Count > 0)
-                {
-                    // Update the HDRInfo with the current adapter id
-                    for (int i = 0; i < savedDisplayConfig.DisplayHDRStates.Count; i++)
-                    {
-                        ADVANCED_HDR_INFO_PER_PATH hdrInfo = savedDisplayConfig.DisplayHDRStates[i];
-                        // Change the Mode AdapterID
-                        if (adapterOldToNewMap.ContainsKey(savedDisplayConfig.DisplayHDRStates[i].AdapterId.Value))
-                        {
-                            SharedLogger.logger.Trace($"WinLibrary/PatchWindowsDisplayConfig: adapterOldToNewMap contains adapter {hdrInfo.AdapterId.Value} so using the new adapter ID of {newAdapterValue} instead.");
-                            // We get here if there is a matching adapter
-                            newAdapterValue = adapterOldToNewMap[savedDisplayConfig.DisplayHDRStates[i].AdapterId.Value];
-                            hdrInfo.AdapterId = AdapterValueToLUID(newAdapterValue);
-                            newAdapterValue = adapterOldToNewMap[savedDisplayConfig.DisplayHDRStates[i].AdvancedColorInfo.Header.AdapterId.Value];
-                            hdrInfo.AdvancedColorInfo.Header.AdapterId = AdapterValueToLUID(newAdapterValue);
-                            newAdapterValue = adapterOldToNewMap[savedDisplayConfig.DisplayHDRStates[i].SDRWhiteLevel.Header.AdapterId.Value];
-                            hdrInfo.SDRWhiteLevel.Header.AdapterId = AdapterValueToLUID(newAdapterValue);
-                            SharedLogger.logger.Trace($"WinLibrary/PatchWindowsDisplayConfig: Updated Display HDR state #{i} from adapter {hdrInfo.AdapterId.Value} to adapter {newAdapterValue} instead.");
-                        }
-                        else
-                        {
-                            // if there isn't a matching adapter, then we just pick the first current one and hope that works!
-                            // (it is highly likely to... its only if the user has multiple graphics cards with some weird config it may break)
-                            if (!hasFallbackAdapter)
-                            {
-                                SharedLogger.logger.Error($"WinLibrary/PatchWindowsDisplayConfig: Cannot patch adapter for HDR state #{i} as no current adapters are available.");
-                                continue;
-                            }
-                            newAdapterValue = fallbackAdapterId;
-                            SharedLogger.logger.Warn($"WinLibrary/PatchWindowsDisplayConfig: Uh Oh. Adapter {savedDisplayConfig.DisplayHDRStates[i].AdapterId.Value} didn't have a current match! It's possible the adapter was swapped or disabled. Attempting to use adapter {newAdapterValue} instead.");
-                            hdrInfo.AdapterId = AdapterValueToLUID(newAdapterValue);
-                            hdrInfo.AdvancedColorInfo.Header.AdapterId = AdapterValueToLUID(newAdapterValue);
-                            hdrInfo.SDRWhiteLevel.Header.AdapterId = AdapterValueToLUID(newAdapterValue);
-                        }
-                        savedDisplayConfig.DisplayHDRStates[i] = hdrInfo;
-                    }
-                }
-                else
-                {
-                    SharedLogger.logger.Warn($"WinLibrary/PatchWindowsDisplayConfig: There are no Display HDR states to update. Skipping.");
-                }
-            }
-            catch (Exception ex)
-            {
-                SharedLogger.logger.Error(ex, "WinLibrary/PatchWindowsDisplayConfig: Exception while going through the display config HDR info to update the adapter id");
-            }
-
-
-            try
-            {
-                SharedLogger.logger.Trace($"WinLibrary/PatchWindowsDisplayConfig: Going through the display sources list info to update the adapter id");
-                // Update the DisplaySources with the current adapter id
-                for (int i = 0; i < savedDisplayConfig.DisplaySources.Count; i++)
-                {
-                    List<DISPLAY_SOURCE> dsList = savedDisplayConfig.DisplaySources.ElementAt(i).Value;
-                    if (dsList.Count > 0)
-                    {
-                        for (int j = 0; j < dsList.Count; j++)
-                        {
-                            DISPLAY_SOURCE ds = dsList[j];
-                            // Change the Display Source AdapterID
-                            if (adapterOldToNewMap.ContainsKey(ds.AdapterId.Value))
-                            {
-                                // We get here if there is a matching adapter
-                                newAdapterValue = adapterOldToNewMap[ds.AdapterId.Value];
-                                ds.AdapterId = AdapterValueToLUID(newAdapterValue);
-                                SharedLogger.logger.Trace($"WinLibrary/PatchWindowsDisplayConfig: Updated DisplaySource #{i} from adapter {ds.AdapterId.Value} to adapter {newAdapterValue} instead.");
-                            }
-                            else
-                            {
-                                // if there isn't a matching adapter, then we just pick the first current one and hope that works!
-                                // (it is highly likely to... its only if the user has multiple graphics cards with some weird config it may break)
-                                if (!hasFallbackAdapter)
-                                {
-                                    SharedLogger.logger.Error($"WinLibrary/PatchWindowsDisplayConfig: Cannot patch adapter for display source [{i},{j}] as no current adapters are available.");
-                                    continue;
-                                }
-                                newAdapterValue = fallbackAdapterId;
-                                SharedLogger.logger.Warn($"WinLibrary/PatchWindowsDisplayConfig: Uh Oh. Adapter {ds.AdapterId.Value} didn't have a current match in Display Sources! It's possible the adapter was swapped or disabled. Attempting to use adapter {newAdapterValue} instead.");
-                                ds.AdapterId = AdapterValueToLUID(newAdapterValue);
-                            }
-                            dsList[j] = ds;
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                SharedLogger.logger.Error(ex, "WinLibrary/PatchWindowsDisplayConfig: Exception while going through the display sources list info to update the adapter id");
-            }
-
+            SharedLogger.logger.Warn($"WinLibrary/TryResolveAdapterIds: Could not uniquely map all saved adapters ({string.Join(", ", requiredAdapters)}) to current adapters ({string.Join(", ", currentAdapters.Keys)}).");
+            return false;
         }
 
         public DPIScalingInfo GetDPISettings(LUID pathSourceAdapterId, uint pathSourceId,  uint pathTargetId)
@@ -1421,7 +1315,7 @@ namespace DisplayMagician.UserAgent.Runtime.Windows
             return DisplaySources;
         }
 
-        private LUID AdapterValueToLUID(ulong adapterValue)
+        private static LUID AdapterValueToLUID(ulong adapterValue)
         {
             LUID luid = new LUID();
             luid.LowPart = (uint)(adapterValue & uint.MaxValue);
@@ -2871,7 +2765,9 @@ namespace DisplayMagician.UserAgent.Runtime.Windows
             return monitorInfos;
         }*/
 
-        public Dictionary<ulong, string> GetAllAdapterIDs()
+        public Dictionary<ulong, string> GetAllAdapterIDs() => GetAllAdapterIDs(out _);
+
+        private Dictionary<ulong, string> GetAllAdapterIDs(out DISPLAYCONFIG_PATH_INFO[] availablePaths)
         {
             SharedLogger.logger.Trace($"WinLibrary/GetAllAdapterIDs: Getting the current adapter ids for the videocards Windows knows about");
             Dictionary<ulong, string> currentAdapterMap = new Dictionary<ulong, string>();
@@ -2924,34 +2820,26 @@ namespace DisplayMagician.UserAgent.Runtime.Windows
                 throw new WinLibraryException($"QueryDisplayConfig returned WIN32STATUS {err} when trying to query all available displays.");
             }
 
-            foreach (var path in paths)
+            availablePaths = paths.Take(pathCount).Where(path => path.TargetInfo.TargetAvailable).ToArray();
+            foreach (var path in availablePaths)
             {
-                if (path.TargetInfo.TargetAvailable == false)
+                foreach (var (adapter, endpointId) in new[] { (path.TargetInfo.AdapterId, path.TargetInfo.Id), (path.SourceInfo.AdapterId, path.SourceInfo.Id) })
                 {
-                    // We want to skip this one cause it's not valid
-                    continue;
+                    if (currentAdapterMap.ContainsKey(adapter.Value))
+                        continue;
+                    var adapterInfo = new DISPLAYCONFIG_ADAPTER_NAME();
+                    adapterInfo.Header.Type = DISPLAYCONFIG_DEVICE_INFO_TYPE.DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME;
+                    adapterInfo.Header.Size = (uint)Marshal.SizeOf<DISPLAYCONFIG_ADAPTER_NAME>();
+                    adapterInfo.Header.AdapterId = adapter;
+                    adapterInfo.Header.Id = endpointId;
+                    err = CCDImport.DisplayConfigGetDeviceInfo(ref adapterInfo);
+                    currentAdapterMap[adapter.Value] = err == WIN32STATUS.ERROR_SUCCESS ? adapterInfo.AdapterDevicePath : string.Empty;
+                    if (err != WIN32STATUS.ERROR_SUCCESS)
+                        SharedLogger.logger.Warn($"WinLibrary/GetAllAdapterIDs: Could not query adapter {adapter.Value} ({err}).");
                 }
-
-                SharedLogger.logger.Trace($"WinLibrary/GetAllAdapterIDs: This Path has the TargetAvailable for display #{path.TargetInfo.Id}");
-
-                // get display adapter name
-                var adapterInfo = new DISPLAYCONFIG_ADAPTER_NAME();
-                adapterInfo.Header.Type = DISPLAYCONFIG_DEVICE_INFO_TYPE.DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME;
-                adapterInfo.Header.Size = (uint)Marshal.SizeOf<DISPLAYCONFIG_ADAPTER_NAME>();
-                adapterInfo.Header.AdapterId = path.TargetInfo.AdapterId;
-                adapterInfo.Header.Id = path.TargetInfo.Id;
-                err = CCDImport.DisplayConfigGetDeviceInfo(ref adapterInfo);
-                if (err == WIN32STATUS.ERROR_SUCCESS)
-                {
-                    SharedLogger.logger.Trace($"WinLibrary/GetAllAdapterIDs: Successfully got the display name info from {path.TargetInfo.Id}.");
-                    currentAdapterMap[path.TargetInfo.AdapterId.Value] = adapterInfo.AdapterDevicePath;
-                }
-                else
-                {
-                    SharedLogger.logger.Warn($"WinLibrary/GetAllAdapterIDs: WARNING - DisplayConfigGetDeviceInfo returned WIN32STATUS {err} when trying to get the target info for display #{path.TargetInfo.Id}");
-                }
-
             }
+
+            SharedLogger.logger.Trace($"WinLibrary/GetAllAdapterIDs: Found {currentAdapterMap.Count} unique display adapters across {pathCount} returned display paths.");
 
             return currentAdapterMap;
 

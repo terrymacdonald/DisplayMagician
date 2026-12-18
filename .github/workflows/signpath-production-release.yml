@@ -25,6 +25,8 @@ jobs:
       SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
       SIGNPATH_POLICY_SLUG: release-signing
       IdentityPackagePublisherOverride: ${{ vars.SIGNPATH_RELEASE_PUBLISHER }}
+      ProductionUpdatePublisher: ${{ vars.SIGNPATH_RELEASE_PUBLISHER }}
+      NextProductionUpdatePublisher: ${{ vars.SIGNPATH_NEXT_RELEASE_PUBLISHER }}
 
     steps:
       - name: Verify production candidate source and signing settings

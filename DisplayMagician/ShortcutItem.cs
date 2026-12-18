@@ -39,6 +39,7 @@ namespace DisplayMagician
         public bool CloseOnFinish;
         public bool DontStartIfAlreadyRunning;
         public bool RunAsAdministrator;
+        public int WaitAfterStartSecs;
     }
 
     public struct AfterProgram
@@ -61,6 +62,7 @@ namespace DisplayMagician
         public bool RestartAfterwards;
         public ProcessPriority RestartProcessPriority;
         public bool RunAsAdministrator;
+        public int WaitAfterStopSecs;
     }
 
     public struct ExecutableShortcutData
@@ -931,7 +933,8 @@ namespace DisplayMagician
                     ArgumentsRequired = program.ExecutableArgumentsRequired,
                     CloseOnFinish = program.CloseOnFinish,
                     DoNotStartIfAlreadyRunning = program.DontStartIfAlreadyRunning,
-                    RunAsAdministrator = program.RunAsAdministrator
+                    RunAsAdministrator = program.RunAsAdministrator,
+                    WaitAfterStartSeconds = program.WaitAfterStartSecs
                 }).ToArray() ?? Array.Empty<ShortcutStartProgramDefinition>(),
                 WindowPlacements = WindowPlacements?.ToArray() ?? Array.Empty<ShortcutWindowPlacementDefinition>(),
                 WindowPlacementTimeoutSeconds = WindowPlacementTimeoutSeconds,
@@ -953,7 +956,8 @@ namespace DisplayMagician
                     ExecutablePath = program.Executable,
                     RestartAfterwards = program.RestartAfterwards,
                     RestartProcessPriority = (ShortcutDefinitionProcessPriority)(int)program.RestartProcessPriority,
-                    RunAsAdministrator = program.RunAsAdministrator
+                    RunAsAdministrator = program.RunAsAdministrator,
+                    WaitAfterStopSeconds = program.WaitAfterStopSecs
                 }).ToArray() ?? Array.Empty<ShortcutStopProgramDefinition>()
             };
         }
@@ -1340,6 +1344,7 @@ namespace DisplayMagician
                 copiedStartProgram.Priority = sp.Priority;
                 copiedStartProgram.ProcessPriority = sp.ProcessPriority;
                 copiedStartProgram.RunAsAdministrator = sp.RunAsAdministrator;
+                copiedStartProgram.WaitAfterStartSecs = sp.WaitAfterStartSecs;
                 shortcut.StartPrograms.Add(copiedStartProgram);
             }
 
@@ -1369,6 +1374,7 @@ namespace DisplayMagician
                 copiedEntry.RestartAfterwards = sp.RestartAfterwards;
                 copiedEntry.RestartProcessPriority = sp.RestartProcessPriority;
                 copiedEntry.RunAsAdministrator = sp.RunAsAdministrator;
+                copiedEntry.WaitAfterStopSecs = sp.WaitAfterStopSecs;
                 shortcut.StopPrograms.Add(copiedEntry);
             }
 
@@ -1562,6 +1568,17 @@ namespace DisplayMagician
                 if (sp.Disabled)
                     continue;
 
+                if (!ShortcutDefinition.IsValidProgramDelay(sp.WaitAfterStartSecs))
+                {
+                    _shortcutErrors.Add(new ShortcutError
+                    {
+                        Name = "InvalidWaitAfterStart",
+                        Validity = ShortcutValidity.Error,
+                        Message = $"Start Program #{sp.Priority} must wait between 0 and {ShortcutDefinition.MaximumProgramDelaySeconds} seconds."
+                    });
+                    worstError = ShortcutValidity.Error;
+                }
+
                 if (!String.IsNullOrWhiteSpace(sp.ApplicationId))
                 {
                     if (sp.ExecutableArgumentsRequired && String.IsNullOrWhiteSpace(sp.Arguments))
@@ -1595,6 +1612,17 @@ namespace DisplayMagician
             // Do all the active/enabled specified stop programs still exist?
             foreach (StopProgram sp in StopPrograms)
             {
+                if (!sp.Disabled && !ShortcutDefinition.IsValidProgramDelay(sp.WaitAfterStopSecs))
+                {
+                    _shortcutErrors.Add(new ShortcutError
+                    {
+                        Name = "InvalidWaitAfterStop",
+                        Validity = ShortcutValidity.Error,
+                        Message = $"Stop Program #{sp.Priority} must wait between 0 and {ShortcutDefinition.MaximumProgramDelaySeconds} seconds."
+                    });
+                    worstError = ShortcutValidity.Error;
+                }
+
                 if (!sp.Disabled && !string.IsNullOrWhiteSpace(sp.Executable))
                 {
                     if (!System.IO.File.Exists(sp.Executable))

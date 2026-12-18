@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Pipes;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -44,6 +45,8 @@ public sealed class AgentCommandClient : IAgentCommandClient
         }
 
         request.Hello = ControlProtocol.CreateHello(ControlClientKind.ControlService, "DisplayMagician.ControlService", "DisplayMagician Control Service");
+        if (request.MessageType == ControlMessageType.GetMessageMedia)
+            request.Hello.RequiredCapabilities = new[] { ControlCapabilities.MessageMedia };
 
         try
         {
@@ -60,7 +63,8 @@ public sealed class AgentCommandClient : IAgentCommandClient
 
             ControlResponse controlResponse = JsonSerializer.Deserialize<ControlResponse>(response.Payload)
                 ?? throw new InvalidDataException("The User Agent returned an unreadable command response.");
-            if (controlResponse.IsSuccessful && !ControlProtocol.IsCompatibleWelcome(request.Hello, controlResponse.ProtocolWelcome))
+            if (controlResponse.IsSuccessful && (!ControlProtocol.IsCompatibleWelcome(request.Hello, controlResponse.ProtocolWelcome) ||
+                request.Hello.RequiredCapabilities.Except(controlResponse.ProtocolWelcome!.SupportedCapabilities ?? Array.Empty<string>(), StringComparer.Ordinal).Any()))
             {
                 throw new InvalidDataException("The User Agent did not complete a compatible protocol negotiation.");
             }

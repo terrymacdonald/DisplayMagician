@@ -450,19 +450,25 @@ namespace DisplayMagician.GameLibraries
 
         public override bool LoadInstalledGames()
         {
+            if (!_isSteamInstalled)
+            {
+                logger.Info("SteamLibrary/LoadInstalledGames: Steam library is not installed.");
+                return false;
+            }
+
+            _allSteamGames.Clear();
+            bool loadedGames = LoadSteamGames();
+            bool loadedShortcuts = LoadNonSteamShortcuts();
+            logger.Info($"SteamLibrary/LoadInstalledGames: Found {_allSteamGames.Count} installed Steam titles and shortcuts.");
+            return (loadedGames && loadedShortcuts) || _allSteamGames.Count > 0;
+        }
+
+        private bool LoadSteamGames()
+        {
             try
             {
-                if (!_isSteamInstalled)
-                {
-                    logger.Info($"SteamLibrary/LoadInstalledGames: Steam library is not installed");
-                    return false;
-                }
-
-                logger.Trace($"SteamLibrary/LoadInstalledGames: Steam Base Registry Key = HKLM\\{_registrySteamKey}");
-                logger.Trace($"SteamLibrary/LoadInstalledGames: Steam Apps Registry Key = HKCU\\{_registryAppsKey}");
-
-                // FIX: Clear out the existing collection to prevent catalog duplication on re-scans!
-                _allSteamGames.Clear();
+                logger.Trace($"SteamLibrary/LoadSteamGames: Steam Base Registry Key = HKLM\\{_registrySteamKey}");
+                logger.Trace($"SteamLibrary/LoadSteamGames: Steam Apps Registry Key = HKCU\\{_registryAppsKey}");
 
                 HashSet<string> steamAppIdsInstalled = new HashSet<string>();
                 using (RegistryKey? steamAppsKey = Registry.CurrentUser.OpenSubKey(_registryAppsKey, RegistryKeyPermissionCheck.ReadSubTree))
@@ -471,7 +477,7 @@ namespace DisplayMagician.GameLibraries
                     {
                         foreach (string steamAppId in steamAppsKey.GetSubKeyNames())
                         {
-                            logger.Trace($"SteamLibrary/LoadInstalledGames: Found SteamGameKeyName = {steamAppId}");
+                            logger.Trace($"SteamLibrary/LoadSteamGames: Found SteamGameKeyName = {steamAppId}");
                             if (!String.IsNullOrWhiteSpace(steamAppId))
                             {
                                 string steamGameKeyFullName = $"{_registryAppsKey}\\{steamAppId}";
@@ -481,7 +487,7 @@ namespace DisplayMagician.GameLibraries
                                         continue;
                                     if (steamGameKey.GetValue(@"Installed", 0) is int installedValue && installedValue == 1)
                                     {
-                                        logger.Trace($"SteamLibrary/LoadInstalledGames: {steamGameKeyFullName} is an installed Steam App.");
+                                        logger.Trace($"SteamLibrary/LoadSteamGames: {steamGameKeyFullName} is an installed Steam App.");
                                         steamAppIdsInstalled.Add(steamAppId);
                                     }
                                 }
@@ -490,14 +496,14 @@ namespace DisplayMagician.GameLibraries
 
                         if (steamAppIdsInstalled.Count == 0)
                         {
-                            logger.Warn($"SteamLibrary/LoadInstalledGames: No Steam games installed in the Steam library");
-                            return false;
+                            logger.Trace("SteamLibrary/LoadSteamGames: No native Steam games are marked as installed.");
+                            return true;
                         }
                     }
                     else
                     {
-                        logger.Warn($"SteamLibrary/LoadInstalledGames: Couldn't access the Steam Registry Key {_registrySteamKey}");
-                        return false;
+                        logger.Trace($"SteamLibrary/LoadSteamGames: The Steam apps registry key HKCU\\{_registryAppsKey} is absent.");
+                        return true;
                     }
                 }
 
@@ -580,7 +586,7 @@ namespace DisplayMagician.GameLibraries
                     }
                     catch (ArgumentException ex)
                     {
-                        logger.Warn(ex, $"SteamLibrary/LoadInstalledGames: Could not process Steam app-info for app {detectedAppID}.");
+                        logger.Warn(ex, $"SteamLibrary/LoadSteamGames: Could not process Steam app-info for app {detectedAppID}.");
                     }
                 }
 
@@ -682,87 +688,97 @@ namespace DisplayMagician.GameLibraries
                     }
                     catch (Exception ex)
                     {
-                        logger.Warn(ex, $"SteamLibrary/LoadInstalledGames: Operational hiccup scanning storage directory path: {steamLibraryPath}.");
+                        logger.Warn(ex, $"SteamLibrary/LoadSteamGames: Operational hiccup scanning storage directory path: {steamLibraryPath}.");
                     }
                 }
 
-                // Non-Steam Game Parsing Section
-                using (RegistryKey? steamUsersKey = Registry.CurrentUser.OpenSubKey(_registryUsersKey, RegistryKeyPermissionCheck.ReadSubTree))
-                {
-                    if (steamUsersKey != null)
-                    {
-                        foreach (string steamUserId in steamUsersKey.GetSubKeyNames())
-                        {
-                            if (!String.IsNullOrWhiteSpace(steamUserId))
-                            {
-                                string shortcutsVdfFile = Path.Combine(_steamPath, "userdata", steamUserId, "config", "shortcuts.vdf");
-                                if (File.Exists(shortcutsVdfFile))
-                                {
-                                    var fs = new FileStream(shortcutsVdfFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                                    try
-                                    {
-                                        var deserializer = KVSerializer.Create(KVSerializationFormat.KeyValues1Binary);
-                                        var kvDoc = deserializer.Deserialize(fs);
-                                        foreach (var (kvItemKey, kvItem) in kvDoc.Root)
-                                        {
-                                            string shortcutGameID = "";
-                                            string shortcutGameName = "";
-                                            string shortcutGameExe = "";
-                                            string shortcutGameIconPath = "";
-
-                                            foreach (var (subItemKey, subItem) in kvItem)
-                                            {
-                                                switch (subItemKey.ToLower())
-                                                {
-                                                    case "appid":
-                                                        var appid = (UInt64)(int)subItem;
-                                                        shortcutGameID = ((appid << 32) | 0x02000000).ToString();
-                                                        break;
-                                                    case "appname":
-                                                        shortcutGameName = $"{(string)subItem} (via Steam)";
-                                                        break;
-                                                    case "exe":
-                                                        string tempString2 = (string)subItem;
-                                                        shortcutGameExe = (tempString2.StartsWith("\"") && tempString2.EndsWith("\"")) 
-                                                            ? tempString2.Substring(1, (tempString2.Length - 2)) 
-                                                            : tempString2;
-                                                        
-                                                        if (File.Exists(shortcutGameExe))
-                                                            shortcutGameIconPath = shortcutGameExe;
-                                                        break;
-                                                    case "icon":
-                                                        string? shortcutIconPath = (string)subItem;
-                                                        if (!string.IsNullOrWhiteSpace(shortcutIconPath) && File.Exists(shortcutIconPath))
-                                                            shortcutGameIconPath = shortcutIconPath;
-                                                        break;
-                                                }
-                                            }
-                                            SteamGame gameToAdd = new SteamGame(shortcutGameID, shortcutGameName, shortcutGameExe, shortcutGameIconPath);
-                                            _allSteamGames.Add(gameToAdd);
-                                        }
-                                    }
-                                    finally
-                                    {
-                                        fs.Close();
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                logger.Info($"SteamLibrary/LoadInstalledGames: Found {_allSteamGames.Count} total installed Steam titles & shortcuts.");
+                return true;
             }
-            // FIX: Catch-all clean exception block replaces the bulky, misleading registry handlers
             catch (Exception ex)
             {
-                logger.Error(ex, "SteamLibrary/LoadInstalledGames: Core exception encountered while parsing VDF/ACF configurations or processing active user manifests.");
+                logger.Warn(ex, $"SteamLibrary/LoadSteamGames: Could not finish reading native Steam games in {_steamPath}.");
                 return false;
             }
-
-            return true;
         }
 
+        private bool LoadNonSteamShortcuts()
+        {
+            try
+            {
+                using RegistryKey? steamUsersKey = Registry.CurrentUser.OpenSubKey(_registryUsersKey, RegistryKeyPermissionCheck.ReadSubTree);
+                if (steamUsersKey == null)
+                    return true;
+
+                bool loaded = TryReadNonSteamShortcuts(_steamPath, steamUsersKey.GetSubKeyNames(), out List<Game> shortcuts);
+                _allSteamGames.AddRange(shortcuts);
+                return loaded;
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, $"SteamLibrary/LoadNonSteamShortcuts: Could not read the Steam user list at HKCU\\{_registryUsersKey}.");
+                return false;
+            }
+        }
+
+        internal static bool TryReadNonSteamShortcuts(string steamPath, IEnumerable<string> steamUserIds, out List<Game> games)
+        {
+            games = new List<Game>();
+            bool allLoaded = true;
+            foreach (string steamUserId in steamUserIds)
+            {
+                if (!ulong.TryParse(steamUserId, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _))
+                    continue;
+
+                string shortcutsFile = Path.Combine(steamPath, "userdata", steamUserId, "config", "shortcuts.vdf");
+                if (!File.Exists(shortcutsFile))
+                    continue;
+
+                try
+                {
+                    using var stream = new FileStream(shortcutsFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    var deserializer = KVSerializer.Create(KVSerializationFormat.KeyValues1Binary);
+                    var shortcuts = deserializer.Deserialize(stream);
+                    foreach (var (_, shortcut) in shortcuts.Root)
+                    {
+                        string id = "";
+                        string name = "";
+                        string executable = "";
+                        string iconPath = "";
+
+                        foreach (var (key, value) in shortcut)
+                        {
+                            switch (key.ToLowerInvariant())
+                            {
+                                case "appid":
+                                    var appId = unchecked((ulong)(int)value);
+                                    id = ((appId << 32) | 0x02000000).ToString();
+                                    break;
+                                case "appname":
+                                    name = $"{(string)value} (via Steam)";
+                                    break;
+                                case "exe":
+                                    string path = (string)value;
+                                    executable = path.Length >= 2 && path.StartsWith('"') && path.EndsWith('"') ? path[1..^1] : path;
+                                    break;
+                                case "icon":
+                                    if (File.Exists((string)value))
+                                        iconPath = (string)value;
+                                    break;
+                            }
+                        }
+
+                        if (id.Length != 0 && name.Length != 0 && executable.Length != 0)
+                            games.Add(new SteamGame(id, name, executable, iconPath.Length != 0 ? iconPath : File.Exists(executable) ? executable : string.Empty));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    allLoaded = false;
+                    logger.Warn(ex, $"SteamLibrary/TryReadNonSteamShortcuts: Could not read the Steam shortcuts in {shortcutsFile}.");
+                }
+            }
+            return allLoaded;
+        }
 
         internal static bool TryReadSteamAppInfo(string steamPath, HashSet<string> installedAppIds, out List<App> installedApps)
         {

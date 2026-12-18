@@ -1,5 +1,4 @@
 using DisplayMagician.Contracts;
-using Markdig;
 using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Web.WebView2.Core;
 using System;
@@ -15,7 +14,6 @@ namespace DisplayMagician.UIForms
 {
     public partial class MessagesForm : DisplayMagicianForm
     {
-        private const string MessageContentBaseUrl = "https://sync.displaymagician.com/";
         private readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
         private WebView2 webView;
         private readonly bool _selectNewestUnreadOnLoad;
@@ -79,7 +77,7 @@ namespace DisplayMagician.UIForms
                 };
                 message_content_panel.Controls.Add(webView);
                 webView.BringToFront();
-                await webView.EnsureCoreWebView2Async();
+                await MessageContentRenderer.InitializeAsync(webView);
             }
             catch (Exception ex)
             {
@@ -365,30 +363,11 @@ namespace DisplayMagician.UIForms
                 return;
             }
 
-            string rawContent;
+            string rawContent = message.Content;
             string htmlDoc;
             try
             {
-                rawContent = message.Content;
-                rawContent = System.Text.RegularExpressions.Regex.Replace(rawContent, @"(?<url>(?:https?://[^\s\""'<>\)\]]+)?/messages/media/(?<id>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}))", match =>
-                {
-                    string mediaId = match.Groups["id"].Value;
-                    return $"https://sync.displaymagician.com/messages/media/{mediaId}";
-                }, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                rawContent = System.Text.RegularExpressions.Regex.Replace(rawContent, @"/sync/media/(?<hash>[a-fA-F0-9]{64})\.(?<extension>png|jpe?g|gif|webp)", match =>
-                {
-                    return $"https://sync.displaymagician.com{match.Value}";
-                }, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                string messageBaseUrl = System.Net.WebUtility.HtmlEncode(MessageContentBaseUrl);
-                if (message.Format != null && message.Format.Equals("html", StringComparison.OrdinalIgnoreCase))
-                {
-                    htmlDoc = $"<!DOCTYPE html><html><head><meta charset='utf-8'><base href='{messageBaseUrl}' /><style>body{{font-family:'Segoe UI',sans-serif;padding:20px;line-height:1.45;color:#1a1a1a;}} pre{{background:#f4f4f4;padding:10px;overflow:auto;}} code{{font-family:Consolas,monospace;}} table{{border-collapse:collapse;}} th,td{{border:1px solid #ddd;padding:6px 8px;}}</style></head><body>{rawContent}</body></html>";
-                }
-                else
-                {
-                    string htmlBody = Markdown.ToHtml(rawContent, new MarkdownPipelineBuilder().UseAdvancedExtensions().Build());
-                    htmlDoc = $"<!DOCTYPE html><html><head><meta charset='utf-8'><base href='{messageBaseUrl}' /><style>body{{font-family:'Segoe UI',sans-serif;padding:20px;line-height:1.45;color:#1a1a1a;}} pre{{background:#f4f4f4;padding:10px;overflow:auto;}} code{{font-family:Consolas,monospace;}} table{{border-collapse:collapse;}} th,td{{border:1px solid #ddd;padding:6px 8px;}}</style></head><body>{htmlBody}</body></html>";
-                }
+                htmlDoc = MessageContentRenderer.CreateDocument(rawContent, message.Format);
             }
             catch (Exception ex)
             {

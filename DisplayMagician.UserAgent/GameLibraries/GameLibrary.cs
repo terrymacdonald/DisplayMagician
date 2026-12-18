@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using DisplayMagician;
 #if !USER_AGENT
@@ -384,6 +385,7 @@ namespace DisplayMagician.GameLibraries
                 }
             }
 
+            gameToUse ??= AllInstalledGamesInAllLibraries.OfType<OriginGame>().FirstOrDefault(game => game.MatchesOfferId(gameId));
             if (gameToUse is Game)
             {
                 logger.Info($"GameLibrary/GetGameById: Found {gameToUse.GameLibraryType} App {gameToUse.Name} from ID {gameId}");

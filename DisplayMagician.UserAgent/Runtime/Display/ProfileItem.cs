@@ -847,8 +847,35 @@ namespace DisplayMagician.UserAgent.Runtime
         }
 
         // Actually set this profile active
+        internal ProfileItem WithDisplayConfiguration(WINDOWS_DISPLAY_CONFIG windowsConfig, Dictionary<ulong, ulong> adapterMap)
+        {
+            ProfileItem copy = (ProfileItem)MemberwiseClone();
+            NVIDIA_DISPLAY_CONFIG nvidiaConfig = NVIDIADisplayConfig;
+            if (nvidiaConfig.IsInUse && adapterMap.Any(adapter => adapter.Key != adapter.Value))
+                NVIDIALibrary.GetLibrary().PatchNVIDADisplayConfig(ref nvidiaConfig, adapterMap);
+            copy.NVIDIADisplayConfig = nvidiaConfig;
+            copy.WindowsDisplayConfig = windowsConfig;
+            return copy;
+        }
+
         public bool SetActive(bool useADLEyefinity = false, int delayInMs = 500)
         {
+            try
+            {
+                WinLibrary.WakeUpAllDisplays(delayInMs);
+                return WinLibrary.GetLibrary().TryPrepareDisplayConfig(WindowsDisplayConfig, out WINDOWS_DISPLAY_CONFIG prepared, out Dictionary<ulong, ulong> adapterMap, out _)
+                    && WithDisplayConfiguration(prepared, adapterMap).SetActive(out _, useADLEyefinity, delayInMs);
+            }
+            catch (Exception ex)
+            {
+                SharedLogger.logger.Warn(ex, $"ProfileItem/SetActive: Could not prepare the display adapters for {Name}.");
+                return false;
+            }
+        }
+
+        internal bool SetActive(out bool vendorSettingsVerified, bool useADLEyefinity = false, int delayInMs = 500)
+        {
+            vendorSettingsVerified = false;
             try
             {
                 NVIDIALibrary nvidiaLibrary = NVIDIALibrary.GetLibrary();
@@ -867,9 +894,6 @@ namespace DisplayMagician.UserAgent.Runtime
                 bool itWorkedforAMDOverride = false;
                 bool itWorkedforIntelOverride = false;
                 bool errorApplyingSomething = false;
-
-                // Wake up all attached displays in case they have gone to sleep
-                WinLibrary.WakeUpAllDisplays(delayInMs);
 
                 if (nvidiaLibrary.IsInstalled)
                 {
@@ -1195,16 +1219,23 @@ namespace DisplayMagician.UserAgent.Runtime
                     errorApplyingSomething = true;
                 }
 
-                // Give the final error if there are any
-                if (errorApplyingSomething)
+                if (!itWorkedforWindows)
+                    return false;
+
+                try
                 {
-                    SharedLogger.logger.Error($"ProfileItem/SetActive: ProfileItem was unable to successfully apply your display profile within {Name}.");
+                    vendorSettingsVerified = !errorApplyingSomething &&
+                        (!NVIDIADisplayConfig.IsInUse || NVIDIADisplayConfig.DisplayIdentifiers.Count == 0 ||
+                            (nvidiaLibrary.IsInstalled && nvidiaLibrary.UpdateActiveConfig() && nvidiaLibrary.IsActiveConfig(NVIDIADisplayConfig))) &&
+                        (!AMDDisplayConfig.IsInUse || AMDDisplayConfig.DisplayIdentifiers.Count == 0 ||
+                            (amdLibrary.IsInstalled && amdLibrary.UpdateActiveConfig() && amdLibrary.IsActiveConfig(AMDDisplayConfig))) &&
+                        (!IntelDisplayConfig.IsInUse || IntelDisplayConfig.DisplayIdentifiers.Count == 0 ||
+                            (intelLibrary.IsInstalled && intelLibrary.UpdateActiveConfig() && intelLibrary.IsActiveConfig(IntelDisplayConfig)));
                 }
-                else
+                catch (Exception ex)
                 {
-                    SharedLogger.logger.Info($"ProfileItem/SetActive: ProfileItem successfully applied your display profile contained within {Name}.");
+                    SharedLogger.logger.Warn(ex, $"ProfileItem/SetActive: Could not verify graphics driver settings for {Name}.");
                 }
-            
                 return true;
             }
             catch (Exception ex)

@@ -10,6 +10,11 @@ namespace DisplayMagician.ConfigurationDefinitions;
 /// </summary>
 public sealed class ShortcutDefinition
 {
+    public const int CurrentFileVersion = 9;
+    public const int MaximumProgramDelaySeconds = 999;
+
+    public static bool IsValidProgramDelay(int seconds) => seconds is >= 0 and <= MaximumProgramDelaySeconds;
+
     public string Id { get; init; } = string.Empty;
     public string Name { get; init; } = string.Empty;
     public ShortcutDefinitionCategory Category { get; init; }
@@ -70,6 +75,7 @@ public sealed class ShortcutStartProgramDefinition
     public bool CloseOnFinish { get; init; }
     public bool DoNotStartIfAlreadyRunning { get; init; }
     public bool RunAsAdministrator { get; init; }
+    public int WaitAfterStartSeconds { get; init; }
 }
 
 public sealed class ShortcutWindowPlacementDefinition
@@ -109,6 +115,7 @@ public sealed class ShortcutStopProgramDefinition
     public bool RestartAfterwards { get; init; }
     public ShortcutDefinitionProcessPriority RestartProcessPriority { get; init; } = ShortcutDefinitionProcessPriority.Normal;
     public bool RunAsAdministrator { get; init; }
+    public int WaitAfterStopSeconds { get; init; }
 }
 
 /// <summary>Matches the persisted values of the existing ShortcutCategory.</summary>

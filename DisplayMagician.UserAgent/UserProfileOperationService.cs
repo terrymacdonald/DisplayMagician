@@ -81,14 +81,32 @@ public class UserProfileOperationService
             return new ApplyDisplayProfileOperationResult(false, false);
         }
 
-        SharedApplyProfileResult result = await Task.Run(() => ProfileRepository.ApplyProfile(profile), cancellationToken).ConfigureAwait(false);
-        return new ApplyDisplayProfileOperationResult(result == SharedApplyProfileResult.Successful, result == SharedApplyProfileResult.Cancelled);
+        SharedApplyProfileResult result = await Task.Run(() => ProfileRepository.ApplyProfile(profile, cancellationToken)).ConfigureAwait(false);
+        const string vendorWarning = "The display layout is in place, but some graphics driver settings could not be verified.";
+        const string wallpaperWarning = "The requested wallpaper could not be applied.";
+        if (result == SharedApplyProfileResult.AdapterUnavailable)
+            return new ApplyDisplayProfileOperationResult(false, false)
+            {
+                ErrorCode = ControlErrorCode.DisplayAdaptersUnavailable,
+                Message = "The saved layout could not be matched to the currently connected display adapters and monitors."
+            };
+
+        string warning = result switch
+        {
+            SharedApplyProfileResult.VendorVerificationIncomplete => vendorWarning,
+            SharedApplyProfileResult.WallpaperUnavailable => "The display layout is in place, but its wallpaper could not be applied.",
+            SharedApplyProfileResult.VendorVerificationIncompleteAndWallpaperUnavailable => $"{vendorWarning} {wallpaperWarning}",
+            _ => string.Empty
+        };
+        // An incomplete restoration keeps its recovery record available for another attempt.
+        bool applied = result == SharedApplyProfileResult.Successful || (snapshotJson == null && warning.Length != 0);
+        return new ApplyDisplayProfileOperationResult(applied, result == SharedApplyProfileResult.Cancelled) { Message = warning };
     }
 
     public ApplyAudioProfileOperationResult ApplyAudioProfile(string profileId, int deviceWaitMilliseconds)
         => ApplyAudioProfile(profileId, deviceWaitMilliseconds, null);
 
-    internal virtual ApplyAudioProfileOperationResult ApplyAudioProfile(string profileId, int deviceWaitMilliseconds, string? snapshotJson)
+    internal virtual ApplyAudioProfileOperationResult ApplyAudioProfile(string profileId, int deviceWaitMilliseconds, string? snapshotJson, Action<string>? saveEndpointSnapshot = null)
     {
         AudioProfileItem? profile;
         try
@@ -104,7 +122,7 @@ public class UserProfileOperationService
         }
         List<string> missingDeviceNames = new List<string>();
         int effectiveDeviceWaitMilliseconds = deviceWaitMilliseconds > 0 ? deviceWaitMilliseconds : ControlProtocol.DefaultAudioDeviceWaitMilliseconds;
-        bool applied = profile != null && profile.TrySetActive(effectiveDeviceWaitMilliseconds, 500, out missingDeviceNames);
+        bool applied = profile != null && profile.TrySetActive(effectiveDeviceWaitMilliseconds, 500, out missingDeviceNames, saveEndpointSnapshot);
         if (applied)
         {
             AudioProfileRepository.UpdateActiveAudioProfile();
@@ -112,9 +130,15 @@ public class UserProfileOperationService
 
         return new ApplyAudioProfileOperationResult(applied, missingDeviceNames);
     }
+
+    internal virtual bool RestoreAudioEndpoints(string snapshotJson) => AudioEndpointRollback.Restore(snapshotJson);
 }
 
-public sealed record ApplyDisplayProfileOperationResult(bool IsSuccessful, bool WasCancelled);
+public sealed record ApplyDisplayProfileOperationResult(bool IsSuccessful, bool WasCancelled)
+{
+    public ControlErrorCode ErrorCode { get; init; } = ControlErrorCode.ExecutionFailed;
+    public string Message { get; init; } = string.Empty;
+}
 public sealed record ApplyAudioProfileOperationResult(bool IsSuccessful, IReadOnlyList<string> MissingDeviceNames);
 public sealed record UserProfileOperationState(string DisplayProfileId, string AudioProfileId)
 {

@@ -1,10 +1,12 @@
 using System;
+using System.Buffers.Text;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -217,6 +219,60 @@ public sealed class AgentReliabilityTests : IDisposable
         Assert.Equal("new content", message.Content);
     }
 
+    [Fact]
+    public void MessageMediaReturnsOnlyVerifiedChunksFromTheUserCache()
+    {
+        string messagesPath = Path.Combine(_root, "Messages");
+        string mediaPath = Directory.CreateDirectory(Path.Combine(messagesPath, "media")).FullName;
+        byte[] image = new byte[ControlProtocol.MessageMediaChunkLength + 1];
+        image[^1] = 42;
+        string name = Convert.ToHexString(SHA256.HashData(image)).ToLowerInvariant() + ".png";
+        string cachedImage = Path.Combine(mediaPath, name);
+        File.WriteAllBytes(cachedImage, image);
+        using HttpClient http = new HttpClient();
+        UserMessageStore store = new UserMessageStore(_root, new AgentMessageSync(http, NLog.LogManager.GetCurrentClassLogger(), "https://example.invalid/manifest.json", messagesPath));
+
+        var first = store.ReadMediaChunk(new MessageMediaRequest { FileName = name });
+        var last = store.ReadMediaChunk(new MessageMediaRequest { FileName = name, Offset = ControlProtocol.MessageMediaChunkLength });
+
+        Assert.True(first.IsSuccessful);
+        Assert.Equal(image.Length, first.MessageMedia!.TotalLength);
+        Assert.Equal(ControlProtocol.MessageMediaChunkLength, Base64Url.DecodeFromChars(first.MessageMedia.Base64UrlData).Length);
+        Assert.True(last.IsSuccessful);
+        Assert.Equal((byte)42, Assert.Single(Base64Url.DecodeFromChars(last.MessageMedia!.Base64UrlData)));
+        Assert.Equal(ControlErrorCode.InvalidRequest, store.ReadMediaChunk(new MessageMediaRequest { FileName = "../" + name }).ErrorCode);
+        Assert.Equal(ControlErrorCode.InvalidRequest, store.ReadMediaChunk(new MessageMediaRequest { FileName = name, Offset = 1 }).ErrorCode);
+
+        image[^1] = 0;
+        File.WriteAllBytes(cachedImage, image);
+        Assert.Equal(ControlErrorCode.ValidationFailed, store.ReadMediaChunk(new MessageMediaRequest { FileName = name }).ErrorCode);
+    }
+
+    [Fact]
+    public async Task TemporaryAudioSnapshotsArePersistedBeforeApplyAndRestoredBeforeTheDisplay()
+    {
+        ShortcutStore store = new ShortcutStore(_root);
+        store.Commit(new RepositoryCommitRequest { Repository = RepositoryKind.Shortcuts, ExpectedRevision = 0,
+            Json = "{\"Shortcuts\":[{\"UUID\":\"test\",\"Category\":2,\"ProfileUUID\":\"target-display\",\"AudioProfileUUID\":\"target-audio\"}]}" });
+        ShortcutRecoveryStore recovery = new ShortcutRecoveryStore(_root);
+        using FakeProfileOperations profiles = new FakeProfileOperations { EndpointRecoveryStore = recovery, DisplayRestores = false };
+        ShortcutRunner runner = new ShortcutRunner(store, new AutomaticGameDetectionRegistry(), profiles, recovery);
+
+        ShortcutRunResult result = await runner.ApplyShortcutProfilesAsync("test", 0, CancellationToken.None);
+
+        Assert.True(result.RequiresRecovery);
+        Assert.Equal(new[] { "endpoint", "display", "audio" }, profiles.RecoveryOrder);
+        ShortcutRecoveryRecord pending = Assert.IsType<ShortcutRecoveryRecord>(recovery.GetPending());
+        Assert.Equal(3, pending.SchemaVersion);
+        Assert.Empty(pending.AudioEndpointSnapshotJson);
+
+        using FakeProfileOperations restarted = new FakeProfileOperations();
+        ShortcutRunner restartedRunner = new ShortcutRunner(store, new AutomaticGameDetectionRegistry(), restarted, recovery);
+        Assert.True(await restartedRunner.RestorePendingRecoveryAsync(0, CancellationToken.None));
+        Assert.Equal(new[] { "display", "audio" }, restarted.RecoveryOrder);
+        Assert.False(recovery.HasPendingRecovery());
+    }
+
     public void Dispose()
     {
         foreach (var entry in _originalState) entry.Field.SetValue(null, entry.Value);
@@ -229,6 +285,8 @@ public sealed class AgentReliabilityTests : IDisposable
         public bool AudioRestores { get; init; } = true;
         public bool BlockAudio { get; init; }
         public bool FailAudio { get; init; }
+        public ShortcutRecoveryStore? EndpointRecoveryStore { get; init; }
+        public List<string> RecoveryOrder { get; } = new List<string>();
         public int RestoreCalls { get; private set; }
         public TaskCompletionSource<bool> AudioStarted { get; } = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         public ManualResetEventSlim ReleaseAudio { get; } = new ManualResetEventSlim();
@@ -237,15 +295,27 @@ public sealed class AgentReliabilityTests : IDisposable
             { DisplayProfileSnapshotJson = captureDisplaySnapshot ? "{}" : "", AudioProfileSnapshotJson = captureAudioSnapshot ? "{}" : "" };
         internal override Task<ApplyDisplayProfileOperationResult> ApplyDisplayProfileAsync(string profileId, CancellationToken cancellationToken, string? snapshotJson)
         {
-            if (snapshotJson != null) RestoreCalls++;
+            if (snapshotJson != null) { RestoreCalls++; RecoveryOrder.Add("display"); }
             return Task.FromResult(new ApplyDisplayProfileOperationResult(snapshotJson == null || DisplayRestores, false));
         }
-        internal override ApplyAudioProfileOperationResult ApplyAudioProfile(string profileId, int deviceWaitMilliseconds, string? snapshotJson)
+        internal override ApplyAudioProfileOperationResult ApplyAudioProfile(string profileId, int deviceWaitMilliseconds, string? snapshotJson, Action<string>? saveEndpointSnapshot = null)
         {
-            if (snapshotJson != null) RestoreCalls++;
+            if (snapshotJson != null) { RestoreCalls++; RecoveryOrder.Add("audio"); }
+            else if (EndpointRecoveryStore != null)
+            {
+                Assert.NotNull(saveEndpointSnapshot);
+                saveEndpointSnapshot("endpoint snapshot");
+                Assert.Equal("endpoint snapshot", EndpointRecoveryStore.GetPending()?.AudioEndpointSnapshotJson);
+            }
             if (BlockAudio) { AudioStarted.TrySetResult(true); if (!ReleaseAudio.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException("Test did not release audio operation."); }
             if (FailAudio) throw new InvalidOperationException("Simulated audio execution failure.");
             return new ApplyAudioProfileOperationResult(snapshotJson == null || AudioRestores, Array.Empty<string>());
+        }
+        internal override bool RestoreAudioEndpoints(string snapshotJson)
+        {
+            Assert.Equal("endpoint snapshot", snapshotJson);
+            RecoveryOrder.Add("endpoint");
+            return true;
         }
         public void Dispose() => ReleaseAudio.Dispose();
     }

@@ -229,6 +229,7 @@ public sealed class ProfileCommandHandler
                 .Select(game => new GameView
                 {
                     Id = game.Id,
+                    AlternateIds = game is OriginGame origin ? origin.OfferIds : Array.Empty<string>(),
                     Name = game.Name,
                     Library = (int)game.GameLibraryType,
                     ExecutablePath = game.ExePath,
@@ -282,6 +283,14 @@ public sealed class ProfileCommandHandler
         if (request.MessageType == ControlMessageType.ListMessages)
         {
             return new ControlResponse { IsSuccessful = true, Message = "Messages returned.", MessageList = _userMessageStore.GetMessages() };
+        }
+
+        if (request.MessageType == ControlMessageType.GetMessageMedia)
+        {
+            MessageMediaRequest? mediaRequest = JsonSerializer.Deserialize<MessageMediaRequest>(request.Payload);
+            return mediaRequest == null
+                ? new ControlResponse { ErrorCode = ControlErrorCode.InvalidRequest, Message = "A message image request is required." }
+                : _userMessageStore.ReadMediaChunk(mediaRequest);
         }
 
         if (request.MessageType == ControlMessageType.SetMessageReadState)
@@ -847,11 +856,12 @@ public sealed class ProfileCommandHandler
             {
                 OperationId = profileOperationId,
                 OperationType = DisplayOperationType.ApplyDisplayProfile,
-                Phase = result.IsSuccessful ? OperationPhase.Completed : OperationPhase.Failed,
-                Message = result.IsSuccessful ? "Display profile applied." : "Display profile could not be applied.",
+                Phase = result.WasCancelled ? OperationPhase.Cancelled : result.IsSuccessful ? OperationPhase.Completed : OperationPhase.Failed,
+                Message = result.Message.Length != 0 ? result.Message : result.WasCancelled ? "Display profile application was cancelled."
+                    : result.IsSuccessful ? "Display profile applied." : "Display profile could not be applied.",
                 IsTerminal = true,
                 IsSuccessful = result.IsSuccessful,
-                ErrorCode = result.IsSuccessful ? ControlErrorCode.None : ControlErrorCode.ExecutionFailed
+                ErrorCode = result.IsSuccessful || result.WasCancelled ? ControlErrorCode.None : result.ErrorCode
             }, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)

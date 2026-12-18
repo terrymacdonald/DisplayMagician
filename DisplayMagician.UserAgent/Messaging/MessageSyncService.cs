@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using DisplayMagician.Contracts;
 using DisplayMagician.UserAgent.Runtime;
 using DisplayMagician.UserAgent.Runtime.Windows;
 using Newtonsoft.Json;
@@ -685,24 +686,45 @@ namespace DisplayMagician.Messaging
                 Uri mediaUri = Uri.TryCreate(media.Url, UriKind.Absolute, out Uri? absolute) && absolute != null ? absolute : new Uri(manifestUri, media.Url);
                 try
                 {
-                    using HttpResponseMessage response = await _httpClient.GetAsync(mediaUri, cancellationToken).ConfigureAwait(false);
+                    string temporaryPath = mediaFilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    using HttpResponseMessage response = await _httpClient.GetAsync(mediaUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
                     if (!response.IsSuccessStatusCode)
                     {
                         _logger.Warn($"MessageSyncService/SyncDeclaredMessageMediaAsync: Media request failed (statusCode={(int)response.StatusCode}).");
                         continue;
                     }
-
-                    byte[] mediaBytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-                    if (!string.Equals(ComputeSha256(mediaBytes), media.Sha256, StringComparison.OrdinalIgnoreCase))
+                    if (response.Content.Headers.ContentLength > ControlProtocol.MaximumMessageMediaLength)
                     {
-                        _logger.Warn("MessageSyncService/SyncDeclaredMessageMediaAsync: Static media hash verification failed.");
+                        _logger.Warn("MessageSyncService/SyncDeclaredMessageMediaAsync: The declared image exceeds the media size limit.");
                         continue;
                     }
 
-                    string temporaryPath = mediaFilePath + ".tmp";
-                    await File.WriteAllBytesAsync(temporaryPath, mediaBytes, cancellationToken).ConfigureAwait(false);
-                    File.Copy(temporaryPath, mediaFilePath, true);
-                    File.Delete(temporaryPath);
+                    try
+                    {
+                        using Stream source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                        await using (var destination = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true))
+                        {
+                            byte[] buffer = new byte[65536];
+                            int length;
+                            while ((length = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
+                            {
+                                if (destination.Length + length > ControlProtocol.MaximumMessageMediaLength)
+                                    throw new InvalidDataException("The declared image exceeds the media size limit.");
+                                await destination.WriteAsync(buffer.AsMemory(0, length), cancellationToken).ConfigureAwait(false);
+                            }
+                        }
+
+                        if (!await IsFileHashValidAsync(temporaryPath, media.Sha256, cancellationToken).ConfigureAwait(false))
+                        {
+                            _logger.Warn("MessageSyncService/SyncDeclaredMessageMediaAsync: Static media hash verification failed.");
+                            continue;
+                        }
+                        File.Move(temporaryPath, mediaFilePath, overwrite: true);
+                    }
+                    finally
+                    {
+                        File.Delete(temporaryPath);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -726,16 +748,12 @@ namespace DisplayMagician.Messaging
             return extension.Length > 0;
         }
 
-        private static string ComputeSha256(byte[] bytes)
-        {
-            using System.Security.Cryptography.SHA256 sha256 = System.Security.Cryptography.SHA256.Create();
-            return BitConverter.ToString(sha256.ComputeHash(bytes)).Replace("-", string.Empty).ToLowerInvariant();
-        }
-
         private static async Task<bool> IsFileHashValidAsync(string filePath, string expectedHash, CancellationToken cancellationToken)
         {
-            byte[] bytes = await File.ReadAllBytesAsync(filePath, cancellationToken).ConfigureAwait(false);
-            return string.Equals(ComputeSha256(bytes), expectedHash, StringComparison.OrdinalIgnoreCase);
+        using var file = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
+        return file.Length > 0 && file.Length <= ControlProtocol.MaximumMessageMediaLength &&
+            string.Equals(Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(file, cancellationToken).ConfigureAwait(false)),
+                expectedHash, StringComparison.OrdinalIgnoreCase);
         }
 
         private string GetMessageKind(MessageManifestEntry entry)

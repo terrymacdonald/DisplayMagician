@@ -228,7 +228,11 @@ namespace DisplayMagician.UserAgent.Runtime
 
             try
             {
-                WallpaperWrapper.SetCurrentWallpaperConfig(config.WallpaperSettings);
+                if (!WallpaperWrapper.SetCurrentWallpaperConfig(config.WallpaperSettings))
+                {
+                    SharedLogger.logger.Warn($"Wallpaper/Apply: Windows could not fully apply BackgroundType={config.WallpaperSettings.BackgroundType}.");
+                    return false;
+                }
                 SharedLogger.logger.Trace($"Wallpaper/Apply: Applied wallpaper config BackgroundType={config.WallpaperSettings.BackgroundType}.");
                 return true;
             }

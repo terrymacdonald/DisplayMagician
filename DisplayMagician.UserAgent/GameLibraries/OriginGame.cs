@@ -12,6 +12,7 @@ namespace DisplayMagician.GameLibraries
     public class OriginGame : Game
     {
         private string _originGameId = string.Empty;
+        private readonly string[] _offerIds;
         private string _originGameName = string.Empty;
         private string _originGameExePath = string.Empty;
         private string _originGameDir = string.Empty;
@@ -25,10 +26,16 @@ namespace DisplayMagician.GameLibraries
 
 
         public OriginGame(string originGameId, string originGameName, string originGameExePath, string originGameIconPath)
+            : this(originGameId, originGameName, originGameExePath, originGameIconPath, Array.Empty<string>())
+        {
+        }
+
+        internal OriginGame(string originGameId, string originGameName, string originGameExePath, string originGameIconPath, string[] offerIds)
         {
 
             //_gameRegistryKey = $@"{OriginLibrary.registryOriginInstallsKey}\\{OriginGameId}";
             _originGameId = originGameId;
+            _offerIds = offerIds;
             _originGameName = originGameName;
             _originGameExePath = originGameExePath;
             _originGameDir = Path.GetDirectoryName(originGameExePath) ?? string.Empty;
@@ -197,13 +204,18 @@ namespace DisplayMagician.GameLibraries
             return name;
         }
 
+        internal string[] OfferIds => _offerIds;
+
+        internal bool MatchesOfferId(string id) => _offerIds.Contains(id, StringComparer.OrdinalIgnoreCase);
+
         public override bool Start(out List<Process> processesStarted, string gameArguments = "", ProcessPriority priority = ProcessPriority.Normal, int timeout = 20, bool runExeAsAdmin = false)
         {
             processesStarted = new List<Process>();
             BeginProcessTreeMonitoring(timeout);
 
             // Construct the base launch URL
-            string address = $"origin2://game/launch?offerIds={Id}";
+            string offerIds = _offerIds.Length > 0 ? string.Join(",", _offerIds.Select(Uri.EscapeDataString)) : Uri.EscapeDataString(Id);
+            string address = $"origin2://game/launch?offerIds={offerIds}";
             
             // Fix: Pass parameters properly via the standard URI query wrapper format
             if (!String.IsNullOrWhiteSpace(gameArguments))

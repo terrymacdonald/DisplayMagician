@@ -107,6 +107,7 @@ namespace DisplayMagician {
         private const string ControlServiceName = "DisplayMagicianControlService";
 
         private static volatile bool _useTestUpdateFeed;
+        private static int _updateDownloadInProgress;
 
         public static bool CancelActiveOperation()
         {
@@ -1681,7 +1682,7 @@ namespace DisplayMagician {
 
             RefreshMessageIndicators();
             ClientSyncUpdateView selectedUpdate = AppProgramSettings?.UpgradeToPreReleases == true ? syncResult.PrereleaseUpdate : syncResult.StableUpdate;
-            if (selectedUpdate != null)
+            if (selectedUpdate != null && !_useTestUpdateFeed)
             {
                 ShowClientSyncUpdate(selectedUpdate, automatic: true);
             }
@@ -1689,8 +1690,9 @@ namespace DisplayMagician {
 
         private static async Task RunClientSyncAndNotifyUserAsync(bool manual)
         {
-            DisplayMagician.Contracts.ClientSyncResult syncResult = await new ControlServicePipeClient().SyncClientAsync(manual, AppProgramSettings?.UpgradeToPreReleases == true, CancellationToken.None).ConfigureAwait(false);
-            if (!syncResult.WasDue)
+            bool testFeed = _useTestUpdateFeed;
+            DisplayMagician.Contracts.ClientSyncResult syncResult = await new ControlServicePipeClient().SyncClientAsync(manual, AppProgramSettings?.UpgradeToPreReleases == true, CancellationToken.None, testFeed).ConfigureAwait(false);
+            if (!syncResult.WasDue || syncResult.IsTestUpdateFeed != testFeed || testFeed != _useTestUpdateFeed)
             {
                 return;
             }
@@ -1703,7 +1705,7 @@ namespace DisplayMagician {
             ClientSyncUpdateView selectedUpdate = AppProgramSettings?.UpgradeToPreReleases == true ? syncResult.PrereleaseUpdate : syncResult.StableUpdate;
             if (selectedUpdate != null)
             {
-                ShowClientSyncUpdate(selectedUpdate, manual);
+                ShowClientSyncUpdate(selectedUpdate, automatic: !manual, testFeed);
             }
         }
 
@@ -2339,7 +2341,7 @@ namespace DisplayMagician {
             }
         }
 
-        private static void ShowClientSyncUpdate(ClientSyncUpdateView update, bool automatic)
+        private static void ShowClientSyncUpdate(ClientSyncUpdateView update, bool automatic, bool testFeed = false)
         {
             if (!AppProgramSettings.UpgradeEnabled || !Version.TryParse(update.Version, out Version availableVersion) || !Version.TryParse(AppVersion, out Version installedVersion))
             {
@@ -2355,7 +2357,7 @@ namespace DisplayMagician {
             AutoUpdater.InstalledVersion = installedVersion;
             AppUpgradeExtraDetails = new UpgradeExtraDetails();
 
-            AutoUpdaterOnCheckForUpdateEvent(new UpdateInfoEventArgs
+            HandleUpdateCheck(new UpdateInfoEventArgs
             {
                 CurrentVersion = update.Version,
                 InstalledVersion = installedVersion,
@@ -2373,18 +2375,48 @@ namespace DisplayMagician {
                     Value = update.ChecksumValue,
                     HashingAlgorithm = update.ChecksumAlgorithm
                 }
-            });
+            }, testFeed);
         }
 
-        private static void AutoUpdaterOnCheckForUpdateEvent(UpdateInfoEventArgs args)
+        private static async Task InstallVerifiedUpdateAsync(UpdateInfoEventArgs update, bool testFeed)
+        {
+            if (Interlocked.CompareExchange(ref _updateDownloadInProgress, 1, 0) != 0)
+                return;
+
+            if (AppMainForm != null)
+                AppMainForm.UseWaitCursor = true;
+            try
+            {
+                await UpdateInstaller.DownloadAndLaunchAsync(update, testFeed, CancellationToken.None);
+                Application.Exit();
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, $"Program/InstallVerifiedUpdateAsync: Could not install update {update.CurrentVersion}.");
+                MessageBox.Show(AppMainForm, ex.Message, "Update could not be installed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                if (AppMainForm != null && !AppMainForm.IsDisposed)
+                    AppMainForm.UseWaitCursor = false;
+                Interlocked.Exchange(ref _updateDownloadInProgress, 0);
+            }
+        }
+
+        private static void AutoUpdaterOnCheckForUpdateEvent(UpdateInfoEventArgs args) => HandleUpdateCheck(args, testFeed: false);
+
+        private static async void HandleUpdateCheck(UpdateInfoEventArgs args, bool testFeed)
         {
             // AutoUpdater.Net raises this event on a ThreadPool thread. The update dialog and
             // its MainForm owner must be created on the WinForms UI thread.
             if (AppMainForm != null && AppMainForm.IsHandleCreated && AppMainForm.InvokeRequired)
             {
-                AppMainForm.BeginInvoke((System.Windows.Forms.MethodInvoker)(() => AutoUpdaterOnCheckForUpdateEvent(args)));
+                AppMainForm.BeginInvoke((System.Windows.Forms.MethodInvoker)(() => HandleUpdateCheck(args, testFeed)));
                 return;
             }
+
+            if (Volatile.Read(ref _updateDownloadInProgress) != 0)
+                return;
 
             string requestedMessageUpdateVersion = _requestedMessageUpdateVersion;
             string requestedMessageUpdateChannel = _requestedMessageUpdateChannel;
@@ -2411,25 +2443,7 @@ namespace DisplayMagician {
                         && availableVersion >= requestedVersion;
                     if (shouldInstallRequestedMessageUpdate)
                     {
-                        try
-                        {
-                            logger.Info($"Program/AutoUpdaterOnCheckForUpdateEvent - User requested installation from message version {requestedMessageUpdateVersion}; downloading available version {args.CurrentVersion}.");
-                            if (AutoUpdater.DownloadUpdate(args))
-                            {
-                                logger.Info($"Program/AutoUpdaterOnCheckForUpdateEvent - Download completed. Restarting to apply update version {args.CurrentVersion}.");
-                                Application.Exit();
-                            }
-                            else
-                            {
-                                logger.Warn($"Program/AutoUpdaterOnCheckForUpdateEvent - Update download for requested message version {requestedMessageUpdateVersion} did not complete.");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.Warn(ex, $"Program/AutoUpdaterOnCheckForUpdateEvent - Exception downloading requested message update version {requestedMessageUpdateVersion}.");
-                            MessageBox.Show(ex.Message, ex.GetType().ToString(), MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        }
-
+                        await InstallVerifiedUpdateAsync(args, testFeed);
                         return;
                     }
 
@@ -2475,25 +2489,7 @@ namespace DisplayMagician {
 
                     if (dialogResult.Equals(DialogResult.Yes) || dialogResult.Equals(DialogResult.OK))
                     {
-                        try
-                        {
-                            logger.Info($"Program/AutoUpdaterOnCheckForUpdateEvent - User accepted update from version {args.InstalledVersion} to {args.CurrentVersion}; downloading the update.");
-                            if (AutoUpdater.DownloadUpdate(args))
-                            {
-                                logger.Info($"Program/AutoUpdaterOnCheckForUpdateEvent - Download completed. Restarting to apply update from version {args.InstalledVersion} to {args.CurrentVersion}.");
-                                Application.Exit();
-                            }
-                            else
-                            {
-                                logger.Warn($"Program/AutoUpdaterOnCheckForUpdateEvent - Update download for version {args.CurrentVersion} did not complete, so DisplayMagician will remain on version {args.InstalledVersion}.");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.Warn(ex, $"Program/AutoUpdaterOnCheckForUpdateEvent - Exception during update download.");
-                            MessageBox.Show(ex.Message, ex.GetType().ToString(), MessageBoxButtons.OK,
-                                MessageBoxIcon.Error);
-                        }
+                        await InstallVerifiedUpdateAsync(args, testFeed);
                     }
                     else if (dialogResult.Equals(DialogResult.Cancel) && upgradeForm.Remind)
                     {
