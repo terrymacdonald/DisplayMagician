@@ -454,7 +454,9 @@ namespace DisplayMagician.GameLibraries
             bool loadedSteamGames = LoadSteamGames();
             bool loadedShortcuts = LoadNonSteamShortcuts();
             logger.Info($"SteamLibrary/LoadInstalledGames: Found {_allSteamGames.Count} installed Steam titles and shortcuts.");
-            return (loadedSteamGames && loadedShortcuts) || _allSteamGames.Count > 0;
+            bool loaded = (loadedSteamGames && loadedShortcuts) || _allSteamGames.Count > 0;
+            _allSteamGames.Add(new SteamGame(SteamBigPicture.GameId, "Steam Big Picture", _steamExe, _steamExe));
+            return loaded;
         }
 
         private bool LoadSteamGames()

@@ -66,6 +66,7 @@ DisplayMagician lets you set up the following information for each game or appli
 
 ## Planned features
 
+* [Steam Big Picture shortcuts](Docs/STEAM_BIG_PICTURE.md)
 * Add Unit Tests!
 * Window position tracking
 * Add new Game libraries like Battle.net, Amnazon Games Launcher, Rockstar Games, Riot Client, Itch.io and more.

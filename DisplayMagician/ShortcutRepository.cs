@@ -669,6 +669,11 @@ namespace DisplayMagician
             bool restoreDisplay = false;
             bool restoreAudio = false;
             Func<bool> restoreAudioEndpoints = null;
+            bool isSteamBigPicture = shortcutToUse.Category == ShortcutCategory.Game
+                && shortcutToUse.GameLibrary == SupportedGameLibraryType.Steam
+                && string.Equals(shortcutToUse.GameAppId, SteamBigPicture.GameId, StringComparison.OrdinalIgnoreCase);
+            bool restoreDisplayForFailedLaunch = false;
+            bool restoreAudioForFailedLaunch = false;
             bool cleanupComplete = false;
 
             // Run pre-game start/stop programs in UI Priority order (interleaved)
@@ -858,7 +863,7 @@ namespace DisplayMagician
                     restoreAudioEndpoints = null;
                 }
 
-                if (restoreDisplay)
+                if (restoreDisplay || restoreDisplayForFailedLaunch)
                 {
                     try
                     {
@@ -873,7 +878,7 @@ namespace DisplayMagician
                     }
                 }
 
-                if (restoreAudio)
+                if (restoreAudio || restoreAudioForFailedLaunch)
                 {
                     restoreAudio = !RestoreOriginalAudioProfile(out List<string> missingDevices);
                     if (restoreAudio)
@@ -976,21 +981,23 @@ namespace DisplayMagician
                 }
             }
 
-            bool AskToContinue(string message, string title)
+            bool AskToContinue(string message, string title) => ShowShortcutMessage(message, title, MessageBoxButtons.YesNo) == DialogResult.Yes;
+
+            DialogResult ShowShortcutMessage(string message, string title, MessageBoxButtons buttons)
             {
                 if (cancelToken.IsCancellationRequested)
-                    return false;
+                    return DialogResult.None;
 
                 try
                 {
                     if (myMainForm == null || myMainForm.IsDisposed)
                     {
-                        return MessageBox.Show(message, title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+                        return MessageBox.Show(message, title, buttons, MessageBoxIcon.Warning);
                     }
 
                     if (!myMainForm.InvokeRequired)
                     {
-                        return MessageBox.Show(myMainForm, message, title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+                        return MessageBox.Show(myMainForm, message, title, buttons, MessageBoxIcon.Warning);
                     }
 
                     TaskCompletionSource<DialogResult> dialogResult = new TaskCompletionSource<DialogResult>();
@@ -998,20 +1005,20 @@ namespace DisplayMagician
                     {
                         try
                         {
-                            dialogResult.TrySetResult(MessageBox.Show(myMainForm, message, title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning));
+                            dialogResult.TrySetResult(MessageBox.Show(myMainForm, message, title, buttons, MessageBoxIcon.Warning));
                         }
                         catch (Exception ex)
                         {
-                            logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not show '{title}' confirmation dialog.");
-                            dialogResult.TrySetResult(DialogResult.No);
+                            logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not show the '{title}' dialog.");
+                            dialogResult.TrySetResult(DialogResult.None);
                         }
                     });
-                    return dialogResult.Task.WaitAsync(cancelToken).GetAwaiter().GetResult() == DialogResult.Yes;
+                    return dialogResult.Task.WaitAsync(cancelToken).GetAwaiter().GetResult();
                 }
                 catch (Exception ex)
                 {
-                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not queue '{title}' confirmation dialog.");
-                    return false;
+                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not queue the '{title}' dialog.");
+                    return DialogResult.None;
                 }
             }
 
@@ -1200,6 +1207,7 @@ namespace DisplayMagician
                         if (warning != null)
                             ReportDisplayWarning(warning, result == ApplyProfileResult.WallpaperUnavailable ? "Wallpaper Unavailable" : "Display Profile Applied With Warnings");
                         restoreDisplay = shortcutToUse.DisplayPermanence == ShortcutPermanence.Temporary;
+                        restoreDisplayForFailedLaunch = isSteamBigPicture && !restoreDisplay;
                         break;
                     }
 
@@ -1240,9 +1248,12 @@ namespace DisplayMagician
                 AudioProfileItem currentAudioProfile = new AudioProfileItem();
                 audioAlreadyApplied = currentAudioProfile.CreateProfileFromCurrentAudioSettings()
                     && targetAudio.MatchesCurrentAudioSettings(currentAudioProfile.WindowsAudioConfig);
-                if (audioAlreadyApplied && shortcutToUse.AudioPermanence == ShortcutPermanence.Temporary
+                if (audioAlreadyApplied
                     && !rollbackAudioProfile.MatchesCurrentAudioSettings(currentAudioProfile.WindowsAudioConfig))
-                    restoreAudio = true;
+                {
+                    restoreAudio = shortcutToUse.AudioPermanence == ShortcutPermanence.Temporary;
+                    restoreAudioForFailedLaunch = isSteamBigPicture && !restoreAudio;
+                }
             }
 
             if (changeAudio && !audioAlreadyApplied)
@@ -1257,7 +1268,8 @@ namespace DisplayMagician
                     if (applied)
                     {
                         restoreAudio = shortcutToUse.AudioPermanence == ShortcutPermanence.Temporary;
-                        if (!restoreAudio)
+                        restoreAudioForFailedLaunch = isSteamBigPicture && !restoreAudio;
+                        if (!restoreAudio && !restoreAudioForFailedLaunch)
                             restoreAudioEndpoints = null;
                         break;
                     }
@@ -2123,8 +2135,41 @@ namespace DisplayMagician
 
                 Game gameToRun = GameLibrary.GetGameById(shortcutToUse.GameLibrary, shortcutToUse.GameAppId);
 
-                // If the GameAppID is not null, then we've matched a game! Lets run it.
-                if (gameToRun != null)
+                if (isSteamBigPicture)
+                {
+                    SteamBigPicture bigPicture = (gameToRun as SteamGame)?.BigPicture;
+                    int startupSeconds = Math.Clamp(shortcutToUse.StartTimeout, 1, 1440);
+                    SetTrayText(myMainForm, "DisplayMagician: Starting Steam Big Picture...");
+
+                    bool ready = bigPicture?.IsOpen == true;
+                    if (!ready && bigPicture != null && !cancelToken.IsCancellationRequested && gameToRun.Start(out _))
+                        ready = bigPicture.WaitForOpen(TimeSpan.FromSeconds(startupSeconds), cancelToken);
+                    if (cancelToken.IsCancellationRequested)
+                        return RunShortcutResult.Cancelled;
+
+                    if (!ready)
+                    {
+                        logger.Warn($"ShortcutRepository/RunShortcut: Could not start or verify Steam Big Picture for {shortcutToUse.Name} within {startupSeconds} seconds.");
+                        FinishShortcut(gameFinished: false);
+                        ShowShortcutMessage("DisplayMagician could not start or detect Steam Big Picture. Open Steam and check that Big Picture opens, then try the shortcut again.",
+                            "Steam Big Picture Failed to Start", MessageBoxButtons.OK);
+                        return RunShortcutResult.Error;
+                    }
+
+                    // Keep permanent changes only after the launcher mode has started successfully.
+                    if (restoreAudioForFailedLaunch)
+                        restoreAudioEndpoints = null;
+                    restoreDisplayForFailedLaunch = false;
+                    restoreAudioForFailedLaunch = false;
+
+                    logger.Info($"ShortcutRepository/RunShortcut: Steam Big Picture is active for {shortcutToUse.Name}.");
+                    SetTrayText(myMainForm, "DisplayMagician: Running Steam Big Picture...");
+                    if (!bigPicture.WaitForExit(cancelToken))
+                        return RunShortcutResult.Cancelled;
+
+                    logger.Info($"ShortcutRepository/RunShortcut: Steam Big Picture has closed for {shortcutToUse.Name}.");
+                }
+                else if (gameToRun != null)
                 {
                     int startupSeconds = Math.Clamp(shortcutToUse.StartTimeout, 1, 1440);
                     string alternativePath = shortcutToUse.MonitorDifferentGameExe ? shortcutToUse.DifferentGameExeToMonitor : null;

@@ -23,6 +23,7 @@ namespace DisplayMagician.GameLibraries
         private string _steamGameProcessName;
         private List<Process> _steamGameProcesses = new List<Process>();
         private string _steamGameIconPath;
+        private SteamBigPicture _bigPicture;
         private static readonly SteamLibrary _steamGameLibrary = SteamLibrary.GetLibrary();
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
 
@@ -97,10 +98,17 @@ namespace DisplayMagician.GameLibraries
             set => _steamGameProcesses = value;
         }
 
+        private bool IsBigPicture => string.Equals(Id, SteamBigPicture.GameId, StringComparison.OrdinalIgnoreCase);
+
+        internal SteamBigPicture BigPicture => IsBigPicture && IsInstalled ? _bigPicture ??= new SteamBigPicture(ExePath) : null;
+
         public override bool IsRunning
         {
             get
             {
+                if (IsBigPicture)
+                    return BigPicture?.IsOpen == true;
+
                 if (IsProcessTreeMonitorActive)
                     return IsProcessTreeRunning;
                 //int numGameProcesses = 0;
@@ -151,6 +159,9 @@ namespace DisplayMagician.GameLibraries
         {
             get
             {
+                if (IsBigPicture)
+                    return false;
+
                 try
                 {
                     using (var key = Registry.CurrentUser.OpenSubKey(_gameRegistryKey, RegistryKeyPermissionCheck.ReadSubTree))
@@ -231,6 +242,9 @@ namespace DisplayMagician.GameLibraries
         public override bool Start(out List<Process> processesStarted, string gameArguments = "", ProcessPriority priority = ProcessPriority.Normal, int timeout = 20, bool runExeAsAdmin = false)
         {
             processesStarted = new List<Process>();
+            if (IsBigPicture)
+                return IsInstalled && ProcessUtils.TryDispatchLaunch(SteamBigPicture.LaunchUri);
+
             BeginProcessTreeMonitoring(timeout);
 
             if (!string.IsNullOrWhiteSpace(gameArguments))
@@ -246,6 +260,9 @@ namespace DisplayMagician.GameLibraries
 
         public override bool Stop()
         {
+            if (IsBigPicture)
+                return !IsRunning;
+
             logger.Info($"SteamGame/Stop: Request received to stop {Name} (Process Name: {_steamGameProcessName})");
             bool allStopped = true;
 
