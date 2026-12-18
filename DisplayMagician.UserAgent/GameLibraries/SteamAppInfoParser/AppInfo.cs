@@ -13,6 +13,7 @@ namespace DisplayMagician.GameLibraries.SteamAppInfoParser
 {
     class AppInfo
     {
+        private const uint Magic2A = 0x07_56_44_2A;
         private const uint Magic29 = 0x07_56_44_29;
         private const uint Magic28 = 0x07_56_44_28;
         private const uint Magic = 0x07_56_44_27;
@@ -40,12 +41,18 @@ namespace DisplayMagician.GameLibraries.SteamAppInfoParser
             using var reader = new BinaryReader(input);
             var magic = reader.ReadUInt32();
 
-            if (magic != Magic && magic != Magic28 && magic != Magic29)
+            if (magic != Magic && magic != Magic28 && magic != Magic29 && magic != Magic2A)
             {
                 throw new InvalidDataException($"Unknown magic header: {magic:X}");
             }
 
             Universe = (EUniverse)reader.ReadUInt32();
+
+            if (magic == Magic2A)
+            {
+                ReadShard(reader);
+                return;
+            }
 
             var options = new KVSerializerOptions();
 
@@ -105,6 +112,86 @@ namespace DisplayMagician.GameLibraries.SteamAppInfoParser
 
                 Apps.Add(app);
             } while (true);
+        }
+
+        // Format reference: https://github.com/xPaw/SteamAppInfo#shard-files-version-42
+        private void ReadShard(BinaryReader reader)
+        {
+            const int indexEntryHeaderSize = 16;
+            const int hashSize = 20;
+            const int fixedSummarySize = 17 + hashSize;
+
+            Stream input = reader.BaseStream;
+            reader.ReadUInt32(); // Shard index
+            reader.ReadUInt32(); // Shard count
+            uint appCount = reader.ReadUInt32();
+            uint indexSize = reader.ReadUInt32();
+            uint stringCount = reader.ReadUInt32();
+            uint stringTableSize = reader.ReadUInt32();
+            uint dataSize = reader.ReadUInt32();
+            reader.ReadUInt32(); // Index and string table CRC
+            reader.ReadUInt32(); // Header CRC
+
+            long indexStart = input.Position;
+            long stringTableStart = indexStart + indexSize;
+            long dataStart = stringTableStart + stringTableSize;
+            long dataEnd = dataStart + dataSize;
+            if (dataEnd > input.Length || stringCount > stringTableSize ||
+                appCount > indexSize / (indexEntryHeaderSize + fixedSummarySize))
+            {
+                throw new InvalidDataException("Invalid Steam app-info shard section sizes.");
+            }
+
+            input.Position = stringTableStart;
+            string[] strings = new string[stringCount];
+            for (int i = 0; i < strings.Length; i++)
+            {
+                strings[i] = ReadNullTermUtf8String(input);
+                if (input.Position > dataStart)
+                    throw new InvalidDataException("Steam app-info string table extends past its section.");
+            }
+
+            var options = new KVSerializerOptions { StringTable = new StringTable(strings) };
+            var deserializer = KVSerializer.Create(KVSerializationFormat.KeyValues1Binary);
+            input.Position = indexStart;
+
+            for (uint i = 0; i < appCount; i++)
+            {
+                if (input.Position + indexEntryHeaderSize > stringTableStart)
+                    throw new InvalidDataException("Steam app-info index entry extends past the index.");
+
+                uint appId = reader.ReadUInt32();
+                uint appDataOffset = reader.ReadUInt32();
+                uint appDataSize = reader.ReadUInt32();
+                uint summarySize = reader.ReadUInt32();
+                long nextIndexEntry = input.Position + summarySize;
+                long appDataStart = dataStart + appDataOffset;
+                long appDataEnd = appDataStart + appDataSize;
+                if (summarySize < fixedSummarySize || nextIndexEntry > stringTableStart ||
+                    appDataSize <= hashSize || appDataEnd > dataEnd)
+                {
+                    throw new InvalidDataException($"Invalid Steam app-info shard entry for app {appId}.");
+                }
+
+                var app = new App
+                {
+                    AppID = appId,
+                    ChangeNumber = reader.ReadUInt32(),
+                    LastUpdated = DateTimeFromUnixTime(reader.ReadUInt32()),
+                    Token = reader.ReadUInt64(),
+                    InfoState = reader.ReadBoolean() ? 1u : 2u, // Prerelease or normal
+                    Hash = new ReadOnlyCollection<byte>(reader.ReadBytes(hashSize)),
+                };
+
+                input.Position = appDataStart;
+                app.BinaryDataHash = new ReadOnlyCollection<byte>(reader.ReadBytes(hashSize));
+                app.Data = deserializer.Deserialize(input, options);
+                if (input.Position != appDataEnd)
+                    throw new InvalidDataException($"Unexpected Steam app-info data size for app {appId}.");
+
+                Apps.Add(app);
+                input.Position = nextIndexEntry;
+            }
         }
 
         private static DateTime DateTimeFromUnixTime(uint unixTime)

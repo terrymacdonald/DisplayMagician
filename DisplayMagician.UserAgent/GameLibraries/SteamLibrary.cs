@@ -28,6 +28,8 @@ namespace DisplayMagician.GameLibraries
         }
 
         #region Class Variables
+        private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
+
         // Static members are 'eagerly initialized', that is, 
         // immediately when class is loaded for the first time.
         // .NET guarantees thread safety for static initialization
@@ -44,7 +46,6 @@ namespace DisplayMagician.GameLibraries
         private string _registryAppsKey = $@"SOFTWARE\Valve\Steam\Apps"; // under CurrentUser
         private string _registryUsersKey = $@"SOFTWARE\Valve\Steam\Users"; // under CurrentUser
         private bool _isSteamInstalled = false;
-        private readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
         // Other constants that are useful
         #endregion
 
@@ -463,7 +464,7 @@ namespace DisplayMagician.GameLibraries
                 // FIX: Clear out the existing collection to prevent catalog duplication on re-scans!
                 _allSteamGames.Clear();
 
-                List<string> steamAppIdsInstalled = new List<string>();
+                HashSet<string> steamAppIdsInstalled = new HashSet<string>();
                 using (RegistryKey? steamAppsKey = Registry.CurrentUser.OpenSubKey(_registryAppsKey, RegistryKeyPermissionCheck.ReadSubTree))
                 {
                     if (steamAppsKey != null)
@@ -500,99 +501,86 @@ namespace DisplayMagician.GameLibraries
                     }
                 }
 
-                Dictionary<string, SteamAppInfo> steamAppInfo = new Dictionary<string, SteamAppInfo>();
-                string appInfoVdfFile = Path.Combine(_steamPath, "appcache", "appinfo.vdf");
-                var newAppInfo = new AppInfo();
-                try
-                {
-                    newAppInfo.Read(appInfoVdfFile);
-                }
-                catch (Exception ex)
-                {
-                    logger.Warn(ex, $"SteamLibrary/LoadInstalledGames: Exception while reading appinfo.vdf");
+                if (!TryReadSteamAppInfo(_steamPath, steamAppIdsInstalled, out List<App> installedApps))
                     return false;
-                }
-                logger.Trace($"SteamLibrary/LoadInstalledGames: Found {newAppInfo.Apps.Count} apps in the {appInfoVdfFile} VDF file");
 
-                foreach (var app in newAppInfo.Apps)
+                Dictionary<string, SteamAppInfo> steamAppInfo = new Dictionary<string, SteamAppInfo>();
+                foreach (App app in installedApps)
                 {
                     string detectedAppID = app.AppID.ToString();
-                    if (steamAppIdsInstalled.Contains(detectedAppID))
+                    try
                     {
-                        try
+                        SteamAppInfo steamGameAppInfo = new SteamAppInfo
                         {
-                            SteamAppInfo steamGameAppInfo = new SteamAppInfo
-                            {
-                                GameID = detectedAppID,
-                                GameName = string.Empty,
-                                GameExes = new List<string>(),
-                                GameInstallDir = string.Empty,
-                                GameIconPath = string.Empty
-                            };
-                            string steamAppType = "";
+                            GameID = detectedAppID,
+                            GameName = string.Empty,
+                            GameExes = new List<string>(),
+                            GameInstallDir = string.Empty,
+                            GameIconPath = string.Empty
+                        };
+                        string steamAppType = "";
 
-                            if (app.Data == null)
-                            {
-                                continue;
-                            }
+                        if (app.Data == null)
+                        {
+                            continue;
+                        }
 
-                            foreach (var (dataKey, data) in app.Data)
+                        foreach (var (dataKey, data) in app.Data)
+                        {
+                            if (dataKey == "common")
                             {
-                                if (dataKey == "common")
+                                foreach (var (commonKey, common) in data)
                                 {
-                                    foreach (var (commonKey, common) in data)
+                                    if (commonKey == "name")
                                     {
-                                        if (commonKey == "name")
+                                        steamGameAppInfo.GameName = (string)common;
+                                    }
+                                    else if (commonKey == "clienticon")
+                                    {
+                                        string? iconName = (string)common;
+                                        if (!string.IsNullOrWhiteSpace(iconName))
                                         {
-                                            steamGameAppInfo.GameName = (string)common;
-                                        }
-                                        else if (commonKey == "clienticon")
-                                        {
-                                            string? iconName = (string)common;
-                                            if (!string.IsNullOrWhiteSpace(iconName))
-                                            {
-                                                steamGameAppInfo.GameIconPath = Path.Combine(_steamPath, @"steam", @"games", string.Concat(iconName, @".ico"));
-                                            }
-                                        }
-                                        else if (commonKey == "type")
-                                        {
-                                            steamAppType = (string)common;
+                                            steamGameAppInfo.GameIconPath = Path.Combine(_steamPath, @"steam", @"games", string.Concat(iconName, @".ico"));
                                         }
                                     }
-                                }
-                                else if (dataKey == "config")
-                                {
-                                    foreach (var (configKey, config) in data)
+                                    else if (commonKey == "type")
                                     {
-                                        if (configKey == "installdir")
+                                        steamAppType = (string)common;
+                                    }
+                                }
+                            }
+                            else if (dataKey == "config")
+                            {
+                                foreach (var (configKey, config) in data)
+                                {
+                                    if (configKey == "installdir")
+                                    {
+                                        steamGameAppInfo.GameInstallDir = (string)config;
+                                    }
+                                    else if (configKey == "launch")
+                                    {
+                                        foreach (var (launchKey, launch) in config)
                                         {
-                                            steamGameAppInfo.GameInstallDir = (string)config;
-                                        }
-                                        else if (configKey == "launch")
-                                        {
-                                            foreach (var (launchKey, launch) in config)
+                                            foreach (var (launchNumKey, launch_num) in launch)
                                             {
-                                                foreach (var (launchNumKey, launch_num) in launch)
+                                                if (launchNumKey == "executable")
                                                 {
-                                                    if (launchNumKey == "executable")
-                                                    {
-                                                        steamGameAppInfo.GameExes.Add((string)launch_num);
-                                                    }
+                                                    steamGameAppInfo.GameExes.Add((string)launch_num);
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
-                            if (steamAppType.Equals("Game", StringComparison.OrdinalIgnoreCase))
-                            {
-                                steamAppInfo.Add(detectedAppID, steamGameAppInfo);
-                            }
                         }
-                        catch (ArgumentException ex)
+                        if (steamAppType.Equals("Game", StringComparison.OrdinalIgnoreCase))
                         {
-                            logger.Warn(ex, $"SteamLibrary/LoadInstalledGames: ArgumentException while processing the {appInfoVdfFile} VDF file");
+                            steamAppInfo.TryAdd(detectedAppID, steamGameAppInfo);
                         }
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        logger.Warn(ex, $"SteamLibrary/LoadInstalledGames: Could not process Steam app-info for app {detectedAppID}.");
                     }
                 }
 
@@ -775,6 +763,43 @@ namespace DisplayMagician.GameLibraries
             return true;
         }
 
+
+        internal static bool TryReadSteamAppInfo(string steamPath, HashSet<string> installedAppIds, out List<App> installedApps)
+        {
+            string cachePath = Path.Combine(steamPath, "appcache");
+            string shardPath = Path.Combine(cachePath, "appinfo");
+            string[] cacheFiles = Directory.Exists(shardPath) ? Directory.GetFiles(shardPath, "appinfo_*.vdf") : [];
+            if (cacheFiles.Length == 0)
+                cacheFiles = [Path.Combine(cachePath, "appinfo.vdf")];
+            else
+                Array.Sort(cacheFiles, StringComparer.OrdinalIgnoreCase);
+
+            installedApps = new List<App>();
+            bool readCache = false;
+            foreach (string cacheFile in cacheFiles)
+            {
+                var appInfo = new AppInfo();
+                try
+                {
+                    appInfo.Read(cacheFile);
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, $"SteamLibrary/TryReadSteamAppInfo: Could not read Steam app-info cache file {cacheFile}.");
+                    continue;
+                }
+
+                readCache = true;
+                logger.Trace($"SteamLibrary/TryReadSteamAppInfo: Found {appInfo.Apps.Count} apps in {cacheFile}.");
+                foreach (App app in appInfo.Apps)
+                {
+                    if (installedAppIds.Contains(app.AppID.ToString()))
+                        installedApps.Add(app);
+                }
+            }
+
+            return readCache;
+        }
 
         public override List<Process>? StartGame(Game game, string gameArguments = "", ProcessPriority processPriority = ProcessPriority.Normal)
         {
