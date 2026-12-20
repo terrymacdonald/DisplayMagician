@@ -12,8 +12,12 @@ public sealed class ShortcutDefinition
 {
     public const int CurrentFileVersion = 9;
     public const int MaximumProgramDelaySeconds = 999;
+    public const string SteamBigPictureGameId = "steam.big-picture";
 
     public static bool IsValidProgramDelay(int seconds) => seconds is >= 0 and <= MaximumProgramDelaySeconds;
+
+    public static bool IsSteamBigPicture(SupportedGameLibraryType library, string gameId) =>
+        library == SupportedGameLibraryType.Steam && string.Equals(gameId, SteamBigPictureGameId, StringComparison.OrdinalIgnoreCase);
 
     public string Id { get; init; } = string.Empty;
     public string Name { get; init; } = string.Empty;

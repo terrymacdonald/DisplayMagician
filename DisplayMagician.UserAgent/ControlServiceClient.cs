@@ -123,6 +123,11 @@ public class ControlServiceClient
         }, cancellationToken);
     }
 
+    internal virtual Task<ControlResponse> GetServiceStatusAsync(CancellationToken cancellationToken)
+    {
+        return SendPersistentAsync(new ControlEnvelope { MessageType = ControlMessageType.GetServiceStatus }, cancellationToken);
+    }
+
     public virtual Task<ControlResponse> ReportAgentOperationStateAsync(AgentRegistration registration, AgentOperationState operationState, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(registration);
@@ -141,7 +146,7 @@ public class ControlServiceClient
     /// Sends an operation status update over the User Agent's persistent authenticated
     /// Control Service connection.
     /// </summary>
-    public async Task<OperationStatus> PublishOperationStatusAsync(AgentRegistration registration, OperationStatusUpdate update, CancellationToken cancellationToken)
+    public virtual async Task<OperationStatus> PublishOperationStatusAsync(AgentRegistration registration, OperationStatusUpdate update, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(registration);
         ArgumentNullException.ThrowIfNull(update);

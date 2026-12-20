@@ -56,7 +56,8 @@ public sealed class ProfileCommandHandler
     {
     }
 
-    internal ProfileCommandHandler(AgentRegistration registration, ControlServiceClient controlServiceClient, IInteractiveSessionStateProvider? interactiveSessionStateProvider, string userDataPath, UserProfileOperationService profileOperationService)
+    internal ProfileCommandHandler(AgentRegistration registration, ControlServiceClient controlServiceClient, IInteractiveSessionStateProvider? interactiveSessionStateProvider,
+        string userDataPath, UserProfileOperationService profileOperationService, Func<SteamBigPicture?>? resolveSteamBigPicture = null)
     {
         _registration = registration ?? throw new ArgumentNullException(nameof(registration));
         _controlServiceClient = controlServiceClient ?? throw new ArgumentNullException(nameof(controlServiceClient));
@@ -70,7 +71,7 @@ public sealed class ProfileCommandHandler
         _automaticGameDetectionRegistry.ReplaceAutomaticDetections(_shortcutStore.GetShortcutDefinitions());
         _userProfileOperationService = profileOperationService;
         _shortcutRecoveryStore = new ShortcutRecoveryStore(_userDataPath);
-        _shortcutRunner = new ShortcutRunner(_shortcutStore, _automaticGameDetectionRegistry, _userProfileOperationService, _shortcutRecoveryStore);
+        _shortcutRunner = new ShortcutRunner(_shortcutStore, _automaticGameDetectionRegistry, _userProfileOperationService, _shortcutRecoveryStore, null, resolveSteamBigPicture);
         _userSupportBundleGenerator = new UserSupportBundleGenerator(_userDataPath, _registration);
         _messageSyncService = new MessageSyncService(_httpClient, _logger, "https://sync.displaymagician.com/sync/client-sync.json", Path.Combine(_userDataPath, "Messages"));
         _userMessageStore = new UserMessageStore(_userDataPath, _messageSyncService);
@@ -98,7 +99,8 @@ public sealed class ProfileCommandHandler
         if (!TryBeginOperation(operationId, operationCancellationSource))
         {
             operationCancellationSource.Dispose();
-            return false;
+            return await _shortcutRunner.TryRunGameInSteamBigPictureAsync(HasActiveDisplayLeaseAsync, (parentOperationId, gameToken) =>
+                RunDetectedGameInSteamBigPictureAsync(parentOperationId, operationId, shortcutId, detectedProcess, gameToken), cancellationToken).ConfigureAwait(false);
         }
 
         await PublishShortcutStatusAsync(new OperationStatusUpdate
@@ -144,6 +146,47 @@ public sealed class ProfileCommandHandler
             _logger.Warn(ex, "ProfileCommandHandler/RunDetectedShortcutAsync: Could not start automatically detected shortcut {0}.", shortcutId);
             await PublishShortcutStatusAsync(CreateFailedShortcutStatus(operationId, "The automatic shortcut could not start because the Control Service is unavailable.", ControlErrorCode.AgentUnavailable), CancellationToken.None).ConfigureAwait(false);
             CompleteOperation(operationId, operationCancellationSource);
+            return false;
+        }
+    }
+
+    private async Task<bool> RunDetectedGameInSteamBigPictureAsync(Guid parentOperationId, Guid operationId, string shortcutId,
+        ProcessIdentity detectedProcess, CancellationToken cancellationToken)
+    {
+        CancellationTokenSource source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lock (_operationsLock)
+        {
+            if (source.IsCancellationRequested || _stopRequested || _operations.Count != 1 || !_operations.ContainsKey(parentOperationId) ||
+                _registration.OperationState != AgentOperationState.Running || _registration.IsRecoveryRequired)
+            {
+                source.Dispose();
+                return false;
+            }
+
+            // The Big Picture shortcut already holds display control for this UserAgent session.
+            _operations.Add(operationId, (source, DisplayOperationType.StartShortcut));
+        }
+
+        await RunShortcutOperationAsync(operationId, shortcutId, source, isAutomaticallyDetected: true, detectedProcess, inSteamBigPicture: true).ConfigureAwait(false);
+        return true;
+    }
+
+    private async Task<bool> HasActiveDisplayLeaseAsync(Guid operationId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            ControlResponse response = await _controlServiceClient.GetServiceStatusAsync(cancellationToken).ConfigureAwait(false);
+            return response.IsSuccessful && response.ServiceStatus?.DisplayControlLease is { } lease &&
+                lease.ActiveOperationId == operationId && !lease.IsRecoveryRequired && lease.OwnerSessionId == _registration.SessionId &&
+                string.Equals(lease.OwnerUserSid, _registration.UserSid, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException)
+        {
+            _logger.Debug(ex, "ProfileCommandHandler/HasActiveDisplayLeaseAsync: Could not verify the display lease for operation {0}.", operationId);
             return false;
         }
     }
@@ -884,14 +927,33 @@ public sealed class ProfileCommandHandler
         }
     }
 
-    private async Task RunShortcutOperationAsync(Guid operationId, string shortcutId, CancellationTokenSource operationCancellationSource, bool isAutomaticallyDetected, ProcessIdentity? detectedProcess = null)
+    private async Task RunShortcutOperationAsync(Guid operationId, string shortcutId, CancellationTokenSource operationCancellationSource,
+        bool isAutomaticallyDetected, ProcessIdentity? detectedProcess = null, bool inSteamBigPicture = false)
     {
         using IDisposable operationScope = SupportLogScope.BeginOperation(operationId);
         try
         {
-            ShortcutRunResult result = isAutomaticallyDetected
-                ? await _shortcutRunner.ApplyDetectedGameShortcutAsync(shortcutId, detectedProcess!.Value, 0, operationCancellationSource.Token, PublishShortcutStatusAsync, operationId, RequestShortcutDecisionAsync).ConfigureAwait(false)
-                : await _shortcutRunner.ApplyShortcutProfilesAsync(shortcutId, 0, operationCancellationSource.Token, PublishShortcutStatusAsync, operationId, RequestShortcutDecisionAsync).ConfigureAwait(false);
+            ShortcutRunResult result;
+            if (inSteamBigPicture)
+            {
+                await PublishShortcutStatusAsync(new OperationStatusUpdate
+                {
+                    OperationId = operationId, OperationType = DisplayOperationType.StartShortcut,
+                    Phase = OperationPhase.Requested, Message = "Automatically detected game shortcut requested during Steam Big Picture."
+                }, CancellationToken.None).ConfigureAwait(false);
+                result = await _shortcutRunner.ApplyGameShortcutInSteamBigPictureAsync(shortcutId, detectedProcess!.Value, operationCancellationSource.Token,
+                    PublishShortcutStatusAsync, operationId, RequestShortcutDecisionAsync).ConfigureAwait(false);
+            }
+            else if (isAutomaticallyDetected)
+            {
+                result = await _shortcutRunner.ApplyDetectedGameShortcutAsync(shortcutId, detectedProcess!.Value, 0, operationCancellationSource.Token,
+                    PublishShortcutStatusAsync, operationId, RequestShortcutDecisionAsync).ConfigureAwait(false);
+            }
+            else
+            {
+                result = await _shortcutRunner.ApplyShortcutProfilesAsync(shortcutId, 0, operationCancellationSource.Token,
+                    PublishShortcutStatusAsync, operationId, RequestShortcutDecisionAsync).ConfigureAwait(false);
+            }
             bool wasSuccessful = result.Outcome == ShortcutRunOutcome.Completed;
             OperationPhase terminalPhase = result.Outcome == ShortcutRunOutcome.Cancelled ? OperationPhase.Cancelled : wasSuccessful ? OperationPhase.Completed : OperationPhase.Failed;
             ControlErrorCode errorCode = wasSuccessful || terminalPhase == OperationPhase.Cancelled
@@ -913,22 +975,24 @@ public sealed class ProfileCommandHandler
         catch (Exception ex)
         {
             _logger.Error(ex, "ProfileCommandHandler/RunShortcutOperationAsync: Shortcut operation {0} failed unexpectedly.", operationId);
+            bool needsRecovery = inSteamBigPicture ? _shortcutRunner.HasPendingBigPictureGameRecovery : _shortcutRunner.IsRecoveryRequired;
             await PublishShortcutStatusAsync(new OperationStatusUpdate
             {
                 OperationId = operationId,
                 OperationType = DisplayOperationType.StartShortcut,
                 Phase = OperationPhase.Failed,
-                Message = _shortcutRunner.IsRecoveryRequired
+                Message = needsRecovery
                     ? "Shortcut operation failed. Original settings still require recovery."
                     : "Shortcut operation failed unexpectedly.",
                 IsTerminal = true,
-                ErrorCode = _shortcutRunner.IsRecoveryRequired ? ControlErrorCode.RecoveryRequired : ControlErrorCode.ExecutionFailed
+                ErrorCode = needsRecovery ? ControlErrorCode.RecoveryRequired : ControlErrorCode.ExecutionFailed
             }, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
             CompleteOperation(operationId, operationCancellationSource);
-            await ReportIdleAfterShortcutAsync().ConfigureAwait(false);
+            if (!inSteamBigPicture)
+                await ReportIdleAfterShortcutAsync().ConfigureAwait(false);
         }
     }
 
@@ -963,8 +1027,9 @@ public sealed class ProfileCommandHandler
         {
             if (_operations.Remove(operationId))
             {
-                _registration.IsRecoveryRequired = _shortcutRunner.IsRecoveryRequired;
-                _registration.OperationState = _operations.Count == 0 ? AgentOperationState.Idle : AgentOperationState.Running;
+                bool isIdle = _operations.Count == 0;
+                _registration.IsRecoveryRequired = isIdle ? _shortcutRunner.IsRecoveryRequired : _shortcutRunner.HasPendingBigPictureGameRecovery;
+                _registration.OperationState = isIdle ? AgentOperationState.Idle : AgentOperationState.Running;
             }
         }
 

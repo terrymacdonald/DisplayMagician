@@ -10,6 +10,8 @@ Shortcut window placements are optional portable definitions. They store stable 
 
 Shortcut file version 9 adds optional delays for pre-game actions. The portable Start Program and Stop Program definitions store delays as whole seconds from 0 to 999. An omitted delay defaults to zero.
 
+A Steam shortcut with the stable game ID `steam.big-picture` targets the Big Picture session. It uses the existing manual launch mode and the existing shortcut file schema.
+
 ## Build
 
 ```powershell

@@ -1670,7 +1670,7 @@ namespace DisplayMagician
                     worstError = ShortcutValidity.Warning;
             }
 
-            if (Category.Equals(ShortcutCategory.Game) && MonitorDifferentGameExe &&
+            if (Category.Equals(ShortcutCategory.Game) && !ShortcutDefinition.IsSteamBigPicture(GameLibrary, GameAppId) && MonitorDifferentGameExe &&
                 (String.IsNullOrWhiteSpace(DifferentGameExeToMonitor) || !System.IO.File.Exists(DifferentGameExeToMonitor) ||
                  !string.Equals(Path.GetExtension(DifferentGameExeToMonitor), ".exe", StringComparison.OrdinalIgnoreCase)))
             {

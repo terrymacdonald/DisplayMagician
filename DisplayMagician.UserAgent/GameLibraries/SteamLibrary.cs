@@ -9,6 +9,7 @@ using System.IO;
 using System.Security;
 using System.Diagnostics;
 using DisplayMagician.Processes;
+using DisplayMagician.ConfigurationDefinitions;
 using YamlDotNet.Serialization;
 using Windows.Devices.Perception;
 using Windows.Devices.Printers;
@@ -412,6 +413,9 @@ namespace DisplayMagician.GameLibraries
             if (String.IsNullOrWhiteSpace(steamGameNameOrUuid))
                 return null;
 
+            if (ShortcutDefinition.IsSteamBigPicture(SupportedGameLibraryType.Steam, steamGameNameOrUuid))
+                return GetGameById(ShortcutDefinition.SteamBigPictureGameId);
+
             Match match = Regex.Match(steamGameNameOrUuid, steamAppIdRegex, RegexOptions.IgnoreCase);
             if (match.Success)
             {
@@ -450,17 +454,18 @@ namespace DisplayMagician.GameLibraries
 
         public override bool LoadInstalledGames()
         {
-            if (!_isSteamInstalled)
+            if (!_isSteamInstalled || !File.Exists(_steamExe))
             {
                 logger.Info("SteamLibrary/LoadInstalledGames: Steam library is not installed.");
                 return false;
             }
 
             _allSteamGames.Clear();
-            bool loadedGames = LoadSteamGames();
-            bool loadedShortcuts = LoadNonSteamShortcuts();
+            LoadSteamGames();
+            LoadNonSteamShortcuts();
             logger.Info($"SteamLibrary/LoadInstalledGames: Found {_allSteamGames.Count} installed Steam titles and shortcuts.");
-            return (loadedGames && loadedShortcuts) || _allSteamGames.Count > 0;
+            _allSteamGames.Add(new SteamGame(ShortcutDefinition.SteamBigPictureGameId, "Steam Big Picture", _steamExe, _steamExe));
+            return true;
         }
 
         private bool LoadSteamGames()

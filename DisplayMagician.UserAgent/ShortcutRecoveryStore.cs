@@ -22,6 +22,14 @@ public sealed class ShortcutRecoveryStore
         _recoveryFilePath = Path.Combine(Path.GetFullPath(userDataPath), "Settings", "ShortcutRecovery.json");
     }
 
+    private ShortcutRecoveryStore(string directory, string fileName)
+    {
+        _recoveryFilePath = Path.Combine(directory, fileName);
+    }
+
+    internal ShortcutRecoveryStore ForSteamBigPictureGame() =>
+        new ShortcutRecoveryStore(Path.GetDirectoryName(_recoveryFilePath)!, "ShortcutRecovery.SteamBigPictureGame.json");
+
     public ShortcutRecoveryRecord? GetPending()
     {
         if (!File.Exists(_recoveryFilePath))

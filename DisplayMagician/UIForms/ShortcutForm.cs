@@ -315,14 +315,16 @@ namespace DisplayMagician.UIForms
             {
                 logger.Trace($"ShortcutForm/btn_save_Click: We're saving a game!");
 
+                bool isBigPicture = IsSteamBigPictureSelected;
                 _gameToUse = new GameShorcutData
                 {
+                    GameLaunchMode = isBigPicture ? GameLaunchMode.StartGame : _shortcutToEdit.GameLaunchMode,
                     StartTimeout = Convert.ToInt32(nud_timeout_game.Value),
-                    GameArguments = txt_args_game.Text,
-                    GameArgumentsRequired = cb_args_game.Checked,
-                    DifferentGameExeToMonitor = txt_alternative_game.Text,
-                    MonitorDifferentGameExe = cb_wait_alternative_game.Checked,
-                    ProcessPriority = (ProcessPriority)cbx_game_priority.SelectedValue,
+                    GameArguments = isBigPicture ? string.Empty : txt_args_game.Text,
+                    GameArgumentsRequired = !isBigPicture && cb_args_game.Checked,
+                    DifferentGameExeToMonitor = isBigPicture ? string.Empty : txt_alternative_game.Text,
+                    MonitorDifferentGameExe = !isBigPicture && cb_wait_alternative_game.Checked,
+                    ProcessPriority = isBigPicture ? ProcessPriority.Normal : (ProcessPriority)cbx_game_priority.SelectedValue,
                 };
 
                 _gameToUse.GameToPlay = FindAvailableGame(_gameId);
@@ -722,8 +724,8 @@ namespace DisplayMagician.UIForms
             }
             else if (rb_launcher.Checked)
             {
-
-                if (cb_args_game.Checked && String.IsNullOrWhiteSpace(txt_args_game.Text))
+                bool isBigPicture = IsSteamBigPictureSelected;
+                if (!isBigPicture && cb_args_game.Checked && String.IsNullOrWhiteSpace(txt_args_game.Text))
                 {
                     logger.Error($"ShortcutForm/AllowedToSave: The user wanted to pass arguments to the game executable, but failed to provide any!");
                     errors.Add("If you have chosen to pass extra arguments to the game when it is run, then you need to enter them in the 'Pass arguments to Game' field. If you didn't want to pass extra arguments then please uncheck the 'Pass arguments to Game' checkbox.");
@@ -742,11 +744,11 @@ namespace DisplayMagician.UIForms
                     errors.Add("This shortcut uses a game that is no longer installed on this computer. Please choose a different game from the list of games shown in the list, or reinstall the game this shortcut uses.");
                 }
 
-                if (_shortcutToEdit?.GameLaunchMode == GameLaunchMode.DetectGameRunning && !cb_wait_alternative_game.Checked &&
+                if (!isBigPicture && _shortcutToEdit?.GameLaunchMode == GameLaunchMode.DetectGameRunning && !cb_wait_alternative_game.Checked &&
                     (selectedGame == null || !string.Equals(Path.GetExtension(selectedGame.ExecutablePath), ".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(selectedGame.ExecutablePath)))
                     errors.Add("Automatic game detection requires the actual game .exe. Select it with 'Monitor different executable'.");
 
-                if (cb_wait_alternative_game.Checked)
+                if (!isBigPicture && cb_wait_alternative_game.Checked)
                 {
                     if (String.IsNullOrWhiteSpace(txt_alternative_game.Text))
                     {
@@ -1826,6 +1828,7 @@ namespace DisplayMagician.UIForms
 
             // Refresh the Shortcut UI
             RefreshShortcutUI();
+            UpdateGameLaunchOptions();
             ChangeSelectedProfile(chosenProfile);
             UpdateHotkeyText();
             //RefreshImageListView(chosenProfile);
@@ -1965,6 +1968,7 @@ namespace DisplayMagician.UIForms
                     btn_choose_game_icon.Enabled = true;
                 }
 
+                UpdateGameLaunchOptions();
                 SuggestShortcutName();
             }
         }
@@ -2081,14 +2085,7 @@ namespace DisplayMagician.UIForms
         {
             if (_loadedShortcut)
                 _isUnsaved = true;
-            if (cb_args_game.Checked)
-            {
-                txt_args_game.Enabled = true;
-            }
-            else
-            {
-                txt_args_game.Enabled = false;
-            }
+            UpdateGameLaunchOptions();
         }
 
         private void ilv_saved_profiles_ItemClick(object sender, ItemClickEventArgs e)
@@ -2746,16 +2743,7 @@ namespace DisplayMagician.UIForms
         {
             if (_loadedShortcut)
                 _isUnsaved = true;
-            if (cb_wait_alternative_game.Checked)
-            {
-                txt_alternative_game.Enabled = true;
-                btn_choose_alternative_game.Enabled = true;
-            }
-            else
-            {
-                txt_alternative_game.Enabled = false;
-                btn_choose_alternative_game.Enabled = false;
-            }
+            UpdateGameLaunchOptions();
         }
 
 
@@ -3115,36 +3103,47 @@ namespace DisplayMagician.UIForms
         private GameView FindAvailableGame(string gameId) => _availableGames.FirstOrDefault(game => string.Equals(game.Id, gameId, StringComparison.OrdinalIgnoreCase))
             ?? _availableGames.FirstOrDefault(game => game.AlternateIds.Contains(gameId, StringComparer.OrdinalIgnoreCase));
 
+        private bool IsSteamBigPictureSelected => ShortcutDefinition.IsSteamBigPicture(GameLibrary, _gameId);
+
+        private void UpdateGameLaunchOptions()
+        {
+            bool usesGameExecutable = !IsSteamBigPictureSelected;
+            bool monitorsAlternative = usesGameExecutable && cb_wait_alternative_game.Checked;
+            cb_args_game.Enabled = usesGameExecutable;
+            txt_args_game.Enabled = usesGameExecutable && cb_args_game.Checked;
+            cb_wait_alternative_game.Enabled = usesGameExecutable;
+            txt_alternative_game.Enabled = monitorsAlternative;
+            btn_choose_alternative_game.Enabled = monitorsAlternative;
+            cbx_game_priority.Enabled = usesGameExecutable;
+            lbl_game_priority.Enabled = usesGameExecutable;
+        }
+
         private void ilv_games_ItemClick(object sender, ItemClickEventArgs e)
         {
-            txt_game_name.Text = e.Item.Text;
-            foreach (GameView game in _availableGames)
+            if (e.Item.VirtualItemKey is not GameView game)
+                return;
+
+            if (_loadedShortcut)
+                _isUnsaved = true;
+            _selectedGame = game;
+            _gameLauncher = ((SupportedGameLibraryType)game.Library).ToString("G");
+            lbl_game_library.Text = $"Game Library: {_gameLauncher}";
+            _gameId = game.Id;
+            _availableImages = GetGameImages(game);
+            _shortcutToEdit.AvailableImages = _availableImages;
+            _selectedImage = _availableImages.Count > 0
+                ? ImageUtils.GetMeLargestAvailableBitmap(_availableImages)
+                : ImageUtils.CreateShortcutBitmap(Properties.Resources.exe, "Default", game.ExecutablePath);
+            if (_selectedImage.Image == null)
             {
-                if (game.Name == txt_game_name.Text)
-                {
-                    if (_loadedShortcut)
-                        _isUnsaved = true;
-                    _selectedGame = game;
-                    _gameLauncher = ((SupportedGameLibraryType)game.Library).ToString("G");
-                    lbl_game_library.Text = $"Game Library: {_gameLauncher}";
-                    _gameId = game.Id;
-                    _availableImages = GetGameImages(game);
-                    _shortcutToEdit.AvailableImages = _availableImages;
-                    _selectedImage = _availableImages.Count > 0
-                        ? ImageUtils.GetMeLargestAvailableBitmap(_availableImages)
-                        : ImageUtils.CreateShortcutBitmap(Properties.Resources.exe, "Default", game.ExecutablePath);
-                    if (_selectedImage.Image == null)
-                    {
-                        logger.Warn($"ShortcutForm/ilv_games_ItemClick: No image resolved for game '{game.Name}'; using default exe icon.");
-                        _selectedImage = ImageUtils.CreateShortcutBitmap(Properties.Resources.exe, "Default", game.ExecutablePath);
-                    }
-                    _shortcutToEdit.SelectedImage = _selectedImage;
-                    txt_game_name.Text = game.Name;
-                    pb_game_icon.Image = _selectedImage.Image;
-                    btn_choose_game_icon.Enabled = true;
-                    break;
-                }
+                logger.Warn($"ShortcutForm/ilv_games_ItemClick: No image resolved for game '{game.Name}'; using default exe icon.");
+                _selectedImage = ImageUtils.CreateShortcutBitmap(Properties.Resources.exe, "Default", game.ExecutablePath);
             }
+            _shortcutToEdit.SelectedImage = _selectedImage;
+            txt_game_name.Text = game.Name;
+            pb_game_icon.Image = _selectedImage.Image;
+            btn_choose_game_icon.Enabled = true;
+            UpdateGameLaunchOptions();
 
             try
             {

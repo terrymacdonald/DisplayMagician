@@ -46,6 +46,30 @@ public sealed class AutomaticGameDetectionRegistryTests
     }
 
     [Fact]
+    public void SteamBigPictureCannotRegisterAsAnAutomaticGameEvenWithAnExecutableOverride()
+    {
+        ShortcutDefinition bigPicture = new ShortcutDefinition
+        {
+            Id = "big-picture",
+            Name = "TV",
+            Category = ShortcutDefinitionCategory.Game,
+            GameLibrary = (int)SupportedGameLibraryType.Steam,
+            GameAppId = "STEAM.BIG-PICTURE",
+            GameLaunchMode = GameLaunchMode.DetectGameRunning,
+            MonitorDifferentGameExecutable = true,
+            DifferentGameExecutablePathToMonitor = @"C:\Steam\steam.exe"
+        };
+        ShortcutDefinition steamGame = CreateAutomaticallyDetectedGameShortcut("game", "570");
+        AutomaticGameDetectionRegistry registry = new AutomaticGameDetectionRegistry();
+
+        Assert.Equal(AutomaticGameDetectionRegistrationResult.NotEligible, registry.RegisterAutomaticDetection(bigPicture));
+        Assert.False(AutomaticGameDetectionRegistry.TryValidateAutomaticDetections(new[] { bigPicture }, out string message));
+        Assert.Contains("must be started from DisplayMagician", message);
+        registry.ReplaceAutomaticDetections(new[] { bigPicture, steamGame });
+        Assert.Same(steamGame, Assert.Single(registry.GetRegisteredShortcuts()));
+    }
+
+    [Fact]
     public void ReplaceAutomaticDetections_RemovesRegistrationsNoLongerPresentInTheShortcutStore()
     {
         AutomaticGameDetectionRegistry registry = new AutomaticGameDetectionRegistry();

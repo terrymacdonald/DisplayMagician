@@ -21,20 +21,37 @@ public sealed class ShortcutRunner
     private readonly AutomaticGameDetectionRegistry _automaticGameDetectionRegistry;
     private readonly UserProfileOperationService _profileOperationService;
     private readonly ShortcutRecoveryStore _recoveryStore;
+    private readonly ShortcutRecoveryStore _bigPictureGameRecoveryStore;
     private readonly AudioVolumeOverrideService _audioVolumeOverrideService;
+    private readonly Func<SteamBigPicture?> _resolveSteamBigPicture;
     private readonly object _windowPlacementLock = new object();
     private WindowPlacementRun? _activeWindowPlacementRun;
+    private SteamBigPictureSession? _steamBigPictureSession;
 
     public ShortcutRunner(ShortcutStore shortcutStore, AutomaticGameDetectionRegistry automaticGameDetectionRegistry, UserProfileOperationService profileOperationService, ShortcutRecoveryStore recoveryStore, AudioVolumeOverrideService? audioVolumeOverrideService = null)
+        : this(shortcutStore, automaticGameDetectionRegistry, profileOperationService, recoveryStore, audioVolumeOverrideService, null)
+    {
+    }
+
+    internal ShortcutRunner(ShortcutStore shortcutStore, AutomaticGameDetectionRegistry automaticGameDetectionRegistry, UserProfileOperationService profileOperationService,
+        ShortcutRecoveryStore recoveryStore, AudioVolumeOverrideService? audioVolumeOverrideService, Func<SteamBigPicture?>? resolveSteamBigPicture)
     {
         _shortcutStore = shortcutStore ?? throw new ArgumentNullException(nameof(shortcutStore));
         _automaticGameDetectionRegistry = automaticGameDetectionRegistry ?? throw new ArgumentNullException(nameof(automaticGameDetectionRegistry));
         _profileOperationService = profileOperationService ?? throw new ArgumentNullException(nameof(profileOperationService));
         _recoveryStore = recoveryStore ?? throw new ArgumentNullException(nameof(recoveryStore));
+        _bigPictureGameRecoveryStore = _recoveryStore.ForSteamBigPictureGame();
         _audioVolumeOverrideService = audioVolumeOverrideService ?? new AudioVolumeOverrideService();
+        _resolveSteamBigPicture = resolveSteamBigPicture ?? (static () =>
+        {
+            string steamExe = SteamLibrary.GetLibrary().GameLibraryExe;
+            return File.Exists(steamExe) ? new SteamBigPicture(steamExe) : null;
+        });
     }
 
-    public bool IsRecoveryRequired => _recoveryStore.HasPendingRecovery();
+    public bool IsRecoveryRequired => HasPendingBigPictureGameRecovery || _recoveryStore.HasPendingRecovery();
+
+    internal bool HasPendingBigPictureGameRecovery => _bigPictureGameRecoveryStore.HasPendingRecovery();
 
     public WindowPlacementSessionView? GetWindowPlacementSession()
     {
@@ -101,12 +118,20 @@ public sealed class ShortcutRunner
         return await RunShortcutAsync(shortcutId, audioDeviceWaitMilliseconds, shouldStartGame: false, isManualRun: false, cancellationToken, publishStatusAsync, operationId, requestDecisionAsync, detectedProcess).ConfigureAwait(false);
     }
 
-    private async Task<ShortcutRunResult> RunShortcutAsync(string shortcutId, int audioDeviceWaitMilliseconds, bool shouldStartGame, bool isManualRun, CancellationToken cancellationToken, Func<OperationStatusUpdate, CancellationToken, Task>? publishStatusAsync, Guid? operationId = null, Func<RequestOperationDecisionRequest, CancellationToken, Task<OperationDecision>>? requestDecisionAsync = null, ProcessIdentity? detectedProcess = null)
+    internal Task<ShortcutRunResult> ApplyGameShortcutInSteamBigPictureAsync(string shortcutId, ProcessIdentity detectedProcess, CancellationToken cancellationToken,
+        Func<OperationStatusUpdate, CancellationToken, Task> publishStatusAsync, Guid operationId, Func<RequestOperationDecisionRequest, CancellationToken, Task<OperationDecision>> requestDecisionAsync)
+    {
+        return RunShortcutAsync(shortcutId, 0, shouldStartGame: false, isManualRun: false, cancellationToken, publishStatusAsync, operationId,
+            requestDecisionAsync, detectedProcess, inSteamBigPicture: true);
+    }
+
+    private async Task<ShortcutRunResult> RunShortcutAsync(string shortcutId, int audioDeviceWaitMilliseconds, bool shouldStartGame, bool isManualRun, CancellationToken cancellationToken, Func<OperationStatusUpdate, CancellationToken, Task>? publishStatusAsync, Guid? operationId = null, Func<RequestOperationDecisionRequest, CancellationToken, Task<OperationDecision>>? requestDecisionAsync = null, ProcessIdentity? detectedProcess = null, bool inSteamBigPicture = false)
     {
         // Await the whole lifecycle, including restoration, before reporting success.
         ShortcutRunResult result = await RunShortcutCoreAsync(shortcutId, audioDeviceWaitMilliseconds, shouldStartGame, isManualRun,
-            cancellationToken, publishStatusAsync, operationId, requestDecisionAsync, detectedProcess).ConfigureAwait(false);
-        if (!result.RequiresRecovery && _recoveryStore.HasPendingRecovery() && result.Shortcut != null)
+            cancellationToken, publishStatusAsync, operationId, requestDecisionAsync, detectedProcess, inSteamBigPicture).ConfigureAwait(false);
+        bool requiresRecovery = inSteamBigPicture ? HasPendingBigPictureGameRecovery : IsRecoveryRequired;
+        if (!result.RequiresRecovery && requiresRecovery && result.Shortcut != null)
         {
             return result with { Outcome = ShortcutRunOutcome.Failed, RequiresRecovery = true,
                 Message = "The shortcut finished, but its original settings could not be fully restored. Recovery is required." };
@@ -114,7 +139,7 @@ public sealed class ShortcutRunner
         return result;
     }
 
-    private async Task<ShortcutRunResult> RunShortcutCoreAsync(string shortcutId, int audioDeviceWaitMilliseconds, bool shouldStartGame, bool isManualRun, CancellationToken cancellationToken, Func<OperationStatusUpdate, CancellationToken, Task>? publishStatusAsync, Guid? operationId, Func<RequestOperationDecisionRequest, CancellationToken, Task<OperationDecision>>? requestDecisionAsync, ProcessIdentity? detectedProcess)
+    private async Task<ShortcutRunResult> RunShortcutCoreAsync(string shortcutId, int audioDeviceWaitMilliseconds, bool shouldStartGame, bool isManualRun, CancellationToken cancellationToken, Func<OperationStatusUpdate, CancellationToken, Task>? publishStatusAsync, Guid? operationId, Func<RequestOperationDecisionRequest, CancellationToken, Task<OperationDecision>>? requestDecisionAsync, ProcessIdentity? detectedProcess, bool inSteamBigPicture)
     {
         ShortcutRunResult preparedRun = await PrepareRunAsync(shortcutId, cancellationToken, operationId).ConfigureAwait(false);
         if (preparedRun.Outcome != ShortcutRunOutcome.Prepared || preparedRun.Shortcut == null)
@@ -122,29 +147,48 @@ public sealed class ShortcutRunner
             return preparedRun;
         }
 
-        if (_recoveryStore.HasPendingRecovery())
+        if (HasPendingBigPictureGameRecovery || (!inSteamBigPicture && _recoveryStore.HasPendingRecovery()))
             return preparedRun with { Outcome = ShortcutRunOutcome.Failed, RequiresRecovery = true,
                 Message = "Original settings still require recovery before another shortcut can run." };
 
         ShortcutDefinition shortcut = preparedRun.Shortcut;
+        ShortcutRecoveryStore recoveryStore = inSteamBigPicture ? _bigPictureGameRecoveryStore : _recoveryStore;
+        bool isSteamBigPicture = shortcut.Category == ShortcutDefinitionCategory.Game &&
+            ShortcutDefinition.IsSteamBigPicture((SupportedGameLibraryType)shortcut.GameLibrary, shortcut.GameAppId);
+        if (inSteamBigPicture && (shortcut.Category != ShortcutDefinitionCategory.Game || shortcut.GameLaunchMode != GameLaunchMode.DetectGameRunning || isSteamBigPicture))
+            return preparedRun with { Outcome = ShortcutRunOutcome.Failed, Message = "The shortcut is no longer configured for automatic game detection." };
         WindowPlacementRun windowRun = new WindowPlacementRun(preparedRun.OperationId, shortcut);
         ProcessTreeMonitor? detectedGameMonitor = null;
         await PublishStatusAsync(publishStatusAsync, preparedRun.OperationId, OperationPhase.Validating, "Validating shortcut.", cancellationToken).ConfigureAwait(false);
-        if (!IsShortcutRunnable(shortcut))
+        if (!IsShortcutRunnable(shortcut, isSteamBigPicture))
         {
             return new ShortcutRunResult(preparedRun.OperationId, ShortcutRunOutcome.Failed, shortcut);
+        }
+
+        SteamBigPicture? bigPicture = null;
+        if (isSteamBigPicture)
+        {
+            if (!shouldStartGame)
+                return preparedRun with { Outcome = ShortcutRunOutcome.Failed, Message = "Run the DisplayMagician shortcut to monitor Steam Big Picture." };
+
+            bigPicture = _resolveSteamBigPicture();
+            if (bigPicture == null)
+                return preparedRun with { Outcome = ShortcutRunOutcome.Failed, Message = "Steam must be installed to run the Steam Big Picture shortcut." };
         }
 
         UserProfileOperationState originalState = _profileOperationService.CaptureCurrentProfileState();
         bool shouldApplyDisplayProfile = !string.IsNullOrWhiteSpace(shortcut.ProfileId) && !string.Equals(shortcut.ProfileId, originalState.DisplayProfileId, StringComparison.OrdinalIgnoreCase);
         bool shouldApplyAudioProfile = !string.IsNullOrWhiteSpace(shortcut.AudioProfileId) && !string.Equals(shortcut.AudioProfileId, originalState.AudioProfileId, StringComparison.OrdinalIgnoreCase);
+        bool restoreDisplayOnExit = shouldApplyDisplayProfile && (inSteamBigPicture || shortcut.DisplayPermanence == ShortcutDefinitionPermanence.Temporary);
+        bool restoreAudioOnExit = shouldApplyAudioProfile && (inSteamBigPicture || shortcut.AudioPermanence == ShortcutDefinitionPermanence.Temporary);
+        // Big Picture changes become permanent only once its window confirms a successful launch.
+        bool captureDisplay = restoreDisplayOnExit || (isSteamBigPicture && shouldApplyDisplayProfile);
+        bool captureAudio = restoreAudioOnExit || (isSteamBigPicture && shouldApplyAudioProfile);
         ShortcutRecoveryRecord? recoveryRecord = null;
-        if ((shouldApplyDisplayProfile && shortcut.DisplayPermanence == ShortcutDefinitionPermanence.Temporary) ||
-            (shouldApplyAudioProfile && shortcut.AudioPermanence == ShortcutDefinitionPermanence.Temporary))
+        if (captureDisplay || captureAudio)
         {
             originalState = _profileOperationService.CaptureCurrentProfileState(
-                captureDisplaySnapshot: shouldApplyDisplayProfile && shortcut.DisplayPermanence == ShortcutDefinitionPermanence.Temporary,
-                captureAudioSnapshot: shouldApplyAudioProfile && shortcut.AudioPermanence == ShortcutDefinitionPermanence.Temporary);
+                captureDisplaySnapshot: captureDisplay, captureAudioSnapshot: captureAudio);
             recoveryRecord = new ShortcutRecoveryRecord
             {
                 SchemaVersion = 3,
@@ -154,18 +198,23 @@ public sealed class ShortcutRunner
                 AudioProfileId = originalState.AudioProfileId,
                 DisplayProfileSnapshotJson = originalState.DisplayProfileSnapshotJson,
                 AudioProfileSnapshotJson = originalState.AudioProfileSnapshotJson,
-                RequiresDisplayRestore = shouldApplyDisplayProfile && shortcut.DisplayPermanence == ShortcutDefinitionPermanence.Temporary,
-                RequiresAudioRestore = shouldApplyAudioProfile && shortcut.AudioPermanence == ShortcutDefinitionPermanence.Temporary,
+                RequiresDisplayRestore = captureDisplay,
+                RequiresAudioRestore = captureAudio,
                 CreatedUtc = DateTime.UtcNow
             };
-            _recoveryStore.Save(recoveryRecord);
+            recoveryStore.Save(recoveryRecord);
         }
         List<StartedProgram> startedPrograms = new List<StartedProgram>();
         List<StoppedProgram> stoppedProgramsToRestart = new List<StoppedProgram>();
         AudioVolumeOverrideState? audioVolumeOverrideState = null;
         bool automaticDetectionWasSuspended = isManualRun && shortcut.GameLaunchMode == GameLaunchMode.DetectGameRunning &&
             _automaticGameDetectionRegistry.SuspendAutomaticDetectionForManualRun(shortcut.Id);
-        lock (_windowPlacementLock) _activeWindowPlacementRun = windowRun;
+        WindowPlacementRun? previousWindowRun;
+        lock (_windowPlacementLock)
+        {
+            previousWindowRun = _activeWindowPlacementRun;
+            _activeWindowPlacementRun = windowRun;
+        }
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -220,7 +269,7 @@ public sealed class ShortcutRunner
                         if (snapshot.Length != 0)
                         {
                             recoveryRecord.AudioEndpointSnapshotJson = snapshot;
-                            _recoveryStore.Save(recoveryRecord);
+                            recoveryStore.Save(recoveryRecord);
                         }
                     };
                 }
@@ -248,7 +297,7 @@ public sealed class ShortcutRunner
                 };
                 recoveryRecord.RequiresAudioVolumeRestore = true;
                 recoveryRecord.AudioVolumeOverrides = audioVolumeOverrideState.Entries;
-                _recoveryStore.Save(recoveryRecord);
+                recoveryStore.Save(recoveryRecord);
                 if (!_audioVolumeOverrideService.Apply(audioVolumeOverrideState))
                 {
                     return new ShortcutRunResult(preparedRun.OperationId, ShortcutRunOutcome.Failed, shortcut);
@@ -320,7 +369,30 @@ public sealed class ShortcutRunner
                 }
             }
 
-            if (shortcut.Category == ShortcutDefinitionCategory.Game)
+            if (bigPicture != null)
+            {
+                await PublishStatusAsync(publishStatusAsync, preparedRun.OperationId, OperationPhase.StartingGame, "Starting Steam Big Picture.", cancellationToken).ConfigureAwait(false);
+                if (!bigPicture.IsOpen)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    TimeSpan timeout = TimeSpan.FromSeconds(Math.Clamp(shortcut.StartTimeoutSeconds, 1, 1440));
+                    if (!bigPicture.TryOpen())
+                        return preparedRun with { Outcome = ShortcutRunOutcome.Failed, Message = "The Steam Big Picture launch request failed." };
+
+                    await PublishStatusAsync(publishStatusAsync, preparedRun.OperationId, OperationPhase.WaitingForGameToStart, "Waiting for the Steam Big Picture window.", cancellationToken).ConfigureAwait(false);
+                    if (!await bigPicture.WaitForOpenAsync(timeout, cancellationToken).ConfigureAwait(false))
+                        return preparedRun with { Outcome = ShortcutRunOutcome.Failed, Message = "Steam Big Picture did not open before the startup timeout." };
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                if (recoveryRecord != null && !TryCommitSteamBigPictureProfiles(recoveryRecord, restoreDisplayOnExit, restoreAudioOnExit))
+                    return preparedRun with { Outcome = ShortcutRunOutcome.Failed, Message = "The shortcut could not save its Steam Big Picture recovery state." };
+
+                windowRun.CanSave = !windowRun.DisplayProfileFailed && windowRun.Monitors.Count > 0;
+                await RestoreWindowPlacementsAsync(windowRun, publishStatusAsync, cancellationToken).ConfigureAwait(false);
+                await WaitForSteamBigPictureSessionAsync(bigPicture, preparedRun.OperationId, publishStatusAsync, cancellationToken).ConfigureAwait(false);
+            }
+            else if (shortcut.Category == ShortcutDefinitionCategory.Game)
             {
                 if (!GameLibrary.GamesLoaded)
                 {
@@ -404,12 +476,13 @@ public sealed class ShortcutRunner
         {
             lock (_windowPlacementLock)
             {
-                if (ReferenceEquals(_activeWindowPlacementRun, windowRun)) _activeWindowPlacementRun = null;
+                if (ReferenceEquals(_activeWindowPlacementRun, windowRun)) _activeWindowPlacementRun = previousWindowRun;
             }
             foreach (ProcessTreeMonitor helperMonitor in windowRun.OwnedHelperMonitors) helperMonitor.Dispose();
             RunPostGameProgramCleanup(startedPrograms, stoppedProgramsToRestart);
-            if (recoveryRecord != null)
-                await RestoreRecoveryAsync(recoveryRecord, audioDeviceWaitMilliseconds, publishStatusAsync, CancellationToken.None).ConfigureAwait(false);
+            // If game recovery failed, preserve the Big Picture snapshot for recovery after the game snapshot.
+            if (recoveryRecord != null && (inSteamBigPicture || !HasPendingBigPictureGameRecovery))
+                await RestoreRecoveryAsync(recoveryStore, recoveryRecord, audioDeviceWaitMilliseconds, publishStatusAsync, CancellationToken.None).ConfigureAwait(false);
             RunAfterPrograms(shortcut);
             if (automaticDetectionWasSuspended)
             {
@@ -421,7 +494,123 @@ public sealed class ShortcutRunner
     internal static string GetExecutableMonitorPath(ShortcutDefinition shortcut) => shortcut.MonitorLaunchedExecutable
         ? shortcut.ExecutablePath : shortcut.DifferentExecutablePathToMonitor;
 
-    private static bool IsShortcutRunnable(ShortcutDefinition shortcut)
+    internal async Task<bool> TryRunGameInSteamBigPictureAsync(Func<Guid, CancellationToken, Task<bool>> checkDisplayLeaseAsync,
+        Func<Guid, CancellationToken, Task<bool>> runGameAsync, CancellationToken cancellationToken)
+    {
+        SteamBigPictureSession session;
+        lock (_windowPlacementLock)
+        {
+            if (_steamBigPictureSession is not { CanStartGame: true } activeSession)
+                return false;
+            session = activeSession;
+        }
+
+        using CancellationTokenSource gameLifetime = CancellationTokenSource.CreateLinkedTokenSource(session.CancellationToken, cancellationToken);
+        if (!await checkDisplayLeaseAsync(session.OperationId, gameLifetime.Token).ConfigureAwait(false))
+            return false;
+
+        TaskCompletionSource finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_windowPlacementLock)
+        {
+            if (!ReferenceEquals(_steamBigPictureSession, session) || !session.CanStartGame || gameLifetime.IsCancellationRequested)
+                return false;
+            session.ActiveGame = finished.Task;
+        }
+
+        try
+        {
+            return await runGameAsync(session.OperationId, gameLifetime.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_windowPlacementLock)
+            {
+                if (HasPendingBigPictureGameRecovery)
+                    session.RecoveryFailed.TrySetResult();
+                session.ActiveGame = null;
+                finished.SetResult();
+            }
+        }
+    }
+
+    private async Task WaitForSteamBigPictureSessionAsync(SteamBigPicture bigPicture, Guid operationId,
+        Func<OperationStatusUpdate, CancellationToken, Task>? publishStatusAsync, CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource windowWatch = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task exit = bigPicture.WaitForExitAsync(windowWatch.Token);
+        SteamBigPictureSession session = new SteamBigPictureSession(operationId, cancellationToken, exit);
+        lock (_windowPlacementLock) _steamBigPictureSession = session;
+        try
+        {
+            await PublishStatusAsync(publishStatusAsync, operationId, OperationPhase.WaitingForGameToClose, "Waiting for Steam Big Picture to close.", cancellationToken).ConfigureAwait(false);
+            if (await Task.WhenAny(exit, session.RecoveryFailed.Task).ConfigureAwait(false) == exit)
+                await exit.ConfigureAwait(false);
+        }
+        finally
+        {
+            Task? game;
+            lock (_windowPlacementLock)
+            {
+                _steamBigPictureSession = null;
+                game = session.ActiveGame;
+            }
+            windowWatch.Cancel();
+            try
+            {
+                if (game != null)
+                {
+                    try
+                    {
+                        if (exit.IsCompletedSuccessfully && !cancellationToken.IsCancellationRequested)
+                            await PublishStatusAsync(publishStatusAsync, operationId, OperationPhase.WaitingForGameToClose,
+                                "Steam Big Picture closed. Waiting for the active game to finish.", cancellationToken).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        await game.ConfigureAwait(false);
+                    }
+                }
+            }
+            finally
+            {
+                try { await exit.ConfigureAwait(false); }
+                catch (OperationCanceledException) when (windowWatch.IsCancellationRequested) { }
+            }
+        }
+    }
+
+    private bool TryCommitSteamBigPictureProfiles(ShortcutRecoveryRecord record, bool restoreDisplayOnExit, bool restoreAudioOnExit)
+    {
+        if (record.RequiresDisplayRestore == restoreDisplayOnExit && record.RequiresAudioRestore == restoreAudioOnExit)
+            return true;
+
+        bool previousDisplayRestore = record.RequiresDisplayRestore;
+        bool previousAudioRestore = record.RequiresAudioRestore;
+        string previousAudioEndpoints = record.AudioEndpointSnapshotJson;
+        record.RequiresDisplayRestore = restoreDisplayOnExit;
+        record.RequiresAudioRestore = restoreAudioOnExit;
+        if (!restoreAudioOnExit)
+            record.AudioEndpointSnapshotJson = string.Empty;
+
+        try
+        {
+            if (record.RequiresDisplayRestore || record.RequiresAudioRestore || record.RequiresAudioVolumeRestore)
+                _recoveryStore.Save(record);
+            else
+                _recoveryStore.Clear();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            record.RequiresDisplayRestore = previousDisplayRestore;
+            record.RequiresAudioRestore = previousAudioRestore;
+            record.AudioEndpointSnapshotJson = previousAudioEndpoints;
+            _logger.Warn(ex, "ShortcutRunner/TryCommitSteamBigPictureProfiles: Could not update recovery state for shortcut {0}.", record.ShortcutId);
+            return false;
+        }
+    }
+
+    private static bool IsShortcutRunnable(ShortcutDefinition shortcut, bool isSteamBigPicture)
     {
            if ((shortcut.Category == ShortcutDefinitionCategory.Executable ||
                (shortcut.Category == ShortcutDefinitionCategory.Application && shortcut.ApplicationLibrary != 2)) &&
@@ -432,7 +621,7 @@ public sealed class ShortcutRunner
             return false;
         }
 
-        if (shortcut.Category == ShortcutDefinitionCategory.Game &&
+        if (shortcut.Category == ShortcutDefinitionCategory.Game && !isSteamBigPicture &&
             (string.IsNullOrWhiteSpace(shortcut.GameAppId) || (shortcut.GameArgumentsRequired && string.IsNullOrWhiteSpace(shortcut.GameArguments)) ||
              (shortcut.MonitorDifferentGameExecutable && (string.IsNullOrWhiteSpace(shortcut.DifferentGameExecutablePathToMonitor) || !File.Exists(shortcut.DifferentGameExecutablePathToMonitor)))))
         {
@@ -764,16 +953,19 @@ public sealed class ShortcutRunner
 
     public async Task<bool> RestorePendingRecoveryAsync(int audioDeviceWaitMilliseconds, CancellationToken cancellationToken)
     {
-        ShortcutRecoveryRecord? recoveryRecord = _recoveryStore.GetPending();
-        if (recoveryRecord == null)
+        // Replay the game's changes before restoring the settings from outside Big Picture.
+        foreach (ShortcutRecoveryStore recoveryStore in new[] { _bigPictureGameRecoveryStore, _recoveryStore })
         {
-            return !_recoveryStore.HasPendingRecovery();
+            if (!recoveryStore.HasPendingRecovery()) continue;
+            ShortcutRecoveryRecord? record = recoveryStore.GetPending();
+            if (record == null || !await RestoreRecoveryAsync(recoveryStore, record, audioDeviceWaitMilliseconds, null, cancellationToken).ConfigureAwait(false))
+                return false;
         }
 
-        return await RestoreRecoveryAsync(recoveryRecord, audioDeviceWaitMilliseconds, null, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
-    private async Task<bool> RestoreRecoveryAsync(ShortcutRecoveryRecord recoveryRecord, int audioDeviceWaitMilliseconds,
+    private async Task<bool> RestoreRecoveryAsync(ShortcutRecoveryStore recoveryStore, ShortcutRecoveryRecord recoveryRecord, int audioDeviceWaitMilliseconds,
         Func<OperationStatusUpdate, CancellationToken, Task>? publishStatusAsync, CancellationToken cancellationToken)
     {
         bool recoveryRestored = true;
@@ -793,7 +985,7 @@ public sealed class ShortcutRunner
                 recoveryRecord.AudioEndpointSnapshotJson = string.Empty;
                 try
                 {
-                    _recoveryStore.Save(recoveryRecord);
+                    recoveryStore.Save(recoveryRecord);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -817,7 +1009,7 @@ public sealed class ShortcutRunner
         {
             try
             {
-                _recoveryStore.Clear();
+                recoveryStore.Clear();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -861,6 +1053,13 @@ public sealed class ShortcutRunner
                 if (!completed.Contains(index)) _logger.Warn("ShortcutRunner/RestoreWindowPlacementsAsync: Timed out matching window class {0} for {1} in shortcut {2}.", run.Shortcut.WindowPlacements[index].WindowClass, run.Shortcut.WindowPlacements[index].ExecutablePath, run.Shortcut.Id);
         }
         await PublishStatusAsync(publishStatusAsync, run.OperationId, OperationPhase.RestoringWindowPositions, message, cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed record SteamBigPictureSession(Guid OperationId, CancellationToken CancellationToken, Task WindowExit)
+    {
+        public Task? ActiveGame { get; set; }
+        public TaskCompletionSource RecoveryFailed { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool CanStartGame => ActiveGame == null && !WindowExit.IsCompleted && !CancellationToken.IsCancellationRequested && !RecoveryFailed.Task.IsCompleted;
     }
 
     private sealed class WindowPlacementRun

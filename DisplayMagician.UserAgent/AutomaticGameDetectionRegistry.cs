@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using DisplayMagician.ConfigurationDefinitions;
+using DisplayMagician.Contracts;
 
 namespace DisplayMagician.UserAgent;
 
@@ -133,6 +134,13 @@ public sealed class AutomaticGameDetectionRegistry
         Dictionary<string, string> shortcutIdsByMonitorTarget = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (ShortcutDefinition shortcut in shortcuts)
         {
+            if (shortcut.Category == ShortcutDefinitionCategory.Game && shortcut.GameLaunchMode == GameLaunchMode.DetectGameRunning &&
+                ShortcutDefinition.IsSteamBigPicture((SupportedGameLibraryType)shortcut.GameLibrary, shortcut.GameAppId))
+            {
+                validationError = $"Steam Big Picture shortcut '{shortcut.Name}' must be started from DisplayMagician.";
+                return false;
+            }
+
             if (!IsEligibleForAutomaticDetection(shortcut))
             {
                 continue;
@@ -156,6 +164,7 @@ public sealed class AutomaticGameDetectionRegistry
     {
         return shortcut.GameLaunchMode == GameLaunchMode.DetectGameRunning &&
             shortcut.Category == ShortcutDefinitionCategory.Game &&
+            !ShortcutDefinition.IsSteamBigPicture((SupportedGameLibraryType)shortcut.GameLibrary, shortcut.GameAppId) &&
             !string.IsNullOrWhiteSpace(shortcut.Id) &&
             !string.IsNullOrWhiteSpace(GetGameMonitorTarget(shortcut));
     }
