@@ -426,8 +426,6 @@ namespace DisplayMagician {
             if (!_useTestUpdateFeed)
             {
                 AppProgramSettings.EnsureInstallIdentity(false);
-                if (!AppProgramSettings.NextClientSyncUtc.HasValue)
-                    AppProgramSettings.NextClientSyncUtc = DateTime.UtcNow.AddMinutes(Random.Shared.Next(0, 12 * 60 + 1));
                 if (!AppProgramSettings.NextMetricsHeartbeatUtc.HasValue)
                     AppProgramSettings.NextMetricsHeartbeatUtc = AnonymousMetricsService.GetNextWeeklyHeartbeatUtc(DateTime.UtcNow, AppProgramSettings.InstallId);
 
