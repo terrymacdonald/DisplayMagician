@@ -2021,23 +2021,8 @@ namespace DisplayMagician {
             try
             {
                 CloseSplashScreen();
-                StringBuilder summary = new StringBuilder();
-                foreach (ConfigMigrationRunner.MigrationNotice notice in notices)
-                {
-                    if (!string.IsNullOrWhiteSpace(notice.Title))
-                    {
-                        summary.AppendLine($"**{notice.Title}**");
-                    }
-
-                    summary.AppendLine(notice.Message);
-                    summary.AppendLine();
-                }
-
-                using (MigrationSummaryForm migrationSummaryForm = new MigrationSummaryForm())
-                {
-                    migrationSummaryForm.SummaryText = summary.ToString().Trim();
-                    migrationSummaryForm.ShowDialog(AppMainForm);
-                }
+                using MigrationSummaryForm migrationSummaryForm = new MigrationSummaryForm { Notices = notices };
+                migrationSummaryForm.ShowDialog(AppMainForm);
             }
             catch (Exception ex)
             {

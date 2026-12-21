@@ -5,6 +5,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
@@ -22,10 +23,15 @@ namespace DisplayMagician.UIForms
             RegexOptions.CultureInvariant);
         private static readonly MarkdownPipeline MarkdownPipeline = new MarkdownPipelineBuilder().UseAdvancedExtensions().Build();
 
-        internal static async Task InitializeAsync(WebView2 view)
+        internal static async Task InitializeAsync(WebView2 view, string initialHtml = null)
         {
             await view.EnsureCoreWebView2Async();
             CoreWebView2 browser = view.CoreWebView2;
+            // Some WebView2 runtimes report NavigateToString as a data URL. Allow only the supplied document.
+            string initialDocumentUri = initialHtml == null
+                ? null
+                : "data:text/html;charset=utf-8;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(initialHtml));
+            bool initialNavigationPending = initialDocumentUri != null;
             browser.Settings.IsScriptEnabled = false;
             browser.Settings.AreHostObjectsAllowed = false;
             browser.Settings.IsWebMessageEnabled = false;
@@ -38,6 +44,11 @@ namespace DisplayMagician.UIForms
                 // NavigateToString uses about:blank as its document URL.
                 if (string.Equals(args.Uri, "about:blank", StringComparison.OrdinalIgnoreCase))
                     return;
+                if (initialNavigationPending && !args.IsUserInitiated && string.Equals(args.Uri, initialDocumentUri, StringComparison.Ordinal))
+                {
+                    initialNavigationPending = false;
+                    return;
+                }
 
                 args.Cancel = true;
                 if (args.IsUserInitiated)
@@ -57,7 +68,8 @@ namespace DisplayMagician.UIForms
             browser.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
             browser.WebResourceRequested += (_, args) =>
             {
-                if (string.Equals(args.Request.Uri, "about:blank", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(args.Request.Uri, "about:blank", StringComparison.OrdinalIgnoreCase)
+                    || (initialDocumentUri != null && string.Equals(args.Request.Uri, initialDocumentUri, StringComparison.Ordinal)))
                     return;
 
                 args.Response = browser.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");

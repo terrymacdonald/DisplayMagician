@@ -21,7 +21,9 @@ namespace DisplayMagician.UIForms
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(MigrationSummaryForm));
             lbl_heading = new System.Windows.Forms.Label();
             rtb_summary = new System.Windows.Forms.RichTextBox();
+            web_summary = new Microsoft.Web.WebView2.WinForms.WebView2();
             btn_close = new System.Windows.Forms.Button();
+            ((System.ComponentModel.ISupportInitialize)web_summary).BeginInit();
             SuspendLayout();
             // 
             // lbl_heading
@@ -47,6 +49,17 @@ namespace DisplayMagician.UIForms
             rtb_summary.TabIndex = 1;
             rtb_summary.Text = "";
             // 
+            // web_summary
+            //
+            web_summary.AllowExternalDrop = false;
+            web_summary.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            web_summary.DefaultBackgroundColor = System.Drawing.Color.White;
+            web_summary.Location = new System.Drawing.Point(22, 52);
+            web_summary.Name = "web_summary";
+            web_summary.Size = new System.Drawing.Size(526, 329);
+            web_summary.TabIndex = 1;
+            web_summary.Visible = false;
+            //
             // btn_close
             // 
             btn_close.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
@@ -71,6 +84,7 @@ namespace DisplayMagician.UIForms
             BackgroundImageLayout = System.Windows.Forms.ImageLayout.Stretch;
             ClientSize = new System.Drawing.Size(570, 435);
             Controls.Add(btn_close);
+            Controls.Add(web_summary);
             Controls.Add(rtb_summary);
             Controls.Add(lbl_heading);
             MaximizeBox = false;
@@ -81,6 +95,8 @@ namespace DisplayMagician.UIForms
             StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             Text = "Updated configuration";
             Load += MigrationSummaryForm_Load;
+            Shown += MigrationSummaryForm_Shown;
+            ((System.ComponentModel.ISupportInitialize)web_summary).EndInit();
             ResumeLayout(false);
             PerformLayout();
         }
@@ -89,6 +105,7 @@ namespace DisplayMagician.UIForms
 
         private System.Windows.Forms.Label lbl_heading;
         private System.Windows.Forms.RichTextBox rtb_summary;
+        private Microsoft.Web.WebView2.WinForms.WebView2 web_summary;
         private System.Windows.Forms.Button btn_close;
     }
 }
