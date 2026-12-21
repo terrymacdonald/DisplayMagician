@@ -473,6 +473,10 @@ namespace DisplayMagician.UIForms
 
         private void ChangeSelectedProfile(ProfileItem profile)
         {
+            bool isSavedProfile = ProfileRepository.ContainsProfile(profile.UUID);
+            if (!isSavedProfile && profile.WallpaperConfiguration.WallpaperSettings == null)
+                profile.WallpaperConfiguration.WallpaperSettings = Wallpaper.CaptureCurrentWallpaperConfig().WallpaperSettings;
+
             // And we need to update the actual selected profile too!
             _selectedProfile = profile;
 
@@ -501,7 +505,7 @@ namespace DisplayMagician.UIForms
                 ? new List<string>()
                 : _selectedProfile.GetUndetectedDisplayDescriptions();
 
-            p_profile_advisory.Visible = ProfileRepository.ContainsProfile(profile) && (profileHasErrors || undetectedDisplays.Count > 0);
+            p_profile_advisory.Visible = isSavedProfile && (profileHasErrors || undetectedDisplays.Count > 0);
             if (profileHasErrors)
             {
                 p_profile_advisory.BackColor = Color.Firebrick;
@@ -521,7 +525,7 @@ namespace DisplayMagician.UIForms
 
             ResizeProfileAdvisoryPanel();
 
-            if (ProfileRepository.ContainsProfile(profile))
+            if (isSavedProfile)
             {
                 // we already have the profile stored
                 _saveOrRenameMode = "rename";
@@ -940,22 +944,30 @@ namespace DisplayMagician.UIForms
 
         private void btn_profile_settings_Click(object sender, EventArgs e)
         {
+            ProfileItem original = _selectedProfile;
+            if (original == null)
+                return;
+
+            bool isSavedProfile = ProfileRepository.ContainsProfile(original.UUID);
             ProfileItem updated = new ProfileItem();
-            _selectedProfile.CopyTo(updated);
+            original.CopyTo(updated);
             using ProfileSettingsForm profileSettingsForm = new ProfileSettingsForm();
             profileSettingsForm.Profile = updated;
             profileSettingsForm.ShowDialog(this);
             if (!profileSettingsForm.ProfileSettingChanged)
                 return;
 
-            if (_saveOrRenameMode == "rename" && !ProfileRepository.UpdateSavedProfile(_selectedProfile, updated))
+            if (isSavedProfile && !ProfileRepository.UpdateSavedProfile(original, updated))
             {
                 ShowProfileSaveFailed();
                 return;
             }
 
-            _selectedProfile = updated;
-            dv_profile.Profile = updated;
+            if (ReferenceEquals(_selectedProfile, original))
+            {
+                _selectedProfile = updated;
+                dv_profile.Profile = updated;
+            }
         }
 
         private void ShowProfileSaveFailed()

@@ -60,7 +60,9 @@ namespace DisplayMagician.UIForms
                 WindowsWallpaperBackgroundType.SolidColor => "Solid Colour (same on all displays)",
                 WindowsWallpaperBackgroundType.Slideshow  => "Slideshow (same on all displays)",
                 WindowsWallpaperBackgroundType.Spotlight  => "Windows Spotlight (same on all displays)",
-                _                                         => "Saved Pictures (unique per display)",
+                WindowsWallpaperBackgroundType.Picture    => "Saved Pictures (unique per display)",
+                null                                      => "No wallpaper saved",
+                _                                         => "Unknown wallpaper type",
             };
 
             logger.Info($"ProfileSettingsForm/ProfileSettingsForm_Load: Profile {Profile.Name} loaded. Wallpaper mode: {Profile.WallpaperConfiguration.WallpaperMode}.");
@@ -108,18 +110,22 @@ namespace DisplayMagician.UIForms
 
         private void ProfileSettingsForm_FormClosing(object sender, FormClosingEventArgs e)
         {
-            Profile.WallpaperConfiguration.WallpaperMode = cmb_wallpaper_mode.SelectedIndex switch
-            {
-                0 => Wallpaper.Mode.Apply,
-                _ => Wallpaper.Mode.DoNothing
-            };
+            Wallpaper.Mode wallpaperMode = cmb_wallpaper_mode.SelectedIndex == 0 ? Wallpaper.Mode.Apply : Wallpaper.Mode.DoNothing;
+            int applyCount = (int)nud_apply_profile_count.Value;
+            int applyDelay = (int)nud_apply_profile_delay.Value;
+            bool restartExplorer = cb_force_restart_explorer.Checked;
 
-            Profile.ApplyProfileCount = (int)nud_apply_profile_count.Value;
+            _profileSettingChanged = Profile.WallpaperConfiguration.WallpaperMode != wallpaperMode
+                || Profile.ApplyProfileCount != applyCount
+                || Profile.ApplyProfileDelay != applyDelay
+                || Profile.ForceExplorerRestart != restartExplorer;
+            if (!_profileSettingChanged)
+                return;
 
-            Profile.ApplyProfileDelay = (int)nud_apply_profile_delay.Value;
-
-            Profile.ForceExplorerRestart = (bool)cb_force_restart_explorer.Checked;
-
+            Profile.WallpaperConfiguration.WallpaperMode = wallpaperMode;
+            Profile.ApplyProfileCount = applyCount;
+            Profile.ApplyProfileDelay = applyDelay;
+            Profile.ForceExplorerRestart = restartExplorer;
         }
 
         private void btn_back_Click(object sender, EventArgs e)
@@ -129,7 +135,6 @@ namespace DisplayMagician.UIForms
 
         private void cmb_wallpaper_mode_SelectedIndexChanged(object sender, EventArgs e)
         {
-            _profileSettingChanged = true;
             bool showBgType = cmb_wallpaper_mode.SelectedIndex == 0;
             lbl_wallpaper_bg_type_label.Visible = showBgType;
             lbl_wallpaper_bg_type.Visible = showBgType;
@@ -137,7 +142,6 @@ namespace DisplayMagician.UIForms
 
         private void nud_apply_profile_count_ValueChanged(object sender, EventArgs e)
         {
-            _profileSettingChanged = true;
             if (nud_apply_profile_count.Value > 1)
             {
                 lbl_apply_profile_delay.Visible = true;
@@ -152,14 +156,5 @@ namespace DisplayMagician.UIForms
             }
         }
 
-        private void nud_apply_profile_delay_ValueChanged(object sender, EventArgs e)
-        {
-            _profileSettingChanged = true;
-        }
-
-        private void cb_force_restart_explorer_CheckedChanged(object sender, EventArgs e)
-        {
-            _profileSettingChanged = true;
-        }
     }
 }

@@ -178,7 +178,6 @@ namespace DisplayMagician.UIForms
             cb_force_restart_explorer.TabIndex = 5;
             cb_force_restart_explorer.Text = "Force Windows Explorer to restart to redraw missing windows taskbars";
             cb_force_restart_explorer.UseVisualStyleBackColor = true;
-            cb_force_restart_explorer.CheckedChanged += cb_force_restart_explorer_CheckedChanged;
             // 
             // nud_apply_profile_delay
             // 
@@ -188,7 +187,6 @@ namespace DisplayMagician.UIForms
             nud_apply_profile_delay.Name = "nud_apply_profile_delay";
             nud_apply_profile_delay.Size = new System.Drawing.Size(58, 22);
             nud_apply_profile_delay.TabIndex = 3;
-            nud_apply_profile_delay.ValueChanged += nud_apply_profile_delay_ValueChanged;
             // 
             // lbl_apply_profile_delay
             // 

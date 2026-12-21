@@ -32,6 +32,7 @@ namespace DisplayMagician.UIForms
             bool navigationPending = documentUri != null;
             ulong? navigationId = null;
             TaskCompletionSource<bool> navigation = null;
+            int documentSequence = 0;
             browser.Settings.IsScriptEnabled = false;
             browser.Settings.AreHostObjectsAllowed = false;
             browser.Settings.IsWebMessageEnabled = false;
@@ -100,6 +101,8 @@ namespace DisplayMagician.UIForms
                 var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 navigation = completion;
                 navigationId = null;
+                // A reselected message must have a distinct URI from any earlier navigation still in flight.
+                html += $"\n<!-- Message document {++documentSequence} -->";
                 documentUri = GetDocumentUri(html);
                 navigationPending = true;
                 try

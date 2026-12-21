@@ -324,6 +324,10 @@ namespace DisplayMagician.UIForms
             lbl_fallback.Text = "Loading message…";
             try
             {
+                await Task.Yield();
+                if (IsDisposed || Disposing || !Visible || renderVersion != _messageRenderVersion)
+                    return;
+
                 bool rendered = await _navigateMessage(htmlDoc).WaitAsync(TimeSpan.FromSeconds(15));
                 if (IsDisposed || Disposing || !Visible || renderVersion != _messageRenderVersion)
                     return;
