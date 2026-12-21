@@ -1030,7 +1030,7 @@ namespace DisplayMagician.UIForms
             }
 
             // check if the user really wants to update
-            if (MessageBox.Show($"Do you really want to overwrite the display settings in the '{_selectedProfile.Name}' Display Profile with the display settings currently in use? This cannot be undone.", "Update Display Profile settings?", MessageBoxButtons.YesNo, MessageBoxIcon.Error) == DialogResult.Yes)
+            if (MessageBox.Show(this, $"Update '{_selectedProfile.Name}' with the current display layout and wallpaper? This cannot be undone.", "Update Display Profile?", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
             {
                 // Check there is a name
                 if (String.IsNullOrWhiteSpace(txt_profile_save_name.Text))

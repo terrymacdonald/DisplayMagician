@@ -89,7 +89,7 @@ namespace DisplayMagicianShared
         public static string AppIconPath = System.IO.Path.Combine(AppDataPath, $"Icons");
         public static string AppDisplayMagicianIconFilename = System.IO.Path.Combine(AppIconPath, @"DisplayMagician.ico");
         private static readonly string AppProfileStoragePath = System.IO.Path.Combine(AppDataPath, $"Profiles");
-        private const string CurrentProfileFileVersion = "4";
+        private const string CurrentProfileFileVersion = "5";
         private static readonly string _profileStorageJsonFileName = "DisplayProfiles.json";
         private static readonly string _profileStorageJsonFullFileName = System.IO.Path.Combine(AppProfileStoragePath, _profileStorageJsonFileName);
 
@@ -751,7 +751,13 @@ namespace DisplayMagicianShared
             return RetireLegacyDisplayProfilesUnderLock(_profileStorageJsonFullFileName);
         }
 
-        private static bool RetireLegacyDisplayProfilesUnderLock(string profileFile)
+        public static bool RetirePrereleaseDisplayProfiles()
+        {
+            using IDisposable storageLock = AcquireProfileStorageLock();
+            return RetireLegacyDisplayProfilesUnderLock(_profileStorageJsonFullFileName, prereleaseOnly: true);
+        }
+
+        private static bool RetireLegacyDisplayProfilesUnderLock(string profileFile, bool prereleaseOnly = false)
         {
             bool retired = false;
             foreach (string path in new[] { profileFile, profileFile + ".bak" })
@@ -772,8 +778,13 @@ namespace DisplayMagicianShared
                     continue;
                 }
 
+                string version = (root as JObject)?["ProfileFileVersion"]?.ToString();
+                bool isPrerelease = version == "4";
+                if (prereleaseOnly && !isPrerelease)
+                    continue;
+
                 JArray legacyProfiles = root as JArray;
-                if (root is JObject wrapped && wrapped["ProfileFileVersion"]?.ToString() is "1" or "2" or "2.6" or "3")
+                if (root is JObject wrapped && version is "1" or "2" or "2.6" or "3" or "4")
                 {
                     JToken entries = wrapped["Profiles"];
                     legacyProfiles = entries as JArray ?? (entries as JObject)?["$values"] as JArray;
@@ -782,9 +793,10 @@ namespace DisplayMagicianShared
                 if (legacyProfiles == null || legacyProfiles.Any(entry => entry is not JObject))
                     continue;
 
-                string backup = $"{path}.v3-legacy.bak";
+                string archiveLabel = isPrerelease ? "v4-prerelease" : "v3-legacy";
+                string backup = $"{path}.{archiveLabel}.bak";
                 if (File.Exists(backup))
-                    backup = $"{path}.v3-legacy.{Guid.NewGuid():N}.bak";
+                    backup = $"{path}.{archiveLabel}.{Guid.NewGuid():N}.bak";
                 File.Move(path, backup);
                 retired = true;
                 SharedLogger.logger.Info($"ProfileRepository/RetireLegacyDisplayProfiles: Preserved legacy display profiles from {path} at {backup}.");
@@ -849,17 +861,21 @@ namespace DisplayMagicianShared
 
         public static bool CopyCurrentLayoutToProfile(ProfileItem profile)
         {
-
             SharedLogger.logger.Debug($"ProfileRepository/CopyCurrentLayoutToProfile: Updating the profile {profile.Name} with the layout that is currently active (in use now).");
 
-            // Actually do the updating of the display settings
             ProfileItem updated = new ProfileItem();
             profile.CopyTo(updated);
-            if (!updated.CreateProfileFromCurrentDisplaySettings() || !updated.HasUsableSavedConfiguration(out _))
+            if (!updated.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false) || !updated.HasUsableSavedConfiguration(out _))
                 return false;
+
+            var wallpaperSettings = Wallpaper.CaptureCurrentWallpaperConfig().WallpaperSettings;
+            if (wallpaperSettings != null)
+                updated.WallpaperConfiguration.WallpaperSettings = wallpaperSettings;
+            else
+                SharedLogger.logger.Warn($"ProfileRepository/CopyCurrentLayoutToProfile: Could not refresh the wallpaper for {profile.Name}. Keeping the existing wallpaper settings.");
+
             updated.CopyTo(profile);
             return true;
-
         }
 
         // Disabled the migrate to latest version as it's not needed. We will assume that all v2.6.0 profiles are using v2.5.0 formatting at the latest.
@@ -1123,7 +1139,8 @@ namespace DisplayMagicianShared
                 foreach (string backup in Directory.EnumerateFiles(AppProfileStoragePath, _profileStorageJsonFileName + "*.bak"))
                 {
                     // Legacy backups can still refer to cached wallpapers.
-                    if (Path.GetFileName(backup).Contains(".v3-legacy.", StringComparison.Ordinal))
+                    string backupName = Path.GetFileName(backup);
+                    if (backupName.Contains(".v3-legacy.", StringComparison.Ordinal) || backupName.Contains(".v4-prerelease.", StringComparison.Ordinal))
                         return;
                     CollectReferences(ReadProfiles(File.ReadAllText(backup, Encoding.Unicode)));
                 }
@@ -1409,6 +1426,10 @@ namespace DisplayMagicianShared
                         SharedLogger.logger.Warn($"ProfileRepository/ApplyProfileCore: The active display layout could not be verified for {profile.Name}.");
                         return ApplyProfileResult.Error;
                     }
+
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (profile.ForceExplorerRestart && !WinLibrary.GetLibrary().ForceRestartExplorer())
+                        SharedLogger.logger.Warn($"ProfileRepository/ApplyProfileCore: Could not restart Windows Explorer after applying {profile.Name}.");
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();

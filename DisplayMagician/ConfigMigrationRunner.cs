@@ -126,6 +126,19 @@ namespace DisplayMagician
                     WriteJsonObject(context.SettingsFileName, context.SettingsFile);
                 }
 
+                try
+                {
+                    if (ProfileRepository.RetirePrereleaseDisplayProfiles())
+                    {
+                        context.AddNotice("Pre-release display profiles were backed up",
+                            "DisplayMagician saved a backup of your format-4 display profiles in the Profiles folder. Recreate any profiles you still use and reassign them in any shortcuts that used them.");
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
+                {
+                    logger.Warn(ex, "ConfigMigrationRunner/RunMigrations: Could not archive pre-release display profiles. The display profile repository will retry when it loads.");
+                }
+
                 return new MigrationResult(MigrationStatus.Success, notices: context.Notices);
             }
             catch (JsonReaderException ex)

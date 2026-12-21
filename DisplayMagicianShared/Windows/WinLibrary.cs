@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
@@ -1754,18 +1756,36 @@ namespace DisplayMagicianShared.Windows
         // Force a full restart of the Windows Explorer process to redraw the taskbars
         public bool ForceRestartExplorer()
         {
-            // Restart the Windows Explorer process to redraw the taskbars
             SharedLogger.logger.Trace($"WinLibrary/ForceRestartExplorer: Restarting Windows Explorer to redraw the taskbars");
-            Process[] processes = Process.GetProcessesByName("explorer");
-            foreach (Process process in processes)
+            try
             {
-                process.Kill();
+                using Process shell = ShellHelper.GetShellProcess();
+                if (shell == null || !string.Equals(shell.ProcessName, "explorer", StringComparison.OrdinalIgnoreCase))
+                {
+                    SharedLogger.logger.Warn("WinLibrary/ForceRestartExplorer: Windows Explorer is not the current desktop shell.");
+                    return false;
+                }
+
+                shell.Kill();
+                if (!shell.WaitForExit(5000))
+                {
+                    SharedLogger.logger.Warn("WinLibrary/ForceRestartExplorer: Windows Explorer did not exit within five seconds.");
+                    return false;
+                }
+
+                using Process restartedShell = ShellHelper.GetShellProcess();
+                if (restartedShell != null)
+                    return true;
+
+                string explorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                using Process started = Process.Start(explorerPath);
+                return started != null;
             }
-
-            // Start a new instance of explorer.exe
-            Process.Start("explorer.exe");
-
-            return true;
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+            {
+                SharedLogger.logger.Warn(ex, "WinLibrary/ForceRestartExplorer: Could not restart the Windows Explorer shell.");
+                return false;
+            }
         }
 
         public static bool EnableAllConnectedDisplays()

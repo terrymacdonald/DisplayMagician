@@ -758,9 +758,6 @@ namespace DisplayMagicianShared
                 // And then update the bitmaps
                 _profileBitmap = this.ProfileIcon.ToBitmap(256, 256);
                 _profileShortcutBitmap = this.ProfileIcon.ToTightestBitmap();
-                // And set it as default to only apply the profile once
-                _applyProfileCount = 1;
-                _applyProfileDelay = 0;
 
                 return true;
                 

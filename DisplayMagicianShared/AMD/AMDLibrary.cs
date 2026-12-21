@@ -3185,6 +3185,7 @@ namespace DisplayMagicianShared.AMD
                         if (threeDServices.TryGetAll3DSettings(gpu.UniqueId, out var settings3D))
                         {
                             gpuSettings.ThreeDSettings = settings3D;
+                            gpuSettings.HasThreeDSettings = true;
                             SharedLogger.logger.Trace($"AMDLibrary/GetAMDDisplayConfig: Read 3D settings for GPU {gpuKey}.");
                         }
                         else
@@ -3219,6 +3220,7 @@ namespace DisplayMagicianShared.AMD
                         if (mmServices.TryGetVideoUpscale(gpu.UniqueId, out var videoUpscale))
                         {
                             gpuSettings.VideoUpscale = videoUpscale;
+                            gpuSettings.HasVideoUpscale = true;
                             SharedLogger.logger.Trace($"AMDLibrary/GetAMDDisplayConfig: Read VideoUpscale for GPU {gpuKey}.");
                         }
                         else
@@ -3228,6 +3230,7 @@ namespace DisplayMagicianShared.AMD
                         if (mmServices.TryGetVideoSuperResolution(gpu.UniqueId, out var videoSuperResolution))
                         {
                             gpuSettings.VideoSuperResolution = videoSuperResolution;
+                            gpuSettings.HasVideoSuperResolution = true;
                             SharedLogger.logger.Trace($"AMDLibrary/GetAMDDisplayConfig: Read VideoSuperResolution for GPU {gpuKey}.");
                         }
                         else
@@ -3263,6 +3266,7 @@ namespace DisplayMagicianShared.AMD
                         if (powerTuningServices.TryGetManualPowerTuning(gpu.UniqueId, gpuTuningServices, out var manualPowerTuning))
                         {
                             gpuSettings.ManualPowerTuning = manualPowerTuning;
+                            gpuSettings.HasManualPowerTuning = true;
                             SharedLogger.logger.Trace($"AMDLibrary/GetAMDDisplayConfig: Read ManualPowerTuning for GPU {gpuKey}.");
                         }
                         else
