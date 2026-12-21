@@ -227,6 +227,8 @@ namespace DisplayMagicianShared
 
         public static bool InitialiseRepository() => InitialiseRepository(interactiveRecovery: true);
 
+        public static bool RefreshSavedProfiles() => LoadProfiles(interactiveRecovery: false, onlyIfChanged: true);
+
         public static bool InitialiseRepository(bool interactiveRecovery)
         {
             /*if (!SetVideoCardMode(forcedVideoMode))
@@ -469,7 +471,7 @@ namespace DisplayMagicianShared
             profile = null;
             error = null;
             bool loaded = refreshFromStorage
-                ? LoadProfiles(interactiveRecovery: false, onlyIfChanged: true)
+                ? RefreshSavedProfiles()
                 : InitialiseRepository(interactiveRecovery: false);
             if (!loaded)
             {

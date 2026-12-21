@@ -159,7 +159,7 @@ namespace DisplayMagician
 
             string summary = "Your settings were migrated and legacy hotkeys were removed. A settings backup is in the DisplayMagician data folder.";
             if (shortcutsMigrated)
-                summary += " Legacy shortcuts were migrated with their display and audio profile assignments reset.";
+                summary += " Legacy shortcuts were migrated and their audio profile assignments were reset. Reassign any display profiles marked missing in the Game Shortcut Library.";
             if (profilesRetired)
                 summary += " Legacy display profiles were backed up and need to be recreated.";
             notices.Add(new MigrationNotice("Your DisplayMagician data was migrated", summary));
@@ -182,7 +182,7 @@ namespace DisplayMagician
 
             foreach (JObject shortcut in shortcuts.Cast<JObject>())
             {
-                shortcut["ProfileUUID"] = ProfileItem.SkipDisplayChangeUUID;
+                // Keep the old display profile ID so the user can see which shortcuts need to be reassigned.
                 shortcut["AudioProfileUUID"] = AudioProfileItem.SkipAudioProfilesChangeUUID;
                 shortcut["OverrideAudioSpeakerVolume"] = false;
                 shortcut["OverrideAudioMicrophoneVolume"] = false;

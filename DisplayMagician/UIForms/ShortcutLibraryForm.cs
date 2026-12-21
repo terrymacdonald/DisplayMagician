@@ -84,9 +84,9 @@ namespace DisplayMagician.UIForms
         {
             base.OnActivated(e);
 
-            // Refresh cached warning icons after the user returns from Windows Settings.
-            if (Program.RefreshAudioAccessStatus())
-                ShortcutRepository.IsValidRefresh();
+            // Audio access and saved profiles may have changed while focus was elsewhere.
+            Program.RefreshAudioAccessStatus();
+            ShortcutRepository.IsValidRefresh();
         }
 
         private void btn_back_Click(object sender, EventArgs e)

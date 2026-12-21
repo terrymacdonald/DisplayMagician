@@ -544,10 +544,12 @@ namespace DisplayMagician
 
         public static void IsValidRefresh()
         {
-            // We need to refresh the cached answer
-            // Get the list of connected devices
             logger.Trace($"ShortcutRepository/IsValidRefresh: IsValidRefresh starting.");
-            foreach (ShortcutItem loadedShortcut in AllShortcuts)
+            List<ShortcutItem> shortcuts = AllShortcuts;
+            if (shortcuts.Exists(shortcut => shortcut.RequiresDisplayProfile))
+                ProfileRepository.RefreshSavedProfiles();
+
+            foreach (ShortcutItem loadedShortcut in shortcuts)
             {
                 logger.Trace($"ShortcutRepository/IsValidRefresh: Running RefreshValidity on Shortcut {loadedShortcut.Name}");
                 loadedShortcut.RefreshValidity();

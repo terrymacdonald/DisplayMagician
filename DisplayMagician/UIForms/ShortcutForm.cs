@@ -546,7 +546,13 @@ namespace DisplayMagician.UIForms
             if (!(_profileToUse is ProfileItem))
             {
                 logger.Error($"ShortcutForm/AllowedToSave: The shortcut doesn't have a display profile selected!");
-                errors.Add("You need to select a Display Profile to use with this shortcut. Please select one from the list of Display Profiles on the left of the screen.");
+                errors.Add("Choose a saved display profile or **No Change** before saving this shortcut.");
+            }
+            else if (!string.Equals(_profileToUse.UUID, ProfileItem.SkipDisplayChangeUUID, StringComparison.OrdinalIgnoreCase)
+                && !ProfileRepository.TryResolveShortcutProfile(_profileToUse.UUID, refreshFromStorage: true, out _, out string profileError))
+            {
+                logger.Warn($"ShortcutForm/AllowedToSave: Display profile {_profileToUse.UUID} could not be selected. {profileError}");
+                errors.Add("The selected display profile is no longer available for this shortcut. Choose a saved display profile or **No Change**.");
             }
 
             // Audio changes are impossible without Windows microphone privacy access. Do not
@@ -957,8 +963,7 @@ namespace DisplayMagician.UIForms
                 return;
             }
 
-            // Load all the profiles to prepare things
-            bool foundChosenProfileInLoadedProfiles = false;
+            ProfileRepository.RefreshSavedProfiles();
             ProfileItem chosenProfile = null;
 
             // Close the splash screen
@@ -1020,83 +1025,20 @@ namespace DisplayMagician.UIForms
                 //UpdateHotkeyLabel(_shortcutToEdit.Hotkey);
 
                 // *** 1. Choose Display Profile Tab ***
-                // Find the profile
-                if (_shortcutToEdit.ProfileUUID.Equals(ProfileItem.SkipDisplayChangeUUID, StringComparison.InvariantCulture))
+                if (!_shortcutToEdit.RequiresDisplayProfile)
                 {
                     chosenProfile = ShortcutItem.SkipDisplayChangeProfile;
-                    foundChosenProfileInLoadedProfiles = true;
                 }
-                else if (ProfileRepository.ContainsProfile(_shortcutToEdit.ProfileUUID))
+                else if (!ProfileRepository.TryResolveShortcutProfile(_shortcutToEdit.ProfileUUID, refreshFromStorage: false, out chosenProfile, out string profileError))
                 {
-                    // We have loaded the profile used last time
-                    // so we need to show the selected profile in the UI
-                    chosenProfile = ProfileRepository.GetProfile(_shortcutToEdit.ProfileUUID);
-                    foundChosenProfileInLoadedProfiles = true;
-
-                }
-
-                if (!foundChosenProfileInLoadedProfiles && !String.IsNullOrWhiteSpace(_shortcutToEdit.ProfileUUID))
-                {
-                    MessageBox.Show(
-                        @"The Display Profile used by this Shortcut no longer exists and cannot be used. We have selected the current Display Profile instead. You can choose a different Display Profile for this Shortcut if you wish.",
-                        @"Display Profile no longer exists",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Exclamation);
-
-                    chosenProfile = ProfileRepository.CurrentProfile;
-                    shortcutTweakChangesName = true;
-                    _isUnsaved = true;
-
-                }
-                // If we get to the end of the loaded profiles and haven't
-                // found a matching profile, then we need to show the current profile
-                // that we're running now (only if that's been saved)
-                else if (!foundChosenProfileInLoadedProfiles && ProfileRepository.ProfileCount > 0)
-                {
-                    ProfileItem currentProfile = ProfileRepository.GetActiveProfile();
-                    bool foundCurrentProfile = false;
-                    foreach (ProfileItem profileToCheck in ProfileRepository.AllProfiles)
-                    {
-                        if (profileToCheck.Equals(currentProfile))
-                        {
-                            chosenProfile = currentProfile;
-                            foundCurrentProfile = true;
-                        }
-                    }
-
-                    // If we get here, and we still haven't matched the profile, then just pick the first one
-                    if (!foundCurrentProfile)
-                    {
-                        MessageBox.Show(
-                            "The Display Profile used in this Game Shortcut no longer exists! You will need to either select or create another display profile, or select the 'No change' display profile, then save the Shortcut in order to use it.",
-                            "Display Profile no longer exists",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Exclamation);
-
-                        if (ProfileRepository.ProfileCount > 0)
-                        {
-                            chosenProfile = ProfileRepository.AllProfiles[0];
-                            shortcutTweakChangesName = true;
-                            _isUnsaved = true;
-                        }
-
-                    }
-
+                    logger.Warn($"ShortcutForm/LoadShortcut: Display profile {_shortcutToEdit.ProfileUUID} could not be selected. {profileError}");
+                    lbl_profile_shown.Text = "Display profile unavailable";
+                    lbl_profile_shown_subtitle.Text = "Choose a saved display profile or No Change.";
+                    lbl_profile_shown_subtitle.Visible = true;
+                    dv_profile.Profile = null;
                 }
 
                 _profileToUse = chosenProfile;
-                // Also need to select the chosenProfile in the UI so it gets saved properly
-                if (chosenProfile != null)
-                {
-                    foreach (var item in ilv_saved_profiles.Items)
-                    {
-                        if (item.Text == chosenProfile.Name)
-                        {
-                            item.Selected = true;
-                            break;
-                        }
-                    }
-                }
 
                 // *** 2. Choose Audio Tab ***
                 RefreshAudioProfilesList();

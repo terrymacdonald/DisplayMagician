@@ -1461,6 +1461,8 @@ namespace DisplayMagician
         internal bool RequiresAppCatalog => Category == ShortcutCategory.Application
             || StartPrograms.Exists(program => !string.IsNullOrWhiteSpace(program.ApplicationId));
 
+        internal bool RequiresDisplayProfile => !string.Equals(ProfileUUID, ProfileItem.SkipDisplayChangeUUID, StringComparison.OrdinalIgnoreCase);
+
         public void RefreshValidity() => RefreshValidity(resolveForRun: false);
 
         internal ProfileItem RefreshValidity(bool resolveForRun)
@@ -1475,10 +1477,11 @@ namespace DisplayMagician
 
             logger.Trace($"ShortcutItem/RefreshValidity: This shortcut is named: {Name}");
 
-            if (!string.Equals(ProfileUUID, ProfileItem.SkipDisplayChangeUUID, StringComparison.OrdinalIgnoreCase))
+            if (RequiresDisplayProfile)
             {
                 if (!ProfileRepository.TryResolveShortcutProfile(ProfileUUID, resolveForRun, out resolvedProfile, out string profileError))
                 {
+                    _profileToUse = null;
                     logger.Warn($"ShortcutItem/RefreshValidity: Display profile {ProfileUUID} could not be resolved. {profileError}");
                     _shortcutErrors.Add(new ShortcutError
                     {
@@ -1490,6 +1493,7 @@ namespace DisplayMagician
                 }
                 else
                 {
+                    _profileToUse = resolvedProfile;
                     List<string> undetectedDisplays = resolvedProfile.GetUndetectedDisplayDescriptions();
                     if (undetectedDisplays.Count > 0)
                     {
@@ -1752,7 +1756,7 @@ namespace DisplayMagician
         public bool CreateShortcut(string shortcutFileName)
         {
             string programName = Path.GetFileNameWithoutExtension(ExecutableNameAndPath);
-            string shortcutDescription = string.Empty;
+            string shortcutDescription = Name;
             string shortcutIconFileName;
 
             var shortcutArgs = new List<string>
@@ -1762,28 +1766,12 @@ namespace DisplayMagician
                 $"\"{UUID}\""
             };
 
-            // Only add the rest of the options if the permanence is temporary
-            if (DisplayPermanence == ShortcutPermanence.Temporary)
+            if (ProfileToUse is ProfileItem profile)
             {
-                // Only add this set of options if the shortcut is to an standalone application
-                if (Category == ShortcutCategory.Executable)
-                {
-                    // Prepare text for the shortcut description field
-                    shortcutDescription = string.Format("Running '{0}' with '{1}' profile.", programName, ProfileToUse.Name);
-
-                }
-                else
-                {
-                    // Prepare text for the shortcut description field
-                    shortcutDescription = string.Format("Running '{0}' with '{1}' profile.", GameName, ProfileToUse.Name);
-                }
-
-            }
-            // Only add the rest of the options if the permanent switch radio button is set
-            else
-            {
-                // Prepare text for the shortcut description field
-                shortcutDescription = string.Format("Switching display profile to '{0}'.", ProfileToUse.Name);
+                string targetName = Category == ShortcutCategory.Executable ? programName : GameName;
+                shortcutDescription = DisplayPermanence == ShortcutPermanence.Temporary
+                    ? $"Running '{targetName}' with '{profile.Name}' profile."
+                    : $"Switching display profile to '{profile.Name}'.";
             }
 
             // Now we are ready to create a shortcut based on the filename the user gave us
