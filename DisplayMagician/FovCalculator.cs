@@ -926,7 +926,7 @@ namespace DisplayMagician
                 {
                     if (!string.IsNullOrWhiteSpace(game.GamePublisher))
                         output.Append(" · ");
-                    output.Append($"[Game page](<{gameUrl.AbsoluteUri}>)");
+                    output.Append($"[Game page](<{gameUrl.AbsoluteUri}>)").AppendLine();
                 }
 
                 var (label, value) = GetGameResult(game);
@@ -937,7 +937,7 @@ namespace DisplayMagician
                     output.AppendLine($"**Instructions:** {game.Instructions}").AppendLine();
 
                 output.AppendLine().AppendLine();
-                output.AppendLine("---").AppendLine();
+                output.AppendLine("---").AppendLine().AppendLine();
             }
 
             return output.ToString();
