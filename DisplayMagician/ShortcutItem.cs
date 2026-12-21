@@ -1610,6 +1610,11 @@ namespace DisplayMagician
                         worstError = ShortcutValidity.Error;
                 }
             }
+            else if (Category.Equals(ShortcutCategory.NoGame))
+            {
+                // No main program to check. Continue validating the configured start, stop and after programs.
+                logger.Trace($"ShortcutItem/RefreshValidity: Shortcut '{Name}' has no game or application configured.");
+            }
             else
             {
                 logger.Warn($"ShortcutItem/RefreshValidity: The shortcut '{Name}' has an unknown category '{Category}'.");
