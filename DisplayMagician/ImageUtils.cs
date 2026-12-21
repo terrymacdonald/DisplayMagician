@@ -378,15 +378,10 @@ namespace DisplayMagician
         {
             // Clones the ShortcutBitmap
 
-            ShortcutBitmap scToReturn = new ShortcutBitmap();
-            scToReturn.UUID = Guid.NewGuid().ToString("D"); 
-            scToReturn.Image = (Bitmap)shortcutBitmap.Image.Clone();
-            scToReturn.Name = shortcutBitmap.Name;
-            scToReturn.Order = shortcutBitmap.Order;
-            scToReturn.Size = shortcutBitmap.Size;
-            scToReturn.Source = shortcutBitmap.Source;
-            
-            return scToReturn;
+            ShortcutBitmap copy = shortcutBitmap;
+            copy.UUID = Guid.NewGuid().ToString("D");
+            copy.Image = (Bitmap)shortcutBitmap.Image?.Clone();
+            return copy;
         }
 
         public static bool ImagesAreEqual(Bitmap imageA, Bitmap imageB)

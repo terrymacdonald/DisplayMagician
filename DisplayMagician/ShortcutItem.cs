@@ -711,7 +711,7 @@ namespace DisplayMagician
                 if (value is AudioProfileItem)
                 {
                     _audioProfileToUse = value;
-                    _audioProfileUUID = _audioProfileToUse.UUID;
+                    _audioProfileUUID = _audioProfileToUse.UUID ?? string.Empty;
                 }
             }
         }
@@ -725,11 +725,12 @@ namespace DisplayMagician
             }
             set
             {
-                _audioProfileUUID = value;
+                _audioProfileUUID = value ?? string.Empty;
                 _audioProfileToUse = null;
 
-                // The skip UUID is a special virtual profile — not in AllAudioProfiles, handle it directly
-                if (_audioProfileUUID.Equals(AudioProfileItem.SkipAudioProfilesChangeUUID, StringComparison.OrdinalIgnoreCase))
+                // Only an assigned audio profile needs to be resolved from the repository.
+                if (string.IsNullOrWhiteSpace(_audioProfileUUID) ||
+                    string.Equals(_audioProfileUUID, AudioProfileItem.SkipAudioProfilesChangeUUID, StringComparison.OrdinalIgnoreCase))
                 {
                     return;
                 }
@@ -957,7 +958,7 @@ namespace DisplayMagician
 
             set
             {
-                _availableImages = value;
+                _availableImages = value ?? new List<ShortcutBitmap>();
 
             }
         }
@@ -1100,7 +1101,7 @@ namespace DisplayMagician
             StopPrograms = stopPrograms;
             _originalIconPath = originalIconPath;
             _selectedImage = selectedImage;
-            _availableImages = availableImages;
+            AvailableImages = availableImages;
 
             // Now we need to find and populate the profileUuid
             _profileUuid = profile.UUID;
@@ -1177,7 +1178,7 @@ namespace DisplayMagician
             StopPrograms = stopPrograms;
             _originalIconPath = originalIconPath;
             _selectedImage = selectedImage;
-            _availableImages = availableImages;
+            AvailableImages = availableImages;
 
             // Now we need to find and populate the profileUuid
             _profileUuid = profile.UUID;
@@ -1258,7 +1259,7 @@ namespace DisplayMagician
             AfterPrograms = afterPrograms;
             StopPrograms = stopPrograms;
             _selectedImage = selectedImage;
-            _availableImages = availableImages;
+            AvailableImages = availableImages;
 
             _originalIconPath = app.AppToUse.IconPath;
 
@@ -1338,8 +1339,8 @@ namespace DisplayMagician
 
             // Duplicate the Images
 
-            shortcut.OriginalLargeBitmap = (Bitmap)OriginalLargeBitmap.Clone();
-            shortcut.ShortcutBitmap = (Bitmap)ShortcutBitmap.Clone();
+            shortcut.OriginalLargeBitmap = (Bitmap)OriginalLargeBitmap?.Clone();
+            shortcut.ShortcutBitmap = (Bitmap)ShortcutBitmap?.Clone();
             //shortcut.SavedShortcutIconCacheFilename = SavedShortcutIconCacheFilename; // We want a new shortcut icon!
             shortcut.SelectedImage = ImageUtils.ShortcutBitmapClone(SelectedImage);
             shortcut.AvailableImages = ImageUtils.ShortcutBitmapClone(AvailableImages);
@@ -1435,31 +1436,26 @@ namespace DisplayMagician
             // Work out the name of the shortcut we'll save.
             _savedShortcutIconCacheFilename = Path.Combine(Program.AppShortcutPath, $"{UUID}.ico");
             logger.Trace($"ShortcutItem/SaveShortcutIconToCache: Planning on saving shortcut icon to cache as {_savedShortcutIconCacheFilename}.");
-            MultiIcon shortcutIcon = new MultiIcon();
-            try
+            if (_shortcutBitmap != null)
             {
-                logger.Trace($"ShortcutItem/SaveShortcutIconToCache: Creating Icon from Shortcut bitmap.");
-                // Create a new
-                SingleIcon si = shortcutIcon.Add("icon");
-                si.Add(_shortcutBitmap);
-                shortcutIcon.SelectedIndex = 0;
-                logger.Trace($"ShortcutItem/SaveShortcutIconToCache: Saving shortcut icon to cache with {_savedShortcutIconCacheFilename} as the name.");
-                shortcutIcon.Save(_savedShortcutIconCacheFilename);
-
-            }
-            catch (Exception ex)
-            {
-                logger.Warn(ex, $"ShortcutItem/SaveShortcutIconToCache: Exception while trying to save the Shortcut icon.");
-                shortcutIcon.Clear();
-                // If we fail to create an icon any other way, then we use the default profile icon
-                logger.Trace($"ShortcutItem/SaveShortcutIconToCache: Using the Display Profile icon for {_profileToUse.Name} as the icon instead.");
-                SingleIcon si = shortcutIcon.Add("icon2");
-                si.Add(Properties.Resources.displaymagician);
-                shortcutIcon.SelectedIndex = 0;
-                logger.Trace($"ShortcutItem/SaveShortcutIconToCache: Saving the Display Profile icon for {_profileToUse.Name} to {_savedShortcutIconCacheFilename}.");
-                shortcutIcon.Save(_savedShortcutIconCacheFilename);
+                try
+                {
+                    MultiIcon shortcutIcon = new MultiIcon();
+                    SingleIcon icon = shortcutIcon.Add("icon");
+                    icon.Add(_shortcutBitmap);
+                    shortcutIcon.SelectedIndex = 0;
+                    shortcutIcon.Save(_savedShortcutIconCacheFilename);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, $"ShortcutItem/SaveShortcutIconToCache: Could not save the custom icon for {Name} to {_savedShortcutIconCacheFilename}.");
+                }
             }
 
+            logger.Trace($"ShortcutItem/SaveShortcutIconToCache: Saving the default icon for {Name} to {_savedShortcutIconCacheFilename}.");
+            using FileStream stream = File.Create(_savedShortcutIconCacheFilename);
+            Properties.Resources.displaymagician.Save(stream);
         }
 
         public void RefreshValidity() => RefreshValidity(resolveForRun: false);

@@ -359,7 +359,7 @@ namespace DisplayMagician
             }
             set
             {
-                _keyboardHotkeys = value;
+                _keyboardHotkeys = value ?? new List<HotkeyKeyboard>();
             }
         }
 
@@ -371,7 +371,7 @@ namespace DisplayMagician
             }
             set
             {
-                _joystickHotkeys = value;
+                _joystickHotkeys = value ?? new List<HotkeyJoystick>();
             }
         }
 
