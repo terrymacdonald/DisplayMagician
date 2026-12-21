@@ -17,6 +17,8 @@ namespace DisplayMagicianShared
     // ---------------------------------------------------------------------------
     public class WallpaperConfig : IEquatable<WallpaperConfig>
     {
+        private WindowsWallpaperConfig _wallpaperSettings;
+
         /// <summary>What to do with wallpapers when this profile is applied.</summary>
         public Wallpaper.Mode WallpaperMode { get; set; } = Wallpaper.Mode.Apply;
 
@@ -25,7 +27,20 @@ namespace DisplayMagicianShared
         /// Stored as the concrete subtype using Newtonsoft.Json TypeNameHandling.Auto,
         /// which is already enabled in ProfileRepository.
         /// </summary>
-        public WindowsWallpaperConfig WallpaperSettings { get; set; }
+        public WindowsWallpaperConfig WallpaperSettings
+        {
+            get => _wallpaperSettings;
+            set
+            {
+                if (value is PictureWallpaperConfig picture)
+                {
+                    picture.MonitorWallpapers ??= new List<MonitorWallpaperConfig>();
+                    if (picture.MonitorWallpapers.RemoveAll(monitor => monitor == null) > 0)
+                        SharedLogger.logger.Warn("WallpaperConfig/WallpaperSettings: Ignored null per-monitor wallpaper entries.");
+                }
+                _wallpaperSettings = value;
+            }
+        }
 
         // Convenience accessor — returns the per-monitor list when in Picture mode,
         // or an empty list for all other modes. Allows callers (DisplayView,

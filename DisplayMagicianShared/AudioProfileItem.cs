@@ -174,7 +174,7 @@ namespace DisplayMagicianShared
 
         public AudioProfileItem WithVolumeOverrides(int? speakerPercent, int? microphonePercent)
         {
-            if (!speakerPercent.HasValue && !microphonePercent.HasValue)
+            if (WindowsAudioConfig == null || (!speakerPercent.HasValue && !microphonePercent.HasValue))
                 return this;
 
             AudioProfileItem copy = (AudioProfileItem)MemberwiseClone();

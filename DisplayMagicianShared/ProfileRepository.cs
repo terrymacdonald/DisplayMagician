@@ -701,8 +701,6 @@ namespace DisplayMagicianShared
                     backup => interactiveRecovery && MessageBox.Show(Form.ActiveForm, $"The Display Profiles file could not be loaded. Restore the validated backup at\n\n{backup}?",
                         "Display Profiles Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes);
                 List<ProfileItem> loaded = profiles ?? new List<ProfileItem>();
-                foreach (ProfileItem profile in loaded)
-                    DisplayConfigurationNormalizer.Normalize(profile);
                 loaded.Sort();
                 _loadedProfileJson = loadedJson;
                 _loadedProfileFileStamp = GetProfileFileStamp();
@@ -838,6 +836,8 @@ namespace DisplayMagicianShared
             List<ProfileItem> profiles = root.ToObject<ProfileFile>(serializer).Profiles;
             if (profiles == null || profiles.Any(profile => profile == null))
                 throw new InvalidDataException("The Display Profiles file did not contain a valid profile collection.");
+            foreach (ProfileItem profile in profiles)
+                DisplayConfigurationNormalizer.Normalize(profile);
             return profiles;
         }
 
@@ -991,8 +991,6 @@ namespace DisplayMagicianShared
                 }
 
                 List<ProfileItem> latest = existingJson == null ? new List<ProfileItem>() : ReadProfiles(existingJson);
-                foreach (ProfileItem profile in latest)
-                    DisplayConfigurationNormalizer.Normalize(profile);
 
                 var previousWallpapers = latest.ToLookup(profile => profile.UUID, profile => Wallpaper.Copy(profile.WallpaperConfiguration),
                     StringComparer.OrdinalIgnoreCase);

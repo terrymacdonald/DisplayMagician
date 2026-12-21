@@ -509,6 +509,12 @@ namespace DisplayMagician.GameLibraries
                 Dictionary<string, SteamAppInfo> steamAppInfo = new Dictionary<string, SteamAppInfo>();
                 foreach (App app in installedApps)
                 {
+                    if (app?.Data is null)
+                    {
+                        logger.Warn($"SteamLibrary/LoadSteamGames: Skipping app-info record with no data for app {app?.AppID}.");
+                        continue;
+                    }
+
                     string detectedAppID = app.AppID.ToString();
                     try
                     {
@@ -555,7 +561,9 @@ namespace DisplayMagician.GameLibraries
                                             {
                                                 if (launchNumKey == "executable")
                                                 {
-                                                    steamGameAppInfo.GameExes.Add((string)launch_num);
+                                                    string executable = (string)launch_num;
+                                                    if (!string.IsNullOrWhiteSpace(executable))
+                                                        steamGameAppInfo.GameExes.Add(executable);
                                                 }
                                             }
                                         }
@@ -563,7 +571,7 @@ namespace DisplayMagician.GameLibraries
                                 }
                             }
                         }
-                        if (steamAppType.Equals("Game", StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(steamAppType, "Game", StringComparison.OrdinalIgnoreCase))
                         {
                             steamAppInfo.TryAdd(detectedAppID, steamGameAppInfo);
                         }
@@ -637,8 +645,21 @@ namespace DisplayMagician.GameLibraries
                                 if (steamAppInfo.ContainsKey(steamGameId))
                                 {
                                     string steamGameExe = "";
-                                    string steamGameName = steamAppInfo[steamGameId].GameName;
-                                    string steamGameInstallDir = Path.Combine(steamLibraryPath, @"steamapps", @"common", steamAppInfo[steamGameId].GameInstallDir);
+                                    SteamAppInfo appInfo = steamAppInfo[steamGameId];
+                                    string installFolder = appInfo.GameInstallDir;
+                                    if (string.IsNullOrWhiteSpace(installFolder))
+                                    {
+                                        Match installFolderMatch = Regex.Match(steamLibraryAppManifestText, @"""installdir""\s+""([^""]+)""", RegexOptions.IgnoreCase);
+                                        installFolder = installFolderMatch.Groups[1].Value;
+                                        if (string.IsNullOrWhiteSpace(installFolder))
+                                        {
+                                            logger.Warn($"SteamLibrary/LoadSteamGames: No install directory for app {steamGameId} in {steamLibraryAppManifestFilename} or app-info.");
+                                            continue;
+                                        }
+                                    }
+
+                                    string steamGameName = string.IsNullOrWhiteSpace(appInfo.GameName) ? steamGameId : appInfo.GameName;
+                                    string steamGameInstallDir = Path.Combine(steamLibraryPath, @"steamapps", @"common", installFolder);
 
                                     if (steamAppInfo[steamGameId].GameExes.Count > 0)
                                     {

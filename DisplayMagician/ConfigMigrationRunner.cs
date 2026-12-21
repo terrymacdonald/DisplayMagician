@@ -356,13 +356,15 @@ namespace DisplayMagician
                     logger.Info($"ConfigMigrationRunner/{nameof(SettingsV4ToV5DonationSplitMigration)}: Created Settings.json backup at {backupFileName}.");
 
                     JObject donationSettingsFile = LoadDonationSettingsFile(context.DonationSettingsFileName);
-                    JObject donationSettings = donationSettingsFile["DonationSettings"] as JObject ?? new JObject();
+                    JProperty donationProperty = donationSettingsFile.Property(nameof(DonationSettingsFile.DonationSettings), StringComparison.OrdinalIgnoreCase);
+                    JObject donationSettings = donationProperty?.Value as JObject ?? new JObject();
 
                     foreach (string fieldName in DonationFieldNames)
                     {
                         JProperty existingDonationProperty = donationSettings.Property(fieldName);
                         JToken oldSettingsValue = programSettings[fieldName];
-                        if (existingDonationProperty == null && oldSettingsValue != null)
+                        if ((existingDonationProperty == null || existingDonationProperty.Value.Type == JTokenType.Null)
+                            && oldSettingsValue != null && oldSettingsValue.Type != JTokenType.Null)
                         {
                             donationSettings[fieldName] = oldSettingsValue.DeepClone();
                         }
@@ -377,9 +379,11 @@ namespace DisplayMagician
 
                     donationSettingsFile["DonationSettingsFileVersion"] = DonationSettings.CurrentDonationSettingsFileVersion;
                     donationSettingsFile["LastUpdated"] = DateTime.UtcNow;
-                    donationSettingsFile["DonationSettings"] = donationSettings;
+                    if (donationProperty == null)
+                        donationSettingsFile[nameof(DonationSettingsFile.DonationSettings)] = donationSettings;
 
-                    WriteJsonObject(context.DonationSettingsFileName, donationSettingsFile);
+                    AtomicFile.WriteAllText(context.DonationSettingsFileName, donationSettingsFile.ToString(Formatting.Indented),
+                        Encoding.Unicode, json => DonationSettings.ReadSettingsDocument(json));
 
                     context.SettingsFile["SettingsFileVersion"] = "5";
                     context.SettingsFile["LastUpdated"] = DateTime.UtcNow;
@@ -396,12 +400,16 @@ namespace DisplayMagician
 
             private static JObject LoadDonationSettingsFile(string donationSettingsFileName)
             {
-                if (!File.Exists(donationSettingsFileName))
+                try
                 {
+                    return AtomicFile.ReadWithBackup(donationSettingsFileName, Encoding.Unicode, DonationSettings.ReadSettingsDocument, _ => true)
+                        ?? new JObject();
+                }
+                catch (Exception ex) when (ex is JsonException || ex is InvalidDataException)
+                {
+                    logger.Warn(ex, $"ConfigMigrationRunner/LoadDonationSettingsFile: Could not read {donationSettingsFileName}. Migrating the donation settings from the legacy settings file.");
                     return new JObject();
                 }
-
-                return ReadJsonObject(donationSettingsFileName);
             }
 
             private static void AddMissingDonationDefaults(JObject donationSettings)
@@ -409,7 +417,8 @@ namespace DisplayMagician
                 JObject defaultDonationSettings = JObject.FromObject(new DonationSettings(), JsonSerializer.Create(DefaultSerializerSettings()));
                 foreach (JProperty defaultProperty in defaultDonationSettings.Properties())
                 {
-                    if (donationSettings.Property(defaultProperty.Name) == null)
+                    JToken current = donationSettings[defaultProperty.Name];
+                    if (current == null || current.Type == JTokenType.Null)
                     {
                         donationSettings[defaultProperty.Name] = defaultProperty.Value.DeepClone();
                     }

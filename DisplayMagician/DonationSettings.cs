@@ -1,11 +1,10 @@
 using DisplayMagicianShared;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Text;
-using System.Windows.Forms;
 
 namespace DisplayMagician
 {
@@ -31,6 +30,7 @@ namespace DisplayMagician
         private int _numberOfStartsSinceLastDonationButtonAnimation = 0;
         private int _numberOfStartsSinceLastDonationForm = 0;
         private int _numberOfTimesRun = 0;
+        private bool _saveAllowed = true;
 
         public DateTime LastDonationDate
         {
@@ -122,118 +122,79 @@ namespace DisplayMagician
 
         public static DonationSettings LoadSettings()
         {
-            DonationSettings donationSettings = null;
-
-            if (File.Exists(DonationSettingsStorageJsonFullFileName))
+            try
             {
-                string json = "";
-                List<string> jsonErrors = new List<string>();
+                DonationSettings saved = AtomicFile.ReadWithBackup(DonationSettingsStorageJsonFullFileName,
+                    Encoding.Unicode, ReadSettings, _ => true);
+                if (saved != null)
+                    return saved;
 
-                try
-                {
-                    json = File.ReadAllText(DonationSettingsStorageJsonFullFileName, Encoding.Unicode);
-                }
-                catch (Exception ex)
-                {
-                    logger.Error(ex, $"DonationSettings/LoadSettings: Tried to read the JSON file {DonationSettingsStorageJsonFullFileName} to memory from disk but File.ReadAllText threw an exception.");
-                }
-
-                if (!string.IsNullOrWhiteSpace(json))
-                {
-                    try
-                    {
-                        JsonSerializerSettings serializerSettings = new JsonSerializerSettings
-                        {
-                            MissingMemberHandling = MissingMemberHandling.Ignore,
-                            NullValueHandling = NullValueHandling.Ignore,
-                            DefaultValueHandling = DefaultValueHandling.Populate,
-                            TypeNameHandling = TypeNameHandling.Auto,
-                            SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                            ObjectCreationHandling = ObjectCreationHandling.Replace,
-                            Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                            {
-                                jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                                args.ErrorContext.Handled = true;
-                            },
-                        };
-
-                        DonationSettingsFile donationSettingsFile = JsonConvert.DeserializeObject<DonationSettingsFile>(json, serializerSettings);
-                        donationSettings = donationSettingsFile.DonationSettings;
-                    }
-                    catch (JsonReaderException ex)
-                    {
-                        SharedLogger.logger.Error(ex, $"DonationSettings/LoadSettings: JSONReaderException while trying to process the Donation Settings file {DonationSettingsStorageJsonFullFileName}.");
-                        MessageBox.Show($"The Donation Settings file {DonationSettingsStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.", "Error loading the Donation Settings", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
-                    catch (Exception ex)
-                    {
-                        SharedLogger.logger.Error(ex, $"DonationSettings/LoadSettings: Tried to parse the JSON in the Donation Settings file {DonationSettingsStorageJsonFullFileName} but JsonConvert threw an exception.");
-                        MessageBox.Show($"The Donation Settings file {DonationSettingsStorageJsonFullFileName} contains a syntax error. Please check the file for correctness with a JSON validator.", "Error loading the Donation Settings", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
-
-                    foreach (string jsonError in jsonErrors)
-                    {
-                        SharedLogger.logger.Error($"DonationSettings/LoadSettings: {jsonError}");
-                    }
-                }
+                DonationSettings defaults = new DonationSettings();
+                defaults.SaveSettings();
+                return defaults;
             }
-
-            if (donationSettings == null)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is JsonException || ex is NotSupportedException)
             {
-                donationSettings = new DonationSettings();
-                donationSettings.SaveSettings();
+                logger.Warn(ex, $"DonationSettings/LoadSettings: Could not read {DonationSettingsStorageJsonFullFileName}. Using in-memory defaults and preserving the file.");
+                return new DonationSettings { _saveAllowed = false };
             }
+        }
 
-            return donationSettings;
+        internal static JObject ReadSettingsDocument(string json)
+        {
+            JObject document = JObject.Parse(json);
+            string version = document.GetValue(nameof(DonationSettingsFile.DonationSettingsFileVersion), StringComparison.OrdinalIgnoreCase)?.ToString();
+            if (!string.IsNullOrWhiteSpace(version) && version != CurrentDonationSettingsFileVersion)
+                throw new NotSupportedException($"Unsupported donation settings version {version}.");
+            if (document.GetValue(nameof(DonationSettingsFile.DonationSettings), StringComparison.OrdinalIgnoreCase) is not JObject)
+                throw new InvalidDataException("The file did not contain a donation settings object.");
+            return document;
+        }
+
+        private static DonationSettings ReadSettings(string json)
+        {
+            JsonSerializerSettings settings = new JsonSerializerSettings
+            {
+                NullValueHandling = NullValueHandling.Ignore,
+                DefaultValueHandling = DefaultValueHandling.Populate,
+                TypeNameHandling = TypeNameHandling.Auto,
+                SerializationBinder = DisplayMagicianSerializationBinder.Instance,
+                ObjectCreationHandling = ObjectCreationHandling.Replace,
+            };
+            DonationSettingsFile file = ReadSettingsDocument(json).ToObject<DonationSettingsFile>(JsonSerializer.Create(settings));
+            return file.DonationSettings ?? throw new InvalidDataException("The file did not contain a donation settings object.");
         }
 
         public bool SaveSettings()
         {
-            logger.Debug($"DonationSettings/SaveSettings: Attempting to save the donation settings to {DonationSettingsStorageJsonFullFileName}.");
+            if (!_saveAllowed)
+                return false;
 
-            List<string> jsonErrors = new List<string>();
             try
             {
-                JsonSerializerSettings serializerSettings = new JsonSerializerSettings
-                {
-                    NullValueHandling = NullValueHandling.Include,
-                    DefaultValueHandling = DefaultValueHandling.Include,
-                    TypeNameHandling = TypeNameHandling.Auto,
-                    SerializationBinder = DisplayMagicianSerializationBinder.Instance,
-                    MissingMemberHandling = MissingMemberHandling.Error,
-                    ObjectCreationHandling = ObjectCreationHandling.Replace,
-                    Error = delegate (object sender, Newtonsoft.Json.Serialization.ErrorEventArgs args)
-                    {
-                        jsonErrors.Add($"JSON.net Error: {args.ErrorContext.Error.Source}:{args.ErrorContext.Error.StackTrace} - {args.ErrorContext.Error.Message} | InnerException:{args.ErrorContext.Error.InnerException?.Source}:{args.ErrorContext.Error.InnerException?.StackTrace} - {args.ErrorContext.Error.InnerException?.Message}");
-                        args.ErrorContext.Handled = true;
-                    },
-                };
-
-                DonationSettingsFile donationSettingsFile = new DonationSettingsFile
+                DonationSettingsFile file = new DonationSettingsFile
                 {
                     DonationSettingsFileVersion = CurrentDonationSettingsFileVersion,
                     LastUpdated = DateTime.UtcNow,
                     DonationSettings = this
                 };
-
-                string json = JsonConvert.SerializeObject(donationSettingsFile, Formatting.Indented, serializerSettings);
-                if (!string.IsNullOrWhiteSpace(json))
+                JsonSerializerSettings settings = new JsonSerializerSettings
                 {
-                    AtomicFile.WriteAllText(DonationSettingsStorageJsonFullFileName, json, Encoding.Unicode);
-                    return true;
-                }
+                    NullValueHandling = NullValueHandling.Include,
+                    DefaultValueHandling = DefaultValueHandling.Include,
+                    TypeNameHandling = TypeNameHandling.Auto,
+                    SerializationBinder = DisplayMagicianSerializationBinder.Instance,
+                    ObjectCreationHandling = ObjectCreationHandling.Replace,
+                };
+                string json = JsonConvert.SerializeObject(file, Formatting.Indented, settings);
+                AtomicFile.WriteAllText(DonationSettingsStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadSettings(candidate));
+                return true;
             }
             catch (Exception ex)
             {
-                logger.Error(ex, $"DonationSettings/SaveSettings: Exception attempting to save the donation settings to {DonationSettingsStorageJsonFullFileName}.");
+                logger.Error(ex, $"DonationSettings/SaveSettings: Could not save {DonationSettingsStorageJsonFullFileName}.");
+                return false;
             }
-
-            foreach (string jsonError in jsonErrors)
-            {
-                logger.Error($"DonationSettings/SaveSettings: {jsonError}");
-            }
-
-            return false;
         }
     }
 }

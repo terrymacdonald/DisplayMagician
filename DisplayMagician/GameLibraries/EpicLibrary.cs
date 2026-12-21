@@ -458,9 +458,9 @@ namespace DisplayMagician.GameLibraries
                     return false;
                 }
 
-                if (epicLauncherInstalledDat == null)
+                if (epicLauncherInstalledDat?.InstallationList == null)
                 {
-                    logger.Error($"EpicLibrary/LoadInstalledGames: The {localInstalledGameListFile} file could not be deserialized. There seems to be a problem with your Epic installation.");
+                    logger.Warn($"EpicLibrary/LoadInstalledGames: {localInstalledGameListFile} did not contain an installation list.");
                     return false;
                 }
 
@@ -502,7 +502,13 @@ namespace DisplayMagician.GameLibraries
 
                 foreach (LauncherInstalled.InstalledApp installedApp in epicLauncherInstalledDat.InstallationList)
                 {
-                    if (installedApp.AppName.StartsWith("UE_"))
+                    if (string.IsNullOrWhiteSpace(installedApp?.AppName))
+                    {
+                        logger.Warn($"EpicLibrary/LoadInstalledGames: Ignoring an installation with no app name in {localInstalledGameListFile}.");
+                        continue;
+                    }
+
+                    if (installedApp.AppName.StartsWith("UE_", StringComparison.Ordinal))
                     {
                         continue;
                     }
@@ -524,10 +530,18 @@ namespace DisplayMagician.GameLibraries
                         continue;
                     }
 
-                    // Extract the info into an EpicGame object                    
+                    string gameDirectory = string.IsNullOrWhiteSpace(installedAppManifest.InstallLocation)
+                        ? installedApp.InstallLocation : installedAppManifest.InstallLocation;
+                    if (string.IsNullOrWhiteSpace(gameDirectory) || string.IsNullOrWhiteSpace(installedAppManifest.LaunchExecutable))
+                    {
+                        logger.Warn($"EpicLibrary/LoadInstalledGames: Ignoring {installedApp.AppName} because its install directory or executable is missing.");
+                        continue;
+                    }
+
+                    // Extract the info into an EpicGame object
                     EpicGame epicGame = new EpicGame();
-                    epicGame.Name = installedAppManifest?.DisplayName ?? Path.GetFileName(installedApp.InstallLocation);
-                    epicGame.Directory = installedAppManifest?.InstallLocation ?? installedApp.InstallLocation;
+                    epicGame.Name = installedAppManifest.DisplayName ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(gameDirectory));
+                    epicGame.Directory = gameDirectory;
                     epicGame.Executable = installedAppManifest.LaunchExecutable;
                     epicGame.ExePath = Path.Combine(epicGame.Directory, installedAppManifest.LaunchExecutable);
                     epicGame.IconPath = epicGame.ExePath;

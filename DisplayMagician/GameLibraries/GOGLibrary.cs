@@ -494,9 +494,9 @@ namespace DisplayMagician.GameLibraries
                         continue;
                     }
 
-                    if (gogGameInfo == null)
+                    if (string.IsNullOrWhiteSpace(gogGameInfo?.gameId))
                     {
-                        logger.Warn($"GogLibrary/LoadInstalledGames: The {gogGameInfoFilename} file could not be deserialized. Skipping entry.");
+                        logger.Warn($"GogLibrary/LoadInstalledGames: {gogGameInfoFilename} did not contain a game ID. Skipping entry.");
                         continue;
                     }
 
@@ -528,7 +528,7 @@ namespace DisplayMagician.GameLibraries
 
                         GogGame gogGame = new GogGame();
                         gogGame.Id = gogGameInfo.gameId;
-                        gogGame.Name = gogGameInfo.name;
+                        gogGame.Name = gogGameInfo.name ?? gameID;
                         gogGame.Directory = gameDirectory;
                         gogGame.Executable = GogGalaxyGameKey.GetValue("exeFile", "").ToString();
                         gogGame.ExePath = gameExePath;

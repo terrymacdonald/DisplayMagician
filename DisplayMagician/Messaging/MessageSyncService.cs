@@ -841,14 +841,18 @@ namespace DisplayMagician.Messaging
         private static MessageStoreDocument ReadStore(string json)
         {
             JObject document = JObject.Parse(json);
+            int? version = document.GetValue("schemaVersion", StringComparison.OrdinalIgnoreCase)?.ToObject<int?>();
+            if (version > CurrentSchemaVersion)
+                throw new NotSupportedException($"Message index schema {version} is newer than supported schema {CurrentSchemaVersion}.");
+
             MessageStoreDocument store = document.ToObject<MessageStoreDocument>();
-            if (store?.SchemaVersion > CurrentSchemaVersion)
-                throw new NotSupportedException($"Message index schema {store.SchemaVersion} is newer than supported schema {CurrentSchemaVersion}.");
             if (store == null || document.GetValue("messages", StringComparison.OrdinalIgnoreCase) is not JArray
                 || store.Messages == null || store.Messages.Any(message => message == null || !Guid.TryParse(message.Id, out _)
                     || string.IsNullOrWhiteSpace(message.MarkdownFileName) || Path.GetFileName(message.MarkdownFileName) != message.MarkdownFileName
                     || Path.GetExtension(message.MarkdownFileName).ToLowerInvariant() is not (".md" or ".html" or ".htm")))
                 throw new InvalidDataException("The message index contains invalid message records.");
+            foreach (LocalMessage message in store.Messages)
+                message.Vendors ??= new List<string>();
             return store;
         }
 

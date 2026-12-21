@@ -538,16 +538,22 @@ namespace DisplayMagician.GameLibraries
                 {
                     try
                     {
-                        var gameCollection = ProtoBuf.Serializer.Deserialize<UplayCachedGameCollection>(file).Games;
+                        var gameCollection = ProtoBuf.Serializer.Deserialize<UplayCachedGameCollection>(file)?.Games;
+                        if (gameCollection == null)
+                        {
+                            logger.Warn($"UplayLibrary/LoadInstalledGames: No game collection in {uplayConfigFilePath}.");
+                            return false;
+                        }
+
                         foreach (var item in gameCollection)
                         {
-                            if (!String.IsNullOrEmpty(item.GameInfo))
+                            if (!String.IsNullOrEmpty(item?.GameInfo))
                             {
                                 ProductInformation productInfo;
                                 try
                                 {
                                     productInfo = deserializer.Deserialize<ProductInformation>(item.GameInfo);
-                                    var root = productInfo.root;
+                                    var root = productInfo?.root;
 
                                     string gameId = ""; 
                                     string gameName = "";
@@ -555,17 +561,11 @@ namespace DisplayMagician.GameLibraries
                                     string gameIconPath = "";
 
                                     string currentLang = CultureInfo.CurrentCulture.Name;                                    
-                                    foreach (var lang in productInfo.localizations)
+                                    if (productInfo?.localizations != null)
                                     {
-                                        if (lang.Key.Equals(currentLang))
-                                        {
-                                            gameName = lang.Value.l1;
-                                            break;
-                                        }
-                                    }
-                                    if (String.IsNullOrEmpty(gameName) && productInfo.localizations.ContainsKey("default"))
-                                    {
-                                        gameName = productInfo.localizations["default"].l1;
+                                        gameName = productInfo.localizations.GetValueOrDefault(currentLang)?.l1;
+                                        if (String.IsNullOrEmpty(gameName))
+                                            gameName = productInfo.localizations.GetValueOrDefault("default")?.l1;
                                     }
 
                                     if (root?.start_game != null)
@@ -575,7 +575,7 @@ namespace DisplayMagician.GameLibraries
                                             foreach (var executable in root.start_game.online.executables)
                                             {
                                                 string exePath = "";
-                                                if (!String.IsNullOrEmpty(executable.path?.relative))
+                                                if (!String.IsNullOrEmpty(executable?.path?.relative))
                                                 {
                                                     if (executable.working_directory?.register != null && executable.working_directory.register.StartsWith("HKEY_LOCAL_MACHINE"))
                                                     {
@@ -633,7 +633,7 @@ namespace DisplayMagician.GameLibraries
                                             foreach (var executable in root.start_game.offline.executables)
                                             {
                                                 string exePath = "";
-                                                if (!String.IsNullOrEmpty(executable.path?.relative))
+                                                if (!String.IsNullOrEmpty(executable?.path?.relative))
                                                 {
                                                     if (executable.working_directory?.register != null && executable.working_directory.register.StartsWith("HKEY_LOCAL_MACHINE"))
                                                     {

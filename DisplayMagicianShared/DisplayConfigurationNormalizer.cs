@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using DisplayMagicianShared.Windows;
 
 namespace DisplayMagicianShared
 {
@@ -28,6 +29,11 @@ namespace DisplayMagicianShared
 
             var windowsDisplayConfig = profile.WindowsDisplayConfig;
             NormalizeValue(ref windowsDisplayConfig);
+            // Some profiles have source names with no saved monitor entries.
+            foreach (string sourceName in windowsDisplayConfig.DisplaySources.Keys.ToArray())
+            {
+                windowsDisplayConfig.DisplaySources[sourceName] ??= new List<DISPLAY_SOURCE>();
+            }
             profile.WindowsDisplayConfig = windowsDisplayConfig;
         }
 

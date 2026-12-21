@@ -323,7 +323,7 @@ namespace DisplayMagician
             set
             {
 
-                switch (value.ToLower())
+                switch (value?.ToLowerInvariant())
                 {
                     case "trace":
                         _logLevel = NLog.LogLevel.Trace.ToString();

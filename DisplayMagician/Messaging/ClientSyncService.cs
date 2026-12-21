@@ -39,6 +39,7 @@ namespace DisplayMagician.Messaging
         private readonly bool _testMode;
         private readonly string _testSchedulePath;
         private readonly TestSchedule _testSchedule;
+        private readonly bool _canSaveTestSchedule = true;
         private readonly SemaphoreSlim _syncGate = new SemaphoreSlim(1, 1);
         private Task<ClientSyncResult> _activeSyncTask;
 
@@ -54,18 +55,12 @@ namespace DisplayMagician.Messaging
                 _testSchedulePath = Path.Combine(Program.TestSyncPath, "Schedule.json");
                 try
                 {
-                    if (File.Exists(_testSchedulePath))
-                    {
-                        TestSchedule saved = JsonConvert.DeserializeObject<TestSchedule>(File.ReadAllText(_testSchedulePath));
-                        if (saved?.SchemaVersion == 1)
-                            _testSchedule = saved;
-                        else
-                            _logger.Warn($"ClientSyncService/ClientSyncService: Invalid test schedule at {_testSchedulePath}.");
-                    }
+                    _testSchedule = AtomicFile.ReadWithBackup(_testSchedulePath, Encoding.UTF8, ReadTestSchedule, _ => true);
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is NotSupportedException)
                 {
-                    _logger.Warn(ex, $"ClientSyncService/ClientSyncService: Could not read test schedule at {_testSchedulePath}.");
+                    _canSaveTestSchedule = false;
+                    _logger.Warn(ex, $"ClientSyncService/ClientSyncService: Could not read test schedule at {_testSchedulePath}. Using an in-memory schedule and preserving the file.");
                 }
                 _testSchedule ??= new TestSchedule();
             }
@@ -86,6 +81,15 @@ namespace DisplayMagician.Messaging
             public DateTime? NextSyncUtc { get; set; }
             public DateTime? LastSuccessfulSyncUtc { get; set; }
             public int ConsecutiveFailures { get; set; }
+        }
+
+        private static TestSchedule ReadTestSchedule(string json)
+        {
+            JObject document = JObject.Parse(json);
+            int? version = document.GetValue(nameof(TestSchedule.SchemaVersion), StringComparison.OrdinalIgnoreCase)?.ToObject<int?>();
+            if (version.HasValue && version.Value != 1)
+                throw new NotSupportedException($"Unsupported test schedule version {version}.");
+            return document.ToObject<TestSchedule>();
         }
 
         public Task<ClientSyncResult> RunAsync(bool manual, string appVersion, CancellationToken cancellationToken)
@@ -347,11 +351,15 @@ namespace DisplayMagician.Messaging
                 if (lastSuccess.HasValue)
                     _testSchedule.LastSuccessfulSyncUtc = lastSuccess;
             }
+            if (!_canSaveTestSchedule)
+                return;
+
             try
             {
-                AtomicFile.WriteAllText(_testSchedulePath, JsonConvert.SerializeObject(_testSchedule, Formatting.Indented), Encoding.UTF8);
+                AtomicFile.WriteAllText(_testSchedulePath, JsonConvert.SerializeObject(_testSchedule, Formatting.Indented),
+                    Encoding.UTF8, json => ReadTestSchedule(json));
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is NotSupportedException)
             {
                 _logger.Warn(ex, $"ClientSyncService/SaveSchedule: Could not persist the test schedule at {_testSchedulePath}.");
             }

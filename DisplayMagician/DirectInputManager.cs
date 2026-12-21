@@ -1,5 +1,6 @@
 ﻿using DisplayMagician.UIForms;
 using DisplayMagicianShared;
+using Newtonsoft.Json;
 using NLog;
 using NLog.Targets;
 using SharpGen.Runtime;
@@ -33,10 +34,13 @@ namespace DisplayMagician
     public struct HotkeyKeyboard
     {
         public string Description;
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Include)]
         public List<Key> KeyCodes; // List of keys in the combination
         public HotkeyTask Task;
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Include)]
         public string UUID; // profile or shortcut UUID
 
+        [JsonConstructor]
         public HotkeyKeyboard()
         {
             Description = string.Empty;
@@ -102,10 +106,13 @@ namespace DisplayMagician
     public struct HotkeyJoystick
     {
         public string Description;
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Include)]
         public List<JoystickButton> Buttons;
         public HotkeyTask Task;
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Include)]
         public string UUID; // profile or shortcut UUID
 
+        [JsonConstructor]
         public HotkeyJoystick()
         {
             Description = string.Empty;

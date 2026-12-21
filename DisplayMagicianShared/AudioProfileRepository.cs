@@ -648,6 +648,11 @@ namespace DisplayMagicianShared
 
         private static List<AudioProfileItem> ReadAudioProfiles(string json)
         {
+            JObject document = JObject.Parse(json);
+            string version = document.GetValue(nameof(AudioProfileFile.AudioProfileFileVersion), StringComparison.OrdinalIgnoreCase)?.ToString();
+            if (!string.IsNullOrWhiteSpace(version) && version != _audioProfileFileVersion)
+                throw new NotSupportedException($"Unsupported audio profile file version {version}.");
+
             JsonSerializerSettings settings = new JsonSerializerSettings
             {
                 MissingMemberHandling = MissingMemberHandling.Ignore,
@@ -657,9 +662,17 @@ namespace DisplayMagicianShared
                 SerializationBinder = DisplayMagicianSerializationBinder.Instance,
                 ObjectCreationHandling = ObjectCreationHandling.Replace
             };
-            List<AudioProfileItem> profiles = JsonConvert.DeserializeObject<AudioProfileFile>(json, settings).AudioProfiles;
+            List<AudioProfileItem> profiles = document.ToObject<AudioProfileFile>(JsonSerializer.Create(settings)).AudioProfiles;
             if (profiles == null || profiles.Any(profile => profile == null))
                 throw new InvalidDataException("The Audio Profiles file did not contain a valid profile collection.");
+
+            foreach (AudioProfileItem profile in profiles)
+            {
+                profile.WindowsAudioConfig.EnsureDefaults();
+                if (profile.WindowsAudioConfig.EndpointVisibilities.RemoveAll(endpoint => endpoint == null) > 0)
+                    SharedLogger.logger.Warn($"AudioProfileRepository/ReadAudioProfiles: Ignored null audio endpoint visibility entries in {profile.Name}.");
+            }
+
             return profiles;
         }
 

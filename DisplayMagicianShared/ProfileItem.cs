@@ -113,18 +113,20 @@ namespace DisplayMagicianShared
 
             public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer)
             {
-                string image = (string)reader.Value;
+                if (reader.TokenType == JsonToken.Null || reader.Value is string { Length: 0 })
+                    return null;
+                if (reader.Value is not string image)
+                    throw new JsonSerializationException($"Expected a saved bitmap string at {reader.Path}.");
 
-                if (string.IsNullOrEmpty(image)) 
-                { 
-                    return (Bitmap)default(Bitmap);
-                }
-
-                byte[] byteBuffer = Convert.FromBase64String(image);
-                using (MemoryStream memoryStream = new MemoryStream(byteBuffer))
-                using (Image decodedImage = Image.FromStream(memoryStream))
+                try
                 {
+                    using MemoryStream memoryStream = new MemoryStream(Convert.FromBase64String(image));
+                    using Image decodedImage = Image.FromStream(memoryStream);
                     return new Bitmap(decodedImage);
+                }
+                catch (Exception ex) when (ex is FormatException || ex is ArgumentException)
+                {
+                    throw new JsonSerializationException($"Could not decode the saved bitmap at {reader.Path}.", ex);
                 }
             }
 
