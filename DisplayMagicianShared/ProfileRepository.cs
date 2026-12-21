@@ -5,6 +5,7 @@ using IconLib;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using DisplayMagicianShared.AMD;
@@ -582,8 +583,7 @@ namespace DisplayMagicianShared
                 if (matches.Count != 1)
                     return false;
 
-                JsonSerializer serializer = JsonSerializer.Create(ProfileWriteSettings());
-                if (!JToken.DeepEquals(JObject.FromObject(profiles[matches[0]], serializer), JObject.FromObject(original, serializer)))
+                if (original.SavedProfileRevision == null || profiles[matches[0]].SavedProfileRevision != original.SavedProfileRevision)
                 {
                     SharedLogger.logger.Warn($"ProfileRepository/UpdateSavedProfile: {original.Name} ({original.UUID}) changed on disk before the edit was saved.");
                     return false;
@@ -836,8 +836,16 @@ namespace DisplayMagicianShared
             List<ProfileItem> profiles = root.ToObject<ProfileFile>(serializer).Profiles;
             if (profiles == null || profiles.Any(profile => profile == null))
                 throw new InvalidDataException("The Display Profiles file did not contain a valid profile collection.");
-            foreach (ProfileItem profile in profiles)
-                DisplayConfigurationNormalizer.Normalize(profile);
+            // Bitmap and driver data can change when re-encoded. Compare the persisted profile instead.
+            if (((JObject)root).GetValue(nameof(ProfileFile.Profiles), StringComparison.OrdinalIgnoreCase) is not JArray entries
+                || entries.Count != profiles.Count)
+                throw new InvalidDataException("The Display Profiles file did not contain a valid profile array.");
+            for (int i = 0; i < profiles.Count; i++)
+            {
+                string entry = entries[i].ToString(Formatting.None);
+                profiles[i].SavedProfileRevision = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(entry)));
+                DisplayConfigurationNormalizer.Normalize(profiles[i]);
+            }
             return profiles;
         }
 
@@ -1025,10 +1033,19 @@ namespace DisplayMagicianShared
                     Profiles = staged
                 };
                 string json = JsonConvert.SerializeObject(file, Formatting.None, ProfileWriteSettings());
+                List<ProfileItem> written = null;
                 AtomicFile.WriteAllText(_profileStorageJsonFullFileName, json, AtomicFile.JsonEncoding,
-                    candidate => ReadProfiles(candidate), preserveBackup: PreserveUnrecognizedProfileBackup());
+                    candidate =>
+                    {
+                        List<ProfileItem> validated = ReadProfiles(candidate);
+                        // AtomicFile validates the new file first, then the previous file for backup.
+                        written ??= validated;
+                    }, preserveBackup: PreserveUnrecognizedProfileBackup());
                 for (int i = 0; i < staged.Count; i++)
+                {
                     latest[i].WallpaperConfiguration = staged[i].WallpaperConfiguration;
+                    latest[i].SavedProfileRevision = written[i].SavedProfileRevision;
+                }
                 _allProfiles = latest;
                 _loadedProfileJson = json;
                 _loadedProfileFileStamp = GetProfileFileStamp();

@@ -78,6 +78,8 @@ namespace DisplayMagicianShared
     {
         private static List<ProfileItem> _allSavedProfiles = new List<ProfileItem>();
         private ProfileIcon _profileIcon;
+        [JsonIgnore]
+        internal string SavedProfileRevision { get; set; }
         private Bitmap _profileBitmap, _profileShortcutBitmap;
         private List<string> _profileDisplayIdentifiers = new List<string>();
         private List<ScreenPosition> _screens = new List<ScreenPosition>();
@@ -677,7 +679,10 @@ namespace DisplayMagicianShared
         public virtual bool CopyTo(ProfileItem profile, bool overwriteId = true)
         {
             if (overwriteId == true)
+            {
                 profile.UUID = UUID;
+                profile.SavedProfileRevision = SavedProfileRevision;
+            }
 
             // Copy all our profile data over to the other profile
             profile.Name = Name;
