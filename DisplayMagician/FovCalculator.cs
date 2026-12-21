@@ -892,61 +892,69 @@ namespace DisplayMagician
 
         public static string CreateTxtResults()
         {
-            string output = "";
-
-            foreach (var game in Games)
+            var output = new StringBuilder();
+            foreach (GameFovDetail game in Games)
             {
-                if (String.IsNullOrEmpty(game.GamePublisher))
-                {
-                    output += $"Game: {game.GameName}\n";
-                }
-                else
-                {
-                    output += $"Game: {game.GameName} ({game.GamePublisher})\n";
-                }
-                output += $"URL: {game.GameURL}\n";
+                output.Append($"Game: {game.GameName}");
+                if (!string.IsNullOrEmpty(game.GamePublisher))
+                    output.Append($" ({game.GamePublisher})");
+                output.Append($"\nURL: {game.GameURL}\n");
 
-                if (game.FovType == FovType.HorizontalFOVDegrees)
-                {
-                    output += $"Horizontal FOV (Degrees): {game.ResultDegrees}\n";
-                }
-                else if (game.FovType == FovType.VerticalFOVDegrees)
-                {
-                    output += $"Vertical FOV (Degrees): {game.ResultDegrees}\n";
-                }
-                else if (game.FovType == FovType.HorizontalFOVRadians)
-                {
-                    output += $"Horizontal FOV (Radians): {game.ResultRadians}\n";
-                }
-                else if (game.FovType == FovType.HorizontalFOVBaseSteps)
-                {
-                    if (game.ResultBaseSteps > 0)
-                    {
-                        output += $"Horizontal FOV (Steps from center): +{game.ResultBaseSteps}\n";
-                    }
-                    else if (game.ResultBaseSteps < 0)
-                    {
-                        output += $"Horizontal FOV (Steps from center): -{game.ResultBaseSteps}\n";
-                    }
-                    else
-                    {
-                        output += $"Horizontal FOV (Steps from center): {game.ResultBaseSteps}\n";
-                    }
+                var (label, value) = GetGameResult(game);
+                if (label != null)
+                    output.Append($"{label}: {value}\n");
 
-                }
-                else if (game.FovType == FovType.VerticalFOVTimes)
-                {
-                    output += $"Vertical FOV (Times): {game.ResultTimes}\n";
-                }
-                else if (game.FovType == FovType.TripleScreenAngle)
-                {
-                    output += $"Triple Screen Angle (Degrees): {game.ResultDegrees}\n";
-                }
-                output += $"Instructions: {game.Instructions}\n\n";
-                output += $"----------------------------------------------\n\n";
+                output.Append($"Instructions: {game.Instructions}\n\n");
+                output.Append("----------------------------------------------\n\n");
             }
 
-            return output;
+            return output.ToString();
+        }
+
+        internal static string CreateMarkdownResults()
+        {
+            var output = new StringBuilder();
+            foreach (GameFovDetail game in Games)
+            {
+                output.AppendLine($"## {game.GameName}").AppendLine();
+
+                var (label, value) = GetGameResult(game);
+                if (label != null)
+                    output.AppendLine($"**{label}:** {value}").AppendLine();
+
+                if (!string.IsNullOrWhiteSpace(game.Instructions))
+                    output.AppendLine(game.Instructions).AppendLine();
+
+                if (!string.IsNullOrWhiteSpace(game.GamePublisher))
+                    output.Append(game.GamePublisher);
+
+                if (Uri.TryCreate(game.GameURL, UriKind.Absolute, out Uri gameUrl)
+                    && (gameUrl.Scheme == Uri.UriSchemeHttps || gameUrl.Scheme == Uri.UriSchemeHttp))
+                {
+                    if (!string.IsNullOrWhiteSpace(game.GamePublisher))
+                        output.Append(" · ");
+                    output.Append($"[Game page](<{gameUrl.AbsoluteUri}>)");
+                }
+
+                output.AppendLine().AppendLine();
+            }
+
+            return output.ToString();
+        }
+
+        private static (string Label, string Value) GetGameResult(GameFovDetail game)
+        {
+            return game.FovType switch
+            {
+                FovType.HorizontalFOVDegrees => ("Horizontal FOV (Degrees)", game.ResultDegrees.ToString()),
+                FovType.VerticalFOVDegrees => ("Vertical FOV (Degrees)", game.ResultDegrees.ToString()),
+                FovType.HorizontalFOVRadians => ("Horizontal FOV (Radians)", game.ResultRadians.ToString()),
+                FovType.HorizontalFOVBaseSteps => ("Horizontal FOV (Steps from center)",
+                    game.ResultBaseSteps > 0 ? $"+{game.ResultBaseSteps}" : game.ResultBaseSteps.ToString()),
+                FovType.VerticalFOVTimes => ("Vertical FOV (Times)", game.ResultTimes.ToString()),
+                FovType.TripleScreenAngle => ("Triple Screen Angle (Degrees)", game.ResultDegrees.ToString()),
+                _ => (null, null)
+            };
         }
 
         /*public static string SaveRtfResultsFile()

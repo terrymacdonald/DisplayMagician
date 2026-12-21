@@ -64,10 +64,12 @@ namespace DisplayMagician.UIForms
             btn_save = new System.Windows.Forms.Button();
             lbl_results = new System.Windows.Forms.Label();
             rtb_results = new System.Windows.Forms.RichTextBox();
+            web_results = new Microsoft.Web.WebView2.WinForms.WebView2();
             lbl_title = new System.Windows.Forms.Label();
             lbl_about_fov = new System.Windows.Forms.Label();
             pnl_fov.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)split_fov).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)web_results).BeginInit();
             split_fov.Panel1.SuspendLayout();
             split_fov.Panel2.SuspendLayout();
             split_fov.SuspendLayout();
@@ -147,6 +149,7 @@ namespace DisplayMagician.UIForms
             split_fov.Panel2.Controls.Add(lbl_htitle);
             split_fov.Panel2.Controls.Add(btn_save);
             split_fov.Panel2.Controls.Add(lbl_results);
+            split_fov.Panel2.Controls.Add(web_results);
             split_fov.Panel2.Controls.Add(rtb_results);
             split_fov.Size = new System.Drawing.Size(1518, 685);
             split_fov.SplitterDistance = 829;
@@ -556,13 +559,26 @@ namespace DisplayMagician.UIForms
             // rtb_results
             // 
             rtb_results.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            rtb_results.BackColor = System.Drawing.Color.White;
             rtb_results.Location = new System.Drawing.Point(14, 60);
             rtb_results.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             rtb_results.Name = "rtb_results";
+            rtb_results.ReadOnly = true;
             rtb_results.Size = new System.Drawing.Size(652, 535);
             rtb_results.TabIndex = 13;
             rtb_results.Text = "";
             // 
+            // web_results
+            //
+            web_results.AllowExternalDrop = false;
+            web_results.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            web_results.DefaultBackgroundColor = System.Drawing.Color.White;
+            web_results.Location = new System.Drawing.Point(14, 60);
+            web_results.Name = "web_results";
+            web_results.Size = new System.Drawing.Size(652, 535);
+            web_results.TabIndex = 13;
+            web_results.Visible = false;
+            //
             // lbl_title
             // 
             lbl_title.Anchor = System.Windows.Forms.AnchorStyles.Top;
@@ -611,6 +627,8 @@ namespace DisplayMagician.UIForms
             StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             Text = "Field of View (FOV) Calculator";
             Load += FovCalcForm_Load;
+            Shown += FovCalcForm_Shown;
+            ((System.ComponentModel.ISupportInitialize)web_results).EndInit();
             pnl_fov.ResumeLayout(false);
             split_fov.Panel1.ResumeLayout(false);
             split_fov.Panel1.PerformLayout();
@@ -655,6 +673,7 @@ namespace DisplayMagician.UIForms
         private System.Windows.Forms.Label lbl_aspect_ratio_separator;
         private System.Windows.Forms.Label lbl_results;
         private System.Windows.Forms.RichTextBox rtb_results;
+        private Microsoft.Web.WebView2.WinForms.WebView2 web_results;
         private System.Windows.Forms.Label lbl_vresult;
         private System.Windows.Forms.Label lbl_vtitle;
         private System.Windows.Forms.Label lbl_hresult;

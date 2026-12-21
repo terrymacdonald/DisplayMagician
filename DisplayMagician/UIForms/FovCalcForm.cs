@@ -12,6 +12,7 @@ using DisplayMagician;
 using DisplayMagician.Processes;
 using DisplayMagicianShared;
 using DisplayMagicianShared.Windows;
+using Microsoft.Web.WebView2.Core;
 using Microsoft.WindowsAPICodePack.Win32Native;
 using static DisplayMagician.WindowsThumbnailProvider;
 
@@ -19,9 +20,12 @@ namespace DisplayMagician.UIForms
 {
     public partial class FovCalcForm : DisplayMagicianForm
     {   
-        
+        private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
         private ScreenLayout _screenLayout = ScreenLayout.TripleScreen;
         private bool _formLoaded = false;
+        private Func<string, Task<bool>> _navigateResults;
+        private string _resultsMarkdown;
+        private int _resultsRenderVersion;
 
         public FovCalcForm()
         {
@@ -265,22 +269,100 @@ namespace DisplayMagician.UIForms
             // Now actually do the calculation!
             FovCalculator.CalculateFOV();
 
-            //rtb_results.Text = FovCalculator.PrintResultsToString();
             try
             {
-                //rtb_results.Rtf = FovCalculator.CreateRtfResults();
                 rtb_results.Text = FovCalculator.CreateTxtResults();
+                string markdown = FovCalculator.CreateMarkdownResults();
+                if (!string.Equals(_resultsMarkdown, markdown, StringComparison.Ordinal))
+                {
+                    _resultsMarkdown = markdown;
+                    _ = RenderResultsAsync();
+                }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                _resultsMarkdown = null;
+                _resultsRenderVersion++;
                 rtb_results.Text = "System Error creating the Results. Please log an issue at https://github.com/terrymacdonald/DisplayMagician/issues/new.";
+                ShowTextResults();
+                logger.Warn(ex, "FovCalcForm/RunFovCalculation: Could not format the FOV results.");
             }
 
             lbl_hresult.Text = FovCalculator.ResultHorizontalDegrees.ToString();
             lbl_vresult.Text = FovCalculator.ResultVerticalDegrees.ToString();
 
         }
-      
+
+        private async void FovCalcForm_Shown(object sender, EventArgs e)
+        {
+            try
+            {
+                var navigate = await MessageContentRenderer.InitializeAsync(web_results);
+                if (IsDisposed || Disposing || !Visible)
+                    return;
+
+                web_results.CoreWebView2.ProcessFailed += WebResults_ProcessFailed;
+                _navigateResults = navigate;
+                await RenderResultsAsync();
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed && !Disposing)
+                    logger.Warn(ex, "FovCalcForm/FovCalcForm_Shown: Could not initialize the Markdown results view. Showing text.");
+            }
+        }
+
+        private async Task RenderResultsAsync()
+        {
+            if (_navigateResults == null || _resultsMarkdown == null)
+                return;
+
+            int version = ++_resultsRenderVersion;
+            try
+            {
+                string html = MessageContentRenderer.CreateDocument(_resultsMarkdown, "md");
+                bool rendered = await _navigateResults(html).WaitAsync(TimeSpan.FromSeconds(15));
+                if (IsDisposed || Disposing || !Visible || version != _resultsRenderVersion)
+                    return;
+
+                if (rendered)
+                {
+                    web_results.Show();
+                    rtb_results.Hide();
+                }
+                else
+                {
+                    ShowTextResults();
+                    logger.Warn("FovCalcForm/RenderResultsAsync: WebView2 could not display the FOV results. Showing text.");
+                }
+            }
+            catch (Exception ex)
+            {
+                if (IsDisposed || Disposing || version != _resultsRenderVersion)
+                    return;
+
+                ShowTextResults();
+                logger.Warn(ex, "FovCalcForm/RenderResultsAsync: Could not display Markdown FOV results. Showing text.");
+            }
+        }
+
+        private void WebResults_ProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
+        {
+            if (IsDisposed || Disposing || _navigateResults == null ||
+                e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited))
+                return;
+
+            _navigateResults = null;
+            _resultsRenderVersion++;
+            ShowTextResults();
+            logger.Warn($"FovCalcForm/WebResults_ProcessFailed: {e.ProcessFailedKind} ({e.Reason}). Showing text.");
+        }
+
+        private void ShowTextResults()
+        {
+            web_results.Hide();
+            rtb_results.Show();
+        }
 
         private void cmb_aspect_ratio_SelectedIndexChanged(object sender, EventArgs e)
         {
