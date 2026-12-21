@@ -11,7 +11,7 @@ namespace DisplayMagicianShared
 {
     public class ProfileIcon
     {
-
+        private const int ShortcutOverlayMaxSize = 256;
         private ProfileItem _profile;
 
         public ProfileIcon(ProfileItem profile, int paddingX = 100, int paddingY = 100)
@@ -129,23 +129,18 @@ namespace DisplayMagicianShared
 
         public Bitmap ToTightestBitmap(PixelFormat format = PixelFormat.Format32bppArgb)
         {
-            if (_profile.Screens.Count == 0)
-            {
-                return new Bitmap(0, 0);
-            }
-
             var viewSize = CalculateViewSize(_profile.Screens, 0, 0);
+            Size size = GetShortcutOverlaySize(Size.Truncate(viewSize.Size));
+            return ToTightestBitmap(size.Width, size.Height, format);
+        }
 
-            var bitmap = new Bitmap((int)viewSize.Width, (int)viewSize.Height, format);
-            bitmap.MakeTransparent();
+        internal static Size GetShortcutOverlaySize(Size size)
+        {
+            if (size.Width <= ShortcutOverlayMaxSize && size.Height <= ShortcutOverlayMaxSize)
+                return size;
 
-            using (var g = Graphics.FromImage(bitmap))
-            {
-                g.SmoothingMode = SmoothingMode.HighQuality;
-                DrawDisplayLayout(g, (int)viewSize.Width, (int)viewSize.Height, false);
-            }
-
-            return bitmap;
+            Size fitted = ResizeDrawing.FitWithin(size, new Size(ShortcutOverlayMaxSize, ShortcutOverlayMaxSize));
+            return new Size(Math.Max(1, fitted.Width), Math.Max(1, fitted.Height));
         }
 
         public Bitmap ToTightestBitmap(int width, int height, PixelFormat format = PixelFormat.Format32bppArgb)
@@ -291,8 +286,8 @@ namespace DisplayMagicianShared
 
             var standPadding = maxHeight * 0.005f;
             maxHeight -= standPadding * 8;
-            var factor = Math.Min((maxWidth - 2 * standPadding - 1) / viewSize.Width,
-                (maxHeight - 2 * standPadding - 1) / viewSize.Height);
+            var factor = Math.Min(Math.Max(1, maxWidth - 2 * standPadding - 1) / viewSize.Width,
+                Math.Max(1, maxHeight - 2 * standPadding - 1) / viewSize.Height);
             g.ScaleTransform(factor, factor);
 
             // Make space for the stand

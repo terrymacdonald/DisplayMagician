@@ -104,6 +104,13 @@ namespace DisplayMagicianShared
         #region JsonConverterBitmap
         internal class CustomBitmapConverter : JsonConverter
         {
+            private readonly bool _isShortcutOverlay;
+
+            public CustomBitmapConverter(bool isShortcutOverlay)
+            {
+                _isShortcutOverlay = isShortcutOverlay;
+            }
+
             public override bool CanConvert(Type objectType)
             {
                 return true;
@@ -122,6 +129,9 @@ namespace DisplayMagicianShared
                 {
                     using MemoryStream memoryStream = new MemoryStream(Convert.FromBase64String(image));
                     using Image decodedImage = Image.FromStream(memoryStream);
+                    Size size = GetStoredSize(decodedImage);
+                    if (size != decodedImage.Size)
+                        return new Bitmap(decodedImage, size);
                     return new Bitmap(decodedImage);
                 }
                 catch (Exception ex) when (ex is FormatException || ex is ArgumentException)
@@ -134,10 +144,14 @@ namespace DisplayMagicianShared
             public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
             {
                 Bitmap bitmap = (Bitmap)value;
+                Size size = GetStoredSize(bitmap);
+                using Bitmap resized = size != bitmap.Size ? new Bitmap(bitmap, size) : null;
 
                 ImageConverter converter = new ImageConverter();
-                writer.WriteValue((byte[])converter.ConvertTo(bitmap, typeof(byte[])));
+                writer.WriteValue((byte[])converter.ConvertTo(resized ?? bitmap, typeof(byte[])));
             }
+
+            private Size GetStoredSize(Image image) => _isShortcutOverlay ? ProfileIcon.GetShortcutOverlaySize(image.Size) : image.Size;
 
             public static System.Drawing.Imaging.ImageFormat GetImageFormat(Bitmap bitmap)
             {
@@ -390,7 +404,7 @@ namespace DisplayMagicianShared
         public virtual bool HasDisplayDetectionAdvisory => UndetectedDisplayIdentifiers.Count > 0;
 
         [DefaultValue(default(Bitmap))]
-        [JsonConverter(typeof(CustomBitmapConverter))]
+        [JsonConverter(typeof(CustomBitmapConverter), false)]
         public virtual Bitmap ProfileBitmap
         {
             get
@@ -411,7 +425,7 @@ namespace DisplayMagicianShared
         }
 
         [DefaultValue(default(Bitmap))]
-        [JsonConverter(typeof(CustomBitmapConverter))]
+        [JsonConverter(typeof(CustomBitmapConverter), true)]
         public virtual Bitmap ProfileTightestBitmap
         {
             get
@@ -422,7 +436,6 @@ namespace DisplayMagicianShared
                         return _profileShortcutBitmap;
                     else
                     {
-                        //_profileShortcutBitmap = this.ProfileIcon.ToTightestBitmap();
                         _profileShortcutBitmap = this.ProfileIcon.ToTightestBitmap();
                         return _profileShortcutBitmap;
                     }
