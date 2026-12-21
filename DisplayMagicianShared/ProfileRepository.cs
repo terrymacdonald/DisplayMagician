@@ -751,13 +751,7 @@ namespace DisplayMagicianShared
             return RetireLegacyDisplayProfilesUnderLock(_profileStorageJsonFullFileName);
         }
 
-        public static bool RetirePrereleaseDisplayProfiles()
-        {
-            using IDisposable storageLock = AcquireProfileStorageLock();
-            return RetireLegacyDisplayProfilesUnderLock(_profileStorageJsonFullFileName, prereleaseOnly: true);
-        }
-
-        private static bool RetireLegacyDisplayProfilesUnderLock(string profileFile, bool prereleaseOnly = false)
+        private static bool RetireLegacyDisplayProfilesUnderLock(string profileFile)
         {
             bool retired = false;
             foreach (string path in new[] { profileFile, profileFile + ".bak" })
@@ -778,25 +772,17 @@ namespace DisplayMagicianShared
                     continue;
                 }
 
-                string version = (root as JObject)?["ProfileFileVersion"]?.ToString();
-                bool isPrerelease = version == "4";
-                if (prereleaseOnly && !isPrerelease)
+                if (root is not JObject wrapped || GetProfileFileVersion(wrapped) != "3")
                     continue;
 
-                JArray legacyProfiles = root as JArray;
-                if (root is JObject wrapped && version is "1" or "2" or "2.6" or "3" or "4")
-                {
-                    JToken entries = wrapped["Profiles"];
-                    legacyProfiles = entries as JArray ?? (entries as JObject)?["$values"] as JArray;
-                }
-
+                JToken entries = wrapped["Profiles"];
+                JArray legacyProfiles = entries as JArray ?? (entries as JObject)?["$values"] as JArray;
                 if (legacyProfiles == null || legacyProfiles.Any(entry => entry is not JObject))
                     continue;
 
-                string archiveLabel = isPrerelease ? "v4-prerelease" : "v3-legacy";
-                string backup = $"{path}.{archiveLabel}.bak";
+                string backup = $"{path}.v3-legacy.bak";
                 if (File.Exists(backup))
-                    backup = $"{path}.{archiveLabel}.{Guid.NewGuid():N}.bak";
+                    backup = $"{path}.v3-legacy.{Guid.NewGuid():N}.bak";
                 File.Move(path, backup);
                 retired = true;
                 SharedLogger.logger.Info($"ProfileRepository/RetireLegacyDisplayProfiles: Preserved legacy display profiles from {path} at {backup}.");
@@ -1139,8 +1125,7 @@ namespace DisplayMagicianShared
                 foreach (string backup in Directory.EnumerateFiles(AppProfileStoragePath, _profileStorageJsonFileName + "*.bak"))
                 {
                     // Legacy backups can still refer to cached wallpapers.
-                    string backupName = Path.GetFileName(backup);
-                    if (backupName.Contains(".v3-legacy.", StringComparison.Ordinal) || backupName.Contains(".v4-prerelease.", StringComparison.Ordinal))
+                    if (Path.GetFileName(backup).Contains(".v3-legacy.", StringComparison.Ordinal))
                         return;
                     CollectReferences(ReadProfiles(File.ReadAllText(backup, Encoding.Unicode)));
                 }

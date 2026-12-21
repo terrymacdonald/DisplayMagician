@@ -45,7 +45,7 @@ namespace DisplayMagician
     {
         #region Class Variables
         // Other constants that are useful
-        public const string CurrentProgramSettingsFileVersion = "8";
+        public const string CurrentProgramSettingsFileVersion = "4";
         public const string ProgramSettingsStorageJsonFileName = "Settings.json";
         public static string ProgramSettingsStorageJsonFullFileName = Path.Combine(Program.AppDataPath, ProgramSettingsStorageJsonFileName);
         public static string _programSettingsStorageJsonFullFileName = ProgramSettingsStorageJsonFullFileName;
@@ -603,11 +603,9 @@ namespace DisplayMagician
         {
             JObject root = JObject.Parse(json);
             string version = root["SettingsFileVersion"]?.ToString();
-            if (!string.IsNullOrEmpty(version) && (!int.TryParse(version, out int number) || number < 1 || number > int.Parse(CurrentProgramSettingsFileVersion)))
+            if (version != ConfigMigrationRunner.LegacyFileVersion && version != CurrentProgramSettingsFileVersion)
                 throw new InvalidDataException($"Unsupported settings file version {version}.");
             JToken settings = root["Settings"];
-            if (settings == null && root.Property("SettingsFileVersion") == null)
-                settings = root;
             if (settings is not JObject)
                 throw new InvalidDataException("The file did not contain a settings object.");
 

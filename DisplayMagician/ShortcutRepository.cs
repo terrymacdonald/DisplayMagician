@@ -63,7 +63,7 @@ namespace DisplayMagician
         //private static bool _cancelWait = false;
         // Other constants that are useful
         private static string AppShortcutStoragePath = Path.Combine(Program.AppDataPath, $"Shortcuts");
-        internal const string CurrentShortcutFileVersion = "7";
+        internal const string CurrentShortcutFileVersion = "4";
         private static string _shortcutFileVersion = CurrentShortcutFileVersion;
         private static string _shortcutStorageJsonFileName = "Shortcuts.json";
         private static string _shortcutStorageJsonFullFileName = Path.Combine(AppShortcutStoragePath, _shortcutStorageJsonFileName);
@@ -471,44 +471,19 @@ namespace DisplayMagician
 
         private static List<ShortcutItem> LoadShortcutFile(string fileName, Func<string, bool> confirmRestore, out bool legacyAssignmentsReset)
         {
-            string directory = Path.GetDirectoryName(fileName);
-            if (!File.Exists(fileName) && !File.Exists(fileName + ".bak")
-                && Directory.Exists(directory))
-            {
-                string legacyFile = Directory.EnumerateFiles(directory, "Shortcuts_*.json")
-                    .OrderByDescending(File.GetLastWriteTimeUtc)
-                    .ThenByDescending(path => path, StringComparer.OrdinalIgnoreCase)
-                    .FirstOrDefault();
-                if (legacyFile != null)
-                {
-                    AtomicFile.WriteAllText(fileName, File.ReadAllText(legacyFile, Encoding.Unicode),
-                        Encoding.Unicode, json => ReadShortcuts(json));
-                    logger.Info($"ShortcutRepository/LoadShortcuts: Copied legacy shortcuts from {legacyFile}.");
-                }
-            }
-
             List<ShortcutItem> shortcuts = AtomicFile.ReadWithBackup(fileName, Encoding.Unicode, ReadShortcuts, confirmRestore);
-
-            legacyAssignmentsReset = ConfigMigrationRunner.MigrateLegacyShortcuts(fileName);
-            ConfigMigrationRunner.MigrationResult migration = ConfigMigrationRunner.MigrateShortcutProgramDelays(fileName);
-            if (!migration.Success)
-                throw new InvalidDataException(migration.Message);
-
-            return shortcuts == null ? null : ReadShortcuts(File.ReadAllText(fileName, Encoding.Unicode));
+            legacyAssignmentsReset = shortcuts != null && ConfigMigrationRunner.MigrateLegacyShortcuts(fileName);
+            return legacyAssignmentsReset ? ReadShortcuts(File.ReadAllText(fileName, Encoding.Unicode)) : shortcuts;
         }
 
         private static List<ShortcutItem> ReadShortcuts(string json)
         {
-            JToken root = JToken.Parse(json);
-            JToken entries = root;
-            if (root is JObject file)
-            {
-                string version = file["ShortcutFileVersion"]?.ToString();
-                if (!string.IsNullOrWhiteSpace(version) && version != "2.6"
-                    && (!int.TryParse(version, out int number) || number < 1 || number > int.Parse(CurrentShortcutFileVersion)))
-                    throw new InvalidDataException($"Unsupported shortcut file version {version}.");
-                entries = file["Shortcuts"];
-            }
+            JObject file = JObject.Parse(json);
+            string version = file["ShortcutFileVersion"]?.ToString();
+            if (version != ConfigMigrationRunner.LegacyFileVersion && version != CurrentShortcutFileVersion)
+                throw new InvalidDataException($"Unsupported shortcut file version {version}.");
+
+            JToken entries = file["Shortcuts"];
             JArray array = entries as JArray ?? (entries as JObject)?["$values"] as JArray;
             if (array == null || array.Any(item => item is not JObject))
                 throw new InvalidDataException("The shortcut file did not contain a valid shortcut collection.");
