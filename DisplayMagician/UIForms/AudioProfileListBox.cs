@@ -7,16 +7,19 @@ namespace DisplayMagician.UIForms
     public sealed class AudioProfileListBox : ListBox
     {
         private bool _refreshingLabels;
+        private bool _modified;
 
         internal AudioProfileItem InUseProfile { get; private set; }
 
-        internal void RefreshInUseProfile()
+        internal void RefreshInUseProfile(bool allowModified = false)
         {
-            AudioProfileItem profile = Items.Count == 0 ? null : AudioProfileRepository.FindMatchingCurrentAudioProfile();
-            if (ReferenceEquals(InUseProfile, profile))
+            bool modified = false;
+            AudioProfileItem profile = Items.Count == 0 ? null : AudioProfileRepository.FindMatchingCurrentAudioProfile(allowModified, out modified);
+            if (ReferenceEquals(InUseProfile, profile) && _modified == modified)
                 return;
 
             InUseProfile = profile;
+            _modified = modified;
             int selectedIndex = SelectedIndex;
             int topIndex = TopIndex;
             _refreshingLabels = true;
@@ -39,7 +42,11 @@ namespace DisplayMagician.UIForms
         {
             base.OnFormat(e);
             if (e.ListItem is AudioProfileItem profile)
-                e.Value = ReferenceEquals(profile, InUseProfile) ? $"{profile.Name} (In Use)" : profile.Name;
+            {
+                e.Value = profile.Name;
+                if (ReferenceEquals(profile, InUseProfile))
+                    e.Value = _modified ? $"{profile.Name} (In Use \u2013 Modified)" : $"{profile.Name} (In Use)";
+            }
         }
 
         protected override void OnSelectedIndexChanged(EventArgs e)

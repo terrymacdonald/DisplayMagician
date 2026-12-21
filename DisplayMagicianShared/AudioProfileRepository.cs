@@ -527,6 +527,12 @@ namespace DisplayMagicianShared
 
         public static AudioProfileItem FindMatchingCurrentAudioProfile()
         {
+            return FindMatchingCurrentAudioProfile(false, out _);
+        }
+
+        public static AudioProfileItem FindMatchingCurrentAudioProfile(bool allowModified, out bool modified)
+        {
+            modified = false;
             List<AudioProfileItem> savedProfiles = AllAudioProfiles;
             if (savedProfiles.Count == 0 || !CanAccessAudioSettings)
                 return null;
@@ -535,7 +541,18 @@ namespace DisplayMagicianShared
             if (!current.CreateProfileFromCurrentAudioSettings())
                 return null;
 
-            return savedProfiles.Find(profile => profile.MatchesCurrentAudioSettings(current.WindowsAudioConfig));
+            AudioProfile settings = current.WindowsAudioConfig;
+            if (!allowModified)
+                return savedProfiles.Find(profile => profile.MatchesCurrentAudioSettings(settings));
+
+            // Only the management window can infer a modified profile from the default devices.
+            List<AudioProfileItem> candidates = savedProfiles.FindAll(profile => profile.MatchesCurrentAudioDevices(settings));
+            List<AudioProfileItem> exact = candidates.FindAll(profile => profile.MatchesCurrentAudioSettings(settings));
+            if (exact.Count > 0)
+                return exact.Count == 1 ? exact[0] : null;
+
+            modified = candidates.Count == 1;
+            return modified ? candidates[0] : null;
         }
 
         public static void UpdateActiveAudioProfile()

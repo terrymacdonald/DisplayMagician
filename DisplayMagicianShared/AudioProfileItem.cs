@@ -275,6 +275,25 @@ namespace DisplayMagicianShared
             return AudioSettingsMatch(WindowsAudioConfig, current, compareSavedProfiles: false);
         }
 
+        internal bool MatchesCurrentAudioDevices(AudioProfile current)
+        {
+            AudioProfile saved = WindowsAudioConfig;
+            if (saved == null || current == null ||
+                (string.IsNullOrWhiteSpace(saved.Playback?.MultimediaDevice?.DeviceId) &&
+                 string.IsNullOrWhiteSpace(saved.Recording?.MultimediaDevice?.DeviceId)))
+                return false;
+
+            static bool SameDevice(AudioEndpointReference left, AudioEndpointReference right) =>
+                string.Equals(left?.DeviceId ?? "", right?.DeviceId ?? "", StringComparison.OrdinalIgnoreCase);
+
+            return SameDevice(saved.Playback?.MultimediaDevice, current.Playback?.MultimediaDevice)
+                && SameDevice(saved.Playback?.ConsoleDevice, current.Playback?.ConsoleDevice)
+                && SameDevice(saved.Playback?.CommunicationsDevice, current.Playback?.CommunicationsDevice)
+                && SameDevice(saved.Recording?.MultimediaDevice, current.Recording?.MultimediaDevice)
+                && SameDevice(saved.Recording?.ConsoleDevice, current.Recording?.ConsoleDevice)
+                && SameDevice(saved.Recording?.CommunicationsDevice, current.Recording?.CommunicationsDevice);
+        }
+
         private static bool AudioSettingsMatch(AudioProfile expected, AudioProfile actual, bool compareSavedProfiles)
         {
             if (expected == null || actual == null)

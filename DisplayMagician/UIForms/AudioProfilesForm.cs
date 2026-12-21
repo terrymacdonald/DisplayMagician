@@ -26,7 +26,7 @@ namespace DisplayMagician.UIForms
         {
             base.OnActivated(e);
             Program.RefreshAudioAccessStatus();
-            lb_audio_profiles.RefreshInUseProfile();
+            lb_audio_profiles.RefreshInUseProfile(allowModified: true);
             UpdateSelectionState();
         }
 
@@ -43,7 +43,7 @@ namespace DisplayMagician.UIForms
             {
                 lb_audio_profiles.Items.Add(audioProfile);
             }
-            lb_audio_profiles.RefreshInUseProfile();
+            lb_audio_profiles.RefreshInUseProfile(allowModified: true);
         }
 
         private void SelectCurrentAudioProfile()
@@ -266,7 +266,7 @@ namespace DisplayMagician.UIForms
 
                     if (IsDisposed)
                         return;
-                    lb_audio_profiles.RefreshInUseProfile();
+                    lb_audio_profiles.RefreshInUseProfile(allowModified: true);
                     if (applied)
                     {
                         logger.Trace($"AudioProfilesForm/btn_apply_audio_profile_Click: Applied '{selected.Name}' audio profile successfully.");
