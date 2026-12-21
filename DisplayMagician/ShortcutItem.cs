@@ -1458,6 +1458,9 @@ namespace DisplayMagician
             Properties.Resources.displaymagician.Save(stream);
         }
 
+        internal bool RequiresAppCatalog => Category == ShortcutCategory.Application
+            || StartPrograms.Exists(program => !string.IsNullOrWhiteSpace(program.ApplicationId));
+
         public void RefreshValidity() => RefreshValidity(resolveForRun: false);
 
         internal ProfileItem RefreshValidity(bool resolveForRun)
@@ -1558,13 +1561,13 @@ namespace DisplayMagician
             else if (Category.Equals(ShortcutCategory.Application))
             {
                 logger.Trace($"ShortcutItem/RefreshValidity: This shortcut is an Application");
-                // Use the same application source as runtime. When the live app list is
-                // still loading, retain the persisted application data to avoid a false error.
-                App applicationToValidate = Application;
-                if (AppLibrary.AppsLoaded && AppLibrary.AllInstalledAppsInAllLibraries != null)
-                    applicationToValidate = AppLibrary.GetAnyAppById(ApplicationId);
+                // Legacy shortcuts may only have an app ID. Wait for discovery before
+                // treating an ID missing from the catalog as an installation error.
+                bool checkInstallation = AppLibrary.AppsLoaded || resolveForRun;
+                App applicationToValidate = checkInstallation ? AppLibrary.GetAnyAppById(ApplicationId) : null;
 
-                if (applicationToValidate == null || String.IsNullOrWhiteSpace(applicationToValidate.ExePath) || !System.IO.File.Exists(applicationToValidate.ExePath))
+                if (string.IsNullOrWhiteSpace(ApplicationId)
+                    || (checkInstallation && (applicationToValidate == null || !File.Exists(applicationToValidate.ExePath))))
                 {
                     logger.Warn($"ShortcutItem/RefreshValidity: The application '{ApplicationName}' (ID: {ApplicationId}) could not be found or its executable is unavailable.");
                     ShortcutError error = new ShortcutError();
@@ -1633,11 +1636,8 @@ namespace DisplayMagician
 
                 if (!String.IsNullOrWhiteSpace(sp.ApplicationId))
                 {
-                    App applicationToValidate = null;
-                    if (AppLibrary.AppsLoaded && AppLibrary.AllInstalledAppsInAllLibraries != null)
-                        applicationToValidate = AppLibrary.GetAnyAppById(sp.ApplicationId);
-
-                    if (AppLibrary.AppsLoaded && (applicationToValidate == null || applicationToValidate is not LocalApp localApp || localApp.LocalAppType != InstalledAppType.UWP))
+                    if ((AppLibrary.AppsLoaded || resolveForRun)
+                        && AppLibrary.GetAnyAppById(sp.ApplicationId) is not LocalApp { LocalAppType: InstalledAppType.UWP })
                     {
                         logger.Warn($"ShortcutItem/RefreshValidity: The UWP start program '{sp.ApplicationName}' (ID: {sp.ApplicationId}) could not be found.");
                         ShortcutError error = new ShortcutError();

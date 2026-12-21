@@ -486,11 +486,11 @@ namespace DisplayMagician.UIForms
             shortcutToolStripMenuItem.DropDownItems.Add(separator);
             if (ShortcutRepository.AllShortcuts.Count > 0)
             {
+                ShortcutRepository.IsValidRefresh();
                 // Add the current list of profiles into the NotifyIcon context menu
                 foreach (ShortcutItem shortcut in ShortcutRepository.AllShortcuts)
                 {
                     ToolStripMenuItem shortcutMenuItem = new ToolStripMenuItem(shortcut.Name, shortcut.ShortcutBitmap, runShortcutToolStripMenuItem_Click);
-                    shortcut.RefreshValidity();
                     if (shortcut.IsValid == ShortcutValidity.Error)
                         shortcutMenuItem.Enabled = false;
                     else

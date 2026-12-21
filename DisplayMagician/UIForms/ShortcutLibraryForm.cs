@@ -13,6 +13,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace DisplayMagician.UIForms
@@ -41,13 +42,36 @@ namespace DisplayMagician.UIForms
         protected override void OnLoad(EventArgs e)
         {
             Utils.LoadFormState(this);
+            ShortcutRepository.ValidityRefreshed += ShortcutValidityRefreshed;
             base.OnLoad(e);
+        }
+
+        protected override async void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (AppLibrary.AppsLoaded || !ShortcutRepository.AllShortcuts.Any(shortcut => shortcut.RequiresAppCatalog))
+                return;
+
+            await Task.Run(AppLibrary.EnsureAppsLoaded);
+            if (IsDisposed || Disposing || !IsHandleCreated)
+                return;
+
+            if (Program.AppMainForm is { IsDisposed: false } mainForm)
+                mainForm.RefreshNotifyIconMenus();
+            else
+                ShortcutRepository.IsValidRefresh();
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             Utils.SaveFormState(this);
             base.OnFormClosing(e);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            ShortcutRepository.ValidityRefreshed -= ShortcutValidityRefreshed;
+            base.OnFormClosed(e);
         }
 
         protected override void OnSizeChanged(EventArgs e)
@@ -62,11 +86,7 @@ namespace DisplayMagician.UIForms
 
             // Refresh cached warning icons after the user returns from Windows Settings.
             if (Program.RefreshAudioAccessStatus())
-            {
                 ShortcutRepository.IsValidRefresh();
-                RefreshShortcutLibraryUI();
-                UpdateShortcutStatusPanel();
-            }
         }
 
         private void btn_back_Click(object sender, EventArgs e)
@@ -99,12 +119,8 @@ namespace DisplayMagician.UIForms
 
         private void RefreshShortcutLibraryUI()
         {
-
-            if (ShortcutRepository.ShortcutCount == 0)
-            {
-                UpdateShortcutStatusPanel();
-                return;
-            }
+            string selectedUuid = _selectedShortcut?.UUID;
+            _selectedShortcut = null;
 
             // Temporarily stop updating the saved_profiles listview
             logger.Trace($"ShortcutLibraryForm/RefreshShortcutLibraryUI: Suspending the imagelistview layout");
@@ -129,25 +145,11 @@ namespace DisplayMagician.UIForms
 
                 newItem = new ImageListViewItem(loadedShortcut, loadedShortcut.Name);
 
-                // Select it if its the selectedProfile
-                if (_selectedShortcut is ShortcutItem && _selectedShortcut.Equals(loadedShortcut))
+                if (string.Equals(selectedUuid, loadedShortcut.UUID, StringComparison.OrdinalIgnoreCase))
                 {
                     logger.Trace($"ShortcutLibraryForm/RefreshShortcutLibraryUI: This shortcut {loadedShortcut.Name} is the selected one so selecting it in the UI");
+                    _selectedShortcut = loadedShortcut;
                     newItem.Selected = true;
-                    // Hide the run button if the shortcut isn't valid
-                    if (_selectedShortcut.IsValid == ShortcutValidity.Error)
-                    {
-                        logger.Trace($"ShortcutLibraryForm/RefreshShortcutLibraryUI: This shortcut {loadedShortcut.Name} is the selected one and is invalid ({_selectedShortcut.IsValid.ToString("G")}), so highlighting that in the UI");
-                        btn_run.Visible = false;
-                        cms_shortcuts.Items[1].Enabled = false;
-                    }
-
-                    else
-                    {
-                        logger.Trace($"ShortcutLibraryForm/RefreshShortcutLibraryUI: This shortcut {loadedShortcut.Name} is the selected one and is valid, so highlighting that in the UI");
-                        btn_run.Visible = true;
-                        cms_shortcuts.Items[1].Enabled = true;
-                    }
                 }
 
                 //ilv_saved_profiles.Items.Add(newItem);
@@ -159,7 +161,7 @@ namespace DisplayMagician.UIForms
 
             // Restart updating the saved_profiles listview
             ilv_saved_shortcuts.ResumeLayout();
-            UpdateShortcutStatusPanel();
+            UpdateShortcutSelectionState();
 
         }
 
@@ -247,24 +249,8 @@ namespace DisplayMagician.UIForms
         {
             logger.Trace($"ShortcutLibraryForm/ilv_saved_shortcuts_ItemClick: User clicked on an item in the image list of Shortcuts.");
 
-            // This is the single click to select
-            //_selectedShortcut = GetShortcutFromName(e.Item.Text);
-            _selectedShortcut = ShortcutRepository.GetShortcut(e.Item.Text);
-
-            // Hide the run button if the shortcut isn't valid
-            if (_selectedShortcut.IsValid == ShortcutValidity.Error)
-            {
-                btn_run.Visible = false;
-                cms_shortcuts.Items[1].Enabled = false;
-            }
-
-            else
-            {
-                btn_run.Visible = true;
-                cms_shortcuts.Items[1].Enabled = true;
-            }
-
-            UpdateShortcutStatusPanel();
+            _selectedShortcut = ShortcutRepository.GetShortcut(string.IsNullOrEmpty(e.Item.EquipmentModel) ? e.Item.Text : e.Item.EquipmentModel);
+            UpdateShortcutSelectionState();
 
             if (e.Buttons == MouseButtons.Right)
             {
@@ -275,23 +261,8 @@ namespace DisplayMagician.UIForms
         private void ilv_saved_shortcuts_ItemDoubleClick(object sender, ItemClickEventArgs e)
         {
             logger.Trace($"ShortcutLibraryForm/ilv_saved_shortcuts_ItemDoubleClick: User double-clicked on an item in the image list of Shortcuts.");
-            // This is the double click to run
-            _selectedShortcut = ShortcutRepository.GetShortcut(e.Item.Text);
-
-            // Hide the run button if the shortcut isn't valid
-            if (_selectedShortcut.IsValid == ShortcutValidity.Error)
-            {
-                btn_run.Visible = false;
-                cms_shortcuts.Items[1].Enabled = false;
-            }
-
-            else
-            {
-                btn_run.Visible = true;
-                cms_shortcuts.Items[1].Enabled = true;
-            }
-
-            UpdateShortcutStatusPanel();
+            _selectedShortcut = ShortcutRepository.GetShortcut(string.IsNullOrEmpty(e.Item.EquipmentModel) ? e.Item.Text : e.Item.EquipmentModel);
+            UpdateShortcutSelectionState();
 
             // Run the selected shortcut
             btn_run.PerformClick();
@@ -311,11 +282,7 @@ namespace DisplayMagician.UIForms
                 logger.Trace($"ShortcutLibraryForm/btn_new_Click: Starting the Loading the Games in the background tasks.");
                 // Load the games in background on execute
                 GameLibrary.LoadGamesInBackground();
-                // Load the apps in background on execute
-                //TODO: Add this back in (Note - this was removed as it was causing a crash on startup)
-                //      Need to investigate why this particular part was crashing everything.
-                logger.Trace($"ShortcutLibraryForm/btn_new_Click: Starting the Loading the Apps in the background tasks.");
-                AppLibrary.LoadAppsInBackground();
+                AppLibrary.EnsureAppsLoaded();
             }
             _shortcutForm.Owner = this;
 
@@ -412,11 +379,7 @@ namespace DisplayMagician.UIForms
                     logger.Trace($"ShortcutLibraryForm / btn_edit_Click: Starting the Loading the Games in the background tasks.");
                     // Load the games in background on execute
                     GameLibrary.LoadGamesInBackground();
-                    // Load the apps in background on execute
-                    //TODO: Add this back in (Note - this was removed as it was causing a crash on startup)
-                    //      Need to investigate why this particular part was crashing everything.
-                    logger.Trace($"ShortcutLibraryForm/btn_edit_Click: Starting the Loading the Apps in the background tasks.");
-                    AppLibrary.LoadAppsInBackground();
+                    AppLibrary.EnsureAppsLoaded();
                 }
                 _shortcutForm.Owner = this;
 
@@ -528,7 +491,7 @@ namespace DisplayMagician.UIForms
 
             // Revalidate immediately before running so the UI does not rely on a stale library state.
             _selectedShortcut.RefreshValidity();
-            UpdateShortcutStatusPanel();
+            UpdateShortcutSelectionState();
 
             // Only run the shortcut if it is valid.
             if (_selectedShortcut.IsValid == ShortcutValidity.Error)
@@ -618,6 +581,31 @@ namespace DisplayMagician.UIForms
             {
                 tt_selected.RemoveAll();
             }
+        }
+
+        private void ShortcutValidityRefreshed(object sender, EventArgs e)
+        {
+            if (IsDisposed || Disposing || !IsHandleCreated)
+                return;
+
+            if (InvokeRequired)
+            {
+                BeginInvoke(() => ShortcutValidityRefreshed(sender, e));
+                return;
+            }
+
+            if (_selectedShortcut != null)
+                _selectedShortcut = ShortcutRepository.GetShortcut(_selectedShortcut.UUID);
+            UpdateShortcutSelectionState();
+        }
+
+        private void UpdateShortcutSelectionState()
+        {
+            bool canRun = _selectedShortcut != null && _selectedShortcut.IsValid != ShortcutValidity.Error;
+            btn_run.Visible = canRun;
+            cms_shortcuts.Items[1].Enabled = canRun;
+            UpdateShortcutStatusPanel();
+            ilv_saved_shortcuts.Invalidate();
         }
 
         private void UpdateShortcutStatusPanel()

@@ -540,6 +540,8 @@ namespace DisplayMagician
             }
         }
 
+        internal static event EventHandler ValidityRefreshed;
+
         public static void IsValidRefresh()
         {
             // We need to refresh the cached answer
@@ -551,6 +553,7 @@ namespace DisplayMagician
                 loadedShortcut.RefreshValidity();
             }
             logger.Trace($"ShortcutRepository/IsValidRefresh: IsValidRefresh completed.");
+            ValidityRefreshed?.Invoke(null, EventArgs.Empty);
         }
 
         private static ProcessPriorityClass TranslatePriorityClassToClass(ProcessPriority processPriority)
@@ -600,6 +603,12 @@ namespace DisplayMagician
             Program.RefreshAudioAccessStatus();
 
             // Check the shortcut is still valid.
+            if (shortcutToUse.RequiresAppCatalog)
+            {
+                AppLibrary.EnsureAppsLoaded();
+                if (cancelToken.IsCancellationRequested)
+                    return RunShortcutResult.Cancelled;
+            }
             ProfileItem displayProfile = shortcutToUse.RefreshValidity(resolveForRun: true);
 
             if (shortcutToUse.IsValid == ShortcutValidity.Error)
@@ -1563,15 +1572,7 @@ namespace DisplayMagician
                 // Start the main executable
 
                 List<Process> processesCreated = new List<Process>();
-                if (!AppLibrary.AppsLoaded)
-                {
-                    logger.Info("ShortcutRepository/RunShortcut: Loading installed applications before starting an application shortcut.");
-                    AppLibrary.LoadAppsInBackground();
-                }
-
-                App appToUse = AppLibrary.AllInstalledAppsInAllLibraries != null
-                    ? AppLibrary.GetAnyAppById(shortcutToUse.ApplicationId)
-                    : null;
+                App appToUse = AppLibrary.GetAnyAppById(shortcutToUse.ApplicationId);
                 ProcessTreeMonitor applicationProcessMonitor = shortcutToUse.ProcessNameToMonitorUsesExecutable && appToUse is LocalApp localApplication && localApplication.LocalAppType == InstalledAppType.InstalledProgram
                     ? BeginAlternativeExecutableMonitoring(appToUse.ExePath)
                     : null;
