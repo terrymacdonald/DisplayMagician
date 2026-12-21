@@ -225,10 +225,13 @@
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
     <EmbeddedResource Include="UIForms\AudioAccessPermissionForm.resx" />
+    <EmbeddedResource Include="UIForms\AudioApplyFailureForm.resx" />
     <EmbeddedResource Include="UIForms\ChooseExecutableForm.resx" />
     <EmbeddedResource Include="UIForms\ChooseImageForm.resx" />
     <EmbeddedResource Include="UIForms\AudioProfileNameForm.resx" />
     <EmbeddedResource Include="UIForms\AudioProfilesForm.resx" />
+    <EmbeddedResource Include="UIForms\DisplayApplyFailureForm.resx" />
+    <EmbeddedResource Include="UIForms\DisplayMagicianForm.resx" />
     <EmbeddedResource Include="UIForms\DisplayProfileForm.resx" />
     <EmbeddedResource Include="UIForms\DonationForm.resx" />
     <EmbeddedResource Include="UIForms\FovCalcForm.resx" />

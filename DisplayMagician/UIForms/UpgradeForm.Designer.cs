@@ -47,9 +47,9 @@ namespace DisplayMagician.UIForms
             // 
             lbl_title.Anchor = System.Windows.Forms.AnchorStyles.Top;
             lbl_title.AutoSize = true;
-            lbl_title.Font = new System.Drawing.Font("Microsoft Sans Serif", 18F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
+            lbl_title.Font = new System.Drawing.Font("Microsoft Sans Serif", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             lbl_title.ForeColor = System.Drawing.Color.White;
-            lbl_title.Location = new System.Drawing.Point(476, 26);
+            lbl_title.Location = new System.Drawing.Point(478, 26);
             lbl_title.Margin = new System.Windows.Forms.Padding(55, 0, 55, 0);
             lbl_title.Name = "lbl_title";
             lbl_title.Size = new System.Drawing.Size(393, 29);
@@ -62,9 +62,9 @@ namespace DisplayMagician.UIForms
             btn_upgrade.FlatAppearance.MouseDownBackColor = System.Drawing.Color.IndianRed;
             btn_upgrade.FlatAppearance.MouseOverBackColor = System.Drawing.Color.Brown;
             btn_upgrade.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            btn_upgrade.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F);
+            btn_upgrade.Font = new System.Drawing.Font("Microsoft Sans Serif", 4.875F);
             btn_upgrade.ForeColor = System.Drawing.Color.White;
-            btn_upgrade.Location = new System.Drawing.Point(540, 871);
+            btn_upgrade.Location = new System.Drawing.Point(542, 887);
             btn_upgrade.Margin = new System.Windows.Forms.Padding(55, 19, 55, 19);
             btn_upgrade.Name = "btn_upgrade";
             btn_upgrade.Size = new System.Drawing.Size(148, 38);
@@ -79,9 +79,9 @@ namespace DisplayMagician.UIForms
             btn_remind_later.FlatAppearance.MouseDownBackColor = System.Drawing.Color.IndianRed;
             btn_remind_later.FlatAppearance.MouseOverBackColor = System.Drawing.Color.Brown;
             btn_remind_later.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            btn_remind_later.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F);
+            btn_remind_later.Font = new System.Drawing.Font("Microsoft Sans Serif", 4.875F);
             btn_remind_later.ForeColor = System.Drawing.Color.White;
-            btn_remind_later.Location = new System.Drawing.Point(715, 871);
+            btn_remind_later.Location = new System.Drawing.Point(718, 887);
             btn_remind_later.Margin = new System.Windows.Forms.Padding(55, 19, 55, 19);
             btn_remind_later.Name = "btn_remind_later";
             btn_remind_later.Size = new System.Drawing.Size(148, 38);
@@ -98,7 +98,7 @@ namespace DisplayMagician.UIForms
             btn_skip.FlatAppearance.MouseOverBackColor = System.Drawing.Color.Brown;
             btn_skip.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             btn_skip.ForeColor = System.Drawing.Color.White;
-            btn_skip.Location = new System.Drawing.Point(1271, 882);
+            btn_skip.Location = new System.Drawing.Point(1276, 898);
             btn_skip.Margin = new System.Windows.Forms.Padding(55, 19, 55, 19);
             btn_skip.Name = "btn_skip";
             btn_skip.Size = new System.Drawing.Size(117, 27);
@@ -111,12 +111,12 @@ namespace DisplayMagician.UIForms
             // 
             lbl_changelog.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             lbl_changelog.BackColor = System.Drawing.Color.Black;
-            lbl_changelog.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
+            lbl_changelog.Font = new System.Drawing.Font("Microsoft Sans Serif", 4.875F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             lbl_changelog.ForeColor = System.Drawing.Color.White;
-            lbl_changelog.Location = new System.Drawing.Point(234, 829);
+            lbl_changelog.Location = new System.Drawing.Point(234, 845);
             lbl_changelog.Margin = new System.Windows.Forms.Padding(55, 0, 55, 0);
             lbl_changelog.Name = "lbl_changelog";
-            lbl_changelog.Size = new System.Drawing.Size(928, 34);
+            lbl_changelog.Size = new System.Drawing.Size(933, 34);
             lbl_changelog.TabIndex = 0;
             lbl_changelog.Text = "For more information on what has changed in the new version please visit the changelog: ";
             lbl_changelog.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
@@ -125,9 +125,9 @@ namespace DisplayMagician.UIForms
             // 
             lnk_changelog.Anchor = System.Windows.Forms.AnchorStyles.Bottom;
             lnk_changelog.AutoSize = true;
-            lnk_changelog.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
+            lnk_changelog.Font = new System.Drawing.Font("Microsoft Sans Serif", 4.875F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             lnk_changelog.LinkColor = System.Drawing.Color.LightSkyBlue;
-            lnk_changelog.Location = new System.Drawing.Point(771, 838);
+            lnk_changelog.Location = new System.Drawing.Point(774, 854);
             lnk_changelog.Margin = new System.Windows.Forms.Padding(55, 0, 55, 0);
             lnk_changelog.Name = "lnk_changelog";
             lnk_changelog.Size = new System.Drawing.Size(371, 16);
@@ -140,11 +140,11 @@ namespace DisplayMagician.UIForms
             // rtb_message
             // 
             rtb_message.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-            rtb_message.Font = new System.Drawing.Font("Segoe UI", 10F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
+            rtb_message.Font = new System.Drawing.Font("Segoe UI", 5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             rtb_message.Location = new System.Drawing.Point(15, 125);
             rtb_message.Margin = new System.Windows.Forms.Padding(55, 19, 55, 19);
             rtb_message.Name = "rtb_message";
-            rtb_message.Size = new System.Drawing.Size(1373, 699);
+            rtb_message.Size = new System.Drawing.Size(1378, 715);
             rtb_message.TabIndex = 41;
             rtb_message.Text = "";
             // 
@@ -158,7 +158,7 @@ namespace DisplayMagician.UIForms
             web_release_notes.Location = new System.Drawing.Point(15, 125);
             web_release_notes.Margin = new System.Windows.Forms.Padding(55, 19, 55, 19);
             web_release_notes.Name = "web_release_notes";
-            web_release_notes.Size = new System.Drawing.Size(1373, 699);
+            web_release_notes.Size = new System.Drawing.Size(1378, 715);
             web_release_notes.TabIndex = 1;
             web_release_notes.Visible = false;
             web_release_notes.ZoomFactor = 1D;
@@ -170,17 +170,17 @@ namespace DisplayMagician.UIForms
             panel_release_header.Controls.Add(lbl_release_heading);
             panel_release_header.Location = new System.Drawing.Point(15, 73);
             panel_release_header.Name = "panel_release_header";
-            panel_release_header.Size = new System.Drawing.Size(1373, 52);
+            panel_release_header.Size = new System.Drawing.Size(1378, 52);
             panel_release_header.TabIndex = 43;
             // 
             // lbl_release_heading
             // 
             lbl_release_heading.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-            lbl_release_heading.Font = new System.Drawing.Font("Segoe UI", 10F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, 0);
+            lbl_release_heading.Font = new System.Drawing.Font("Segoe UI", 5F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, 0);
             lbl_release_heading.ForeColor = System.Drawing.Color.FromArgb(49, 46, 129);
             lbl_release_heading.Location = new System.Drawing.Point(14, 5);
             lbl_release_heading.Name = "lbl_release_heading";
-            lbl_release_heading.Size = new System.Drawing.Size(1345, 39);
+            lbl_release_heading.Size = new System.Drawing.Size(1350, 39);
             lbl_release_heading.TabIndex = 0;
             lbl_release_heading.Text = "DisplayMagician update available";
             lbl_release_heading.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
@@ -192,7 +192,7 @@ namespace DisplayMagician.UIForms
             BackColor = System.Drawing.Color.Black;
             BackgroundImage = (System.Drawing.Image)resources.GetObject("$this.BackgroundImage");
             BackgroundImageLayout = System.Windows.Forms.ImageLayout.Stretch;
-            ClientSize = new System.Drawing.Size(1403, 926);
+            ClientSize = new System.Drawing.Size(1408, 942);
             Controls.Add(web_release_notes);
             Controls.Add(rtb_message);
             Controls.Add(panel_release_header);
@@ -202,12 +202,12 @@ namespace DisplayMagician.UIForms
             Controls.Add(btn_remind_later);
             Controls.Add(btn_upgrade);
             Controls.Add(lbl_title);
+            Font = new System.Drawing.Font("Microsoft Sans Serif", 4.5F);
             Margin = new System.Windows.Forms.Padding(55, 19, 55, 19);
             MaximizeBox = false;
             MinimizeBox = false;
-            MinimumSize = new System.Drawing.Size(1419, 954);
+            MinimumSize = new System.Drawing.Size(1414, 938);
             Name = "UpgradeForm";
-            ShowIcon = true;
             Text = "Upgrade DisplayMagician";
             TopMost = true;
             Load += UpgradeForm_Load;

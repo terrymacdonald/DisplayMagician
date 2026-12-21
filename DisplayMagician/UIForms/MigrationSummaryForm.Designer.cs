@@ -30,7 +30,7 @@ namespace DisplayMagician.UIForms
             // 
             lbl_heading.AutoSize = true;
             lbl_heading.BackColor = System.Drawing.Color.Black;
-            lbl_heading.Font = new System.Drawing.Font("Microsoft Sans Serif", 12F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, 0);
+            lbl_heading.Font = new System.Drawing.Font("Microsoft Sans Serif", 6F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, 0);
             lbl_heading.ForeColor = System.Drawing.Color.White;
             lbl_heading.Location = new System.Drawing.Point(153, 18);
             lbl_heading.Name = "lbl_heading";
@@ -45,30 +45,32 @@ namespace DisplayMagician.UIForms
             rtb_summary.Location = new System.Drawing.Point(22, 52);
             rtb_summary.Name = "rtb_summary";
             rtb_summary.ReadOnly = true;
-            rtb_summary.Size = new System.Drawing.Size(526, 329);
+            rtb_summary.Size = new System.Drawing.Size(531, 345);
             rtb_summary.TabIndex = 1;
             rtb_summary.Text = "";
             // 
             // web_summary
-            //
+            // 
             web_summary.AllowExternalDrop = false;
             web_summary.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            web_summary.CreationProperties = null;
             web_summary.DefaultBackgroundColor = System.Drawing.Color.White;
             web_summary.Location = new System.Drawing.Point(22, 52);
             web_summary.Name = "web_summary";
-            web_summary.Size = new System.Drawing.Size(526, 329);
+            web_summary.Size = new System.Drawing.Size(531, 345);
             web_summary.TabIndex = 1;
             web_summary.Visible = false;
-            //
+            web_summary.ZoomFactor = 1D;
+            // 
             // btn_close
             // 
             btn_close.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
             btn_close.BackColor = System.Drawing.Color.Black;
             btn_close.DialogResult = System.Windows.Forms.DialogResult.OK;
             btn_close.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            btn_close.Font = new System.Drawing.Font("Microsoft Sans Serif", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
+            btn_close.Font = new System.Drawing.Font("Microsoft Sans Serif", 4.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             btn_close.ForeColor = System.Drawing.Color.White;
-            btn_close.Location = new System.Drawing.Point(460, 396);
+            btn_close.Location = new System.Drawing.Point(465, 412);
             btn_close.Name = "btn_close";
             btn_close.Size = new System.Drawing.Size(88, 27);
             btn_close.TabIndex = 2;
@@ -82,14 +84,15 @@ namespace DisplayMagician.UIForms
             AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
             BackgroundImage = (System.Drawing.Image)resources.GetObject("$this.BackgroundImage");
             BackgroundImageLayout = System.Windows.Forms.ImageLayout.Stretch;
-            ClientSize = new System.Drawing.Size(570, 435);
+            ClientSize = new System.Drawing.Size(575, 451);
             Controls.Add(btn_close);
             Controls.Add(web_summary);
             Controls.Add(rtb_summary);
             Controls.Add(lbl_heading);
+            Font = new System.Drawing.Font("Microsoft Sans Serif", 4.5F);
             MaximizeBox = false;
             MinimizeBox = false;
-            MinimumSize = new System.Drawing.Size(430, 240);
+            MinimumSize = new System.Drawing.Size(425, 224);
             Name = "MigrationSummaryForm";
             ShowInTaskbar = false;
             StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
