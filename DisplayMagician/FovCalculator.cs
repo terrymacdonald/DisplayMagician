@@ -904,7 +904,7 @@ namespace DisplayMagician
                 if (label != null)
                     output.Append($"{label}: {value}\n");
 
-                output.Append($"Instructions: {game.Instructions}\n\n");
+                //output.Append($"Instructions: {game.Instructions}\n\n");
                 output.Append("----------------------------------------------\n\n");
             }
 
@@ -918,13 +918,6 @@ namespace DisplayMagician
             {
                 output.AppendLine($"## {game.GameName}").AppendLine();
 
-                var (label, value) = GetGameResult(game);
-                if (label != null)
-                    output.AppendLine($"**{label}:** {value}").AppendLine();
-
-                if (!string.IsNullOrWhiteSpace(game.Instructions))
-                    output.AppendLine(game.Instructions).AppendLine();
-
                 if (!string.IsNullOrWhiteSpace(game.GamePublisher))
                     output.Append(game.GamePublisher);
 
@@ -935,6 +928,13 @@ namespace DisplayMagician
                         output.Append(" · ");
                     output.Append($"[Game page](<{gameUrl.AbsoluteUri}>)");
                 }
+
+                var (label, value) = GetGameResult(game);
+                if (label != null)
+                    output.AppendLine($"**{label}:** {value}").AppendLine();
+
+                if (!string.IsNullOrWhiteSpace(game.Instructions))
+                    output.AppendLine($"**Instructions:** {game.Instructions}").AppendLine();
 
                 output.AppendLine().AppendLine();
             }
