@@ -7,6 +7,9 @@ namespace DisplayMagicianShared
 {
     public static class AtomicFile
     {
+        // File.ReadAllText detects the BOM on older UTF-16 config files.
+        public static Encoding JsonEncoding { get; } = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
         public static void WriteAllText(string fileName, string contents, Encoding encoding)
         {
             WriteAllText(fileName, contents, encoding, null);
@@ -40,7 +43,7 @@ namespace DisplayMagicianShared
                         {
                             validate(File.ReadAllText(fileName, encoding));
                         }
-                        catch (Exception ex) when (ex is JsonException || ex is InvalidDataException)
+                        catch (Exception ex) when (ex is JsonException or InvalidDataException or DecoderFallbackException)
                         {
                             SharedLogger.logger.Warn(ex, $"AtomicFile/WriteAllText: Current data in {fileName} is invalid. Keeping the previous backup.");
                             File.Copy(fileName, $"{fileName}.invalid-{Guid.NewGuid():N}.bak");
@@ -77,7 +80,7 @@ namespace DisplayMagicianShared
             {
                 return read(File.ReadAllText(fileName, encoding));
             }
-            catch (Exception primaryError) when (primaryError is IOException || primaryError is UnauthorizedAccessException || primaryError is InvalidDataException || primaryError is JsonException)
+            catch (Exception primaryError) when (primaryError is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or DecoderFallbackException)
             {
                 if (!File.Exists(backup))
                 {

@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
-using System.Text;
 using System.Windows.Forms;
 
 
@@ -590,7 +589,7 @@ namespace DisplayMagician
                     return defaults.SaveSettings() ? defaults : null;
                 }
 
-                return ReadSettings(File.ReadAllText(_programSettingsStorageJsonFullFileName, Encoding.Unicode));
+                return ReadSettings(File.ReadAllText(_programSettingsStorageJsonFullFileName, AtomicFile.JsonEncoding));
             }
             catch (Exception ex)
             {
@@ -646,8 +645,8 @@ namespace DisplayMagician
                         SerializationBinder = DisplayMagicianSerializationBinder.Instance,
                         ObjectCreationHandling = ObjectCreationHandling.Replace,
                     };
-                    string json = JsonConvert.SerializeObject(file, Formatting.Indented, settings);
-                    AtomicFile.WriteAllText(_programSettingsStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadSettings(candidate));
+                    string json = JsonConvert.SerializeObject(file, Formatting.None, settings);
+                    AtomicFile.WriteAllText(_programSettingsStorageJsonFullFileName, json, AtomicFile.JsonEncoding, candidate => ReadSettings(candidate));
                     return true;
                 }
                 catch (Exception ex)

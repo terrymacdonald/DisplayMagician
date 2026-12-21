@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Runtime.Serialization;
@@ -624,7 +623,7 @@ namespace DisplayMagicianShared
 
             try
             {
-                List<AudioProfileItem> profiles = AtomicFile.ReadWithBackup(_audioProfileStorageJsonFullFileName, Encoding.Unicode, ReadAudioProfiles,
+                List<AudioProfileItem> profiles = AtomicFile.ReadWithBackup(_audioProfileStorageJsonFullFileName, AtomicFile.JsonEncoding, ReadAudioProfiles,
                     backup => MessageBox.Show(Form.ActiveForm, $"The Audio Profiles file could not be loaded. Restore the validated backup at\n\n{backup}?",
                         "Audio Profiles Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes);
                 _allAudioProfiles = profiles ?? new List<AudioProfileItem>();
@@ -698,8 +697,8 @@ namespace DisplayMagicianShared
                     SerializationBinder = DisplayMagicianSerializationBinder.Instance,
                     ObjectCreationHandling = ObjectCreationHandling.Replace
                 };
-                string json = JsonConvert.SerializeObject(file, Formatting.Indented, settings);
-                AtomicFile.WriteAllText(_audioProfileStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadAudioProfiles(candidate));
+                string json = JsonConvert.SerializeObject(file, Formatting.None, settings);
+                AtomicFile.WriteAllText(_audioProfileStorageJsonFullFileName, json, AtomicFile.JsonEncoding, candidate => ReadAudioProfiles(candidate));
                 return true;
             }
             catch (Exception ex)

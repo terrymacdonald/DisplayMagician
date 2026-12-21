@@ -13,7 +13,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -471,9 +470,9 @@ namespace DisplayMagician
 
         private static List<ShortcutItem> LoadShortcutFile(string fileName, Func<string, bool> confirmRestore, out bool legacyAssignmentsReset)
         {
-            List<ShortcutItem> shortcuts = AtomicFile.ReadWithBackup(fileName, Encoding.Unicode, ReadShortcuts, confirmRestore);
+            List<ShortcutItem> shortcuts = AtomicFile.ReadWithBackup(fileName, AtomicFile.JsonEncoding, ReadShortcuts, confirmRestore);
             legacyAssignmentsReset = shortcuts != null && ConfigMigrationRunner.MigrateLegacyShortcuts(fileName);
-            return legacyAssignmentsReset ? ReadShortcuts(File.ReadAllText(fileName, Encoding.Unicode)) : shortcuts;
+            return legacyAssignmentsReset ? ReadShortcuts(File.ReadAllText(fileName, AtomicFile.JsonEncoding)) : shortcuts;
         }
 
         private static List<ShortcutItem> ReadShortcuts(string json)
@@ -530,8 +529,8 @@ namespace DisplayMagician
                     SerializationBinder = DisplayMagicianSerializationBinder.Instance,
                     ObjectCreationHandling = ObjectCreationHandling.Replace,
                 };
-                string json = JsonConvert.SerializeObject(file, Formatting.Indented, settings);
-                AtomicFile.WriteAllText(_shortcutStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadShortcuts(candidate));
+                string json = JsonConvert.SerializeObject(file, Formatting.None, settings);
+                AtomicFile.WriteAllText(_shortcutStorageJsonFullFileName, json, AtomicFile.JsonEncoding, candidate => ReadShortcuts(candidate));
                 return true;
             }
             catch (Exception ex)

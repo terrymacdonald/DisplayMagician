@@ -691,7 +691,7 @@ namespace DisplayMagicianShared
                 RetireLegacyDisplayProfilesUnderLock(_profileStorageJsonFullFileName);
 
                 string loadedJson = null;
-                List<ProfileItem> profiles = AtomicFile.ReadWithBackup(_profileStorageJsonFullFileName, Encoding.Unicode,
+                List<ProfileItem> profiles = AtomicFile.ReadWithBackup(_profileStorageJsonFullFileName, AtomicFile.JsonEncoding,
                     json =>
                     {
                         List<ProfileItem> parsed = ReadProfiles(json);
@@ -759,13 +759,13 @@ namespace DisplayMagicianShared
                 JToken root;
                 try
                 {
-                    root = JToken.Parse(File.ReadAllText(path, Encoding.Unicode));
+                    root = JToken.Parse(File.ReadAllText(path, AtomicFile.JsonEncoding));
                 }
                 catch (FileNotFoundException)
                 {
                     continue;
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or DecoderFallbackException)
                 {
                     // Leave data we cannot read for the normal profile recovery path.
                     SharedLogger.logger.Debug(ex, $"ProfileRepository/RetireLegacyDisplayProfiles: Could not identify the format of {path}.");
@@ -1022,8 +1022,8 @@ namespace DisplayMagicianShared
                     LastUpdated = DateTime.Now,
                     Profiles = staged
                 };
-                string json = JsonConvert.SerializeObject(file, Formatting.Indented, ProfileWriteSettings());
-                AtomicFile.WriteAllText(_profileStorageJsonFullFileName, json, Encoding.Unicode,
+                string json = JsonConvert.SerializeObject(file, Formatting.None, ProfileWriteSettings());
+                AtomicFile.WriteAllText(_profileStorageJsonFullFileName, json, AtomicFile.JsonEncoding,
                     candidate => ReadProfiles(candidate), preserveBackup: PreserveUnrecognizedProfileBackup());
                 for (int i = 0; i < staged.Count; i++)
                     latest[i].WallpaperConfiguration = staged[i].WallpaperConfiguration;
@@ -1061,7 +1061,7 @@ namespace DisplayMagicianShared
         {
             try
             {
-                return File.ReadAllText(_profileStorageJsonFullFileName, Encoding.Unicode);
+                return File.ReadAllText(_profileStorageJsonFullFileName, AtomicFile.JsonEncoding);
             }
             catch (FileNotFoundException) when (!File.Exists(_profileStorageJsonFullFileName + ".bak"))
             {
@@ -1074,13 +1074,13 @@ namespace DisplayMagicianShared
             string path = _profileStorageJsonFullFileName + ".bak";
             try
             {
-                return GetProfileFileVersion(JToken.Parse(File.ReadAllText(path, Encoding.Unicode))) != CurrentProfileFileVersion;
+                return GetProfileFileVersion(JToken.Parse(File.ReadAllText(path, AtomicFile.JsonEncoding))) != CurrentProfileFileVersion;
             }
             catch (FileNotFoundException)
             {
                 return false;
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or DecoderFallbackException)
             {
                 SharedLogger.logger.Warn(ex, $"ProfileRepository/PreserveUnrecognizedProfileBackup: Could not verify the version of {path}. Keeping the existing backup.");
                 return true;
@@ -1127,7 +1127,7 @@ namespace DisplayMagicianShared
                     // Legacy backups can still refer to cached wallpapers.
                     if (Path.GetFileName(backup).Contains(".v3-legacy.", StringComparison.Ordinal))
                         return;
-                    CollectReferences(ReadProfiles(File.ReadAllText(backup, Encoding.Unicode)));
+                    CollectReferences(ReadProfiles(File.ReadAllText(backup, AtomicFile.JsonEncoding)));
                 }
 
                 foreach (string path in Directory.EnumerateFiles(store, "wallpaper-*"))

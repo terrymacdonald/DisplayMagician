@@ -93,7 +93,7 @@ namespace DisplayMagician
 
             try
             {
-                JObject settingsFile = JObject.Parse(File.ReadAllText(settingsFileName, Encoding.Unicode));
+                JObject settingsFile = JObject.Parse(File.ReadAllText(settingsFileName, AtomicFile.JsonEncoding));
                 string version = settingsFile["SettingsFileVersion"]?.ToString();
                 if (version != LegacyFileVersion && version != ProgramSettings.CurrentProgramSettingsFileVersion)
                 {
@@ -113,7 +113,7 @@ namespace DisplayMagician
                     ? MigrateLegacySettings(settingsFileName, settingsFile, settings)
                     : new MigrationResult(MigrationStatus.Success);
             }
-            catch (JsonReaderException ex)
+            catch (Exception ex) when (ex is JsonReaderException or DecoderFallbackException)
             {
                 logger.Error(ex, $"ConfigMigrationRunner/RunMigrationsDetailed: Could not read JSON while migrating {settingsFileName}.");
                 return new MigrationResult(MigrationStatus.InvalidJson, "DisplayMagician could not read JSON while migrating the settings.");
@@ -154,7 +154,7 @@ namespace DisplayMagician
             bool profilesRetired = ProfileRepository.RetireLegacyDisplayProfiles();
             settingsFile["SettingsFileVersion"] = ProgramSettings.CurrentProgramSettingsFileVersion;
             settingsFile["LastUpdated"] = DateTime.UtcNow;
-            AtomicFile.WriteAllText(settingsFileName, settingsFile.ToString(Formatting.Indented), Encoding.Unicode,
+            AtomicFile.WriteAllText(settingsFileName, settingsFile.ToString(Formatting.None), AtomicFile.JsonEncoding,
                 json => ProgramSettings.ReadSettings(json), preserveBackup: true);
 
             string summary = "Your settings were migrated and legacy hotkeys were removed. A settings backup is in the DisplayMagician data folder.";
@@ -171,7 +171,7 @@ namespace DisplayMagician
             if (!File.Exists(fileName))
                 return false;
 
-            if (JToken.Parse(File.ReadAllText(fileName, Encoding.Unicode)) is not JObject file
+            if (JToken.Parse(File.ReadAllText(fileName, AtomicFile.JsonEncoding)) is not JObject file
                 || file["ShortcutFileVersion"]?.ToString() != LegacyFileVersion)
                 return false;
 
@@ -195,7 +195,7 @@ namespace DisplayMagician
             logger.Info($"ConfigMigrationRunner/MigrateLegacyShortcuts: Backed up {fileName} at {backup}.");
             file["ShortcutFileVersion"] = ShortcutRepository.CurrentShortcutFileVersion;
             file["LastUpdated"] = DateTime.UtcNow;
-            AtomicFile.WriteAllText(fileName, file.ToString(Formatting.Indented), Encoding.Unicode, validate: null, preserveBackup: true);
+            AtomicFile.WriteAllText(fileName, file.ToString(Formatting.None), AtomicFile.JsonEncoding, validate: null, preserveBackup: true);
             return true;
         }
 
@@ -205,9 +205,9 @@ namespace DisplayMagician
             JObject file;
             try
             {
-                file = AtomicFile.ReadWithBackup(fileName, Encoding.Unicode, DonationSettings.ReadSettingsDocument, _ => true) ?? new JObject();
+                file = AtomicFile.ReadWithBackup(fileName, AtomicFile.JsonEncoding, DonationSettings.ReadSettingsDocument, _ => true) ?? new JObject();
             }
-            catch (Exception ex) when (ex is JsonException or InvalidDataException)
+            catch (Exception ex) when (ex is JsonException or InvalidDataException or DecoderFallbackException)
             {
                 logger.Warn(ex, $"ConfigMigrationRunner/SplitDonationSettings: Could not read {fileName}. Migrating donation data from Settings.json.");
                 file = new JObject();
@@ -237,7 +237,7 @@ namespace DisplayMagician
             if (donationProperty == null)
                 file[nameof(DonationSettingsFile.DonationSettings)] = donationSettings;
 
-            AtomicFile.WriteAllText(fileName, file.ToString(Formatting.Indented), Encoding.Unicode,
+            AtomicFile.WriteAllText(fileName, file.ToString(Formatting.None), AtomicFile.JsonEncoding,
                 json => DonationSettings.ReadSettingsDocument(json));
         }
 

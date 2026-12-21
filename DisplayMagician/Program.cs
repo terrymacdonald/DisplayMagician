@@ -21,7 +21,6 @@ using Microsoft.Win32;
 using System.Net.NetworkInformation;
 using DisplayMagician.AppLibraries;
 using System.ComponentModel;
-using System.Text;
 using System.Globalization;
 using System.Web;
 using Vortice.DirectInput;
@@ -2036,14 +2035,14 @@ namespace DisplayMagician {
             {
                 try
                 {
-                    string data = File.ReadAllText(backup, Encoding.Unicode);
+                    string data = File.ReadAllText(backup, AtomicFile.JsonEncoding);
                     ProgramSettings.ReadSettings(data);
                     if (MessageBox.Show($"DisplayMagician found a readable settings backup at\n\n{backup}\n\nRestore it now?",
                         "DisplayMagician Settings Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                     {
                         if (File.Exists(settingsFileName))
                             File.Copy(settingsFileName, CreateRecoveryBackupFileName(settingsFileName));
-                        AtomicFile.WriteAllText(settingsFileName, data, Encoding.Unicode, candidate => ProgramSettings.ReadSettings(candidate), preserveBackup: true);
+                        AtomicFile.WriteAllText(settingsFileName, data, AtomicFile.JsonEncoding, candidate => ProgramSettings.ReadSettings(candidate), preserveBackup: true);
                         return true;
                     }
                 }

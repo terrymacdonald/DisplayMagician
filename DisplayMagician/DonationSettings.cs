@@ -125,7 +125,7 @@ namespace DisplayMagician
             try
             {
                 DonationSettings saved = AtomicFile.ReadWithBackup(DonationSettingsStorageJsonFullFileName,
-                    Encoding.Unicode, ReadSettings, _ => true);
+                    AtomicFile.JsonEncoding, ReadSettings, _ => true);
                 if (saved != null)
                     return saved;
 
@@ -133,7 +133,7 @@ namespace DisplayMagician
                 defaults.SaveSettings();
                 return defaults;
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is JsonException || ex is NotSupportedException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or NotSupportedException or DecoderFallbackException)
             {
                 logger.Warn(ex, $"DonationSettings/LoadSettings: Could not read {DonationSettingsStorageJsonFullFileName}. Using in-memory defaults and preserving the file.");
                 return new DonationSettings { _saveAllowed = false };
@@ -186,8 +186,8 @@ namespace DisplayMagician
                     SerializationBinder = DisplayMagicianSerializationBinder.Instance,
                     ObjectCreationHandling = ObjectCreationHandling.Replace,
                 };
-                string json = JsonConvert.SerializeObject(file, Formatting.Indented, settings);
-                AtomicFile.WriteAllText(DonationSettingsStorageJsonFullFileName, json, Encoding.Unicode, candidate => ReadSettings(candidate));
+                string json = JsonConvert.SerializeObject(file, Formatting.None, settings);
+                AtomicFile.WriteAllText(DonationSettingsStorageJsonFullFileName, json, AtomicFile.JsonEncoding, candidate => ReadSettings(candidate));
                 return true;
             }
             catch (Exception ex)
