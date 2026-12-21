@@ -576,7 +576,7 @@ namespace DisplayMagician.UIForms
                     else if (!ProcessUtils.IsExecutableFileType(txt_executable.Text))
                     {
                         logger.Error($"ShortcutForm/AllowedToSave: The file '{txt_executable.Text}' is not a supported executable type.");
-                        errors.Add($"The file '{Path.GetFileName(txt_executable.Text)}' is not a supported executable type. Please choose an executable file (.exe, .com, .msi, .bat, .cmd, .ps1, .lnk, or .url).");
+                        errors.Add($"The file {ShortcutErrorForm.InlineCode(Path.GetFileName(txt_executable.Text))} is not a supported executable type. Please choose an executable file (.exe, .com, .msi, .bat, .cmd, .ps1, .lnk, or .url).");
                     }
 
 
@@ -602,7 +602,7 @@ namespace DisplayMagician.UIForms
                         else if (!ProcessUtils.IsExecutableFileType(txt_alternative_executable.Text))
                         {
                             logger.Error($"ShortcutForm/AllowedToSave: The alternative executable file '{txt_alternative_executable.Text}' is not a supported executable type.");
-                            errors.Add($"The alternative executable file '{Path.GetFileName(txt_alternative_executable.Text)}' is not a supported executable type. Please choose a file with an executable extension (.exe, .com, .msi, .bat, .cmd, .ps1, .lnk, or .url).");
+                            errors.Add($"The alternative executable file {ShortcutErrorForm.InlineCode(Path.GetFileName(txt_alternative_executable.Text))} is not a supported executable type. Please choose a file with an executable extension (.exe, .com, .msi, .bat, .cmd, .ps1, .lnk, or .url).");
                         }
                     }
                 }
@@ -714,7 +714,7 @@ namespace DisplayMagician.UIForms
                     {
                         int priority = flp_start_programs.Controls.GetChildIndex(spControl) + 1;
                         logger.Error($"ShortcutForm/AllowedToSave: The start program at position #{priority} doesn't have an executable listed");
-                        errors.Add($"The start program executable at position #{priority} doesn't have an executable listed. Please either add a valid path to an executable, or remove the start program from the list.");
+                        errors.Add($"**Start program #{priority}** is missing an executable. Add a valid executable path or remove the program from the list.");
                     }
                 }
                 else if (ctrl is StopProgramControl stpControl)
@@ -728,7 +728,7 @@ namespace DisplayMagician.UIForms
                     {
                         int priority = flp_start_programs.Controls.GetChildIndex(stpControl) + 1;
                         logger.Error($"ShortcutForm/AllowedToSave: The stop program at position #{priority} doesn't have an executable listed");
-                        errors.Add($"The stop program executable at position #{priority} doesn't have an executable listed. Please either add a valid path to an executable, or remove the stop program from the list.");
+                        errors.Add($"**Stop program #{priority}** is missing an executable. Add a valid executable path or remove the program from the list.");
                     }
                 }
             }
@@ -745,7 +745,7 @@ namespace DisplayMagician.UIForms
                 if (!File.Exists(txt_run_cmd_afterwards.Text))
                 {
                     logger.Error($"ShortcutForm/AllowedToSave: run command afterwards command is selected but the run cmd afterwards doesn't exist. Please check the file '{txt_run_cmd_afterwards.Text}' is still there, and that the file has the correct permissions.");
-                    errors.Add($"You have checked the 'Run this program' option in the 'Run a program or command afterwards' section, but the '{txt_run_cmd_afterwards.Text}' executable you have chosen to run afterwards does not exist! Please select an executable using the Choose button, verify the path entered is correct, or check that you have permissions to view it.");
+                    errors.Add($"You have checked the 'Run this program' option in the 'Run a program or command afterwards' section, but the {ShortcutErrorForm.InlineCode(txt_run_cmd_afterwards.Text)} executable you have chosen to run afterwards does not exist! Please select an executable using the Choose button, verify the path entered is correct, or check that you have permissions to view it.");
                 }
 
                 if (cb_run_cmd_afterwards_args.Checked)
@@ -764,10 +764,8 @@ namespace DisplayMagician.UIForms
             {
                 if (showErrorsToUser)
                 {
-                    ShortcutErrorForm errorForm = new ShortcutErrorForm();
-                    errorForm.Errors = errors;
-                    errorForm.ShowDialog();
-
+                    using ShortcutErrorForm errorForm = new ShortcutErrorForm { Errors = errors };
+                    errorForm.ShowDialog(this);
                 }
                 return false;
             }

@@ -32,6 +32,8 @@ namespace DisplayMagician.UIForms
             lbl_title = new System.Windows.Forms.Label();
             btn_save = new System.Windows.Forms.Button();
             txt_errors = new System.Windows.Forms.TextBox();
+            web_errors = new Microsoft.Web.WebView2.WinForms.WebView2();
+            ((System.ComponentModel.ISupportInitialize)web_errors).BeginInit();
             SuspendLayout();
             // 
             // lbl_title
@@ -52,6 +54,7 @@ namespace DisplayMagician.UIForms
             // btn_save
             // 
             btn_save.Anchor = System.Windows.Forms.AnchorStyles.Bottom;
+            btn_save.DialogResult = System.Windows.Forms.DialogResult.OK;
             btn_save.FlatAppearance.MouseDownBackColor = System.Drawing.Color.IndianRed;
             btn_save.FlatAppearance.MouseOverBackColor = System.Drawing.Color.Brown;
             btn_save.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
@@ -64,25 +67,40 @@ namespace DisplayMagician.UIForms
             btn_save.TabIndex = 1;
             btn_save.Text = "&OK";
             btn_save.UseVisualStyleBackColor = true;
-            btn_save.Click += btn_save_Click;
             // 
             // txt_errors
             // 
-            txt_errors.Anchor = System.Windows.Forms.AnchorStyles.None;
+            txt_errors.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            txt_errors.BackColor = System.Drawing.Color.White;
             txt_errors.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             txt_errors.Location = new System.Drawing.Point(15, 58);
             txt_errors.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             txt_errors.Multiline = true;
             txt_errors.Name = "txt_errors";
+            txt_errors.ReadOnly = true;
+            txt_errors.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
             txt_errors.Size = new System.Drawing.Size(906, 380);
             txt_errors.TabIndex = 0;
             // 
+            // web_errors
+            //
+            web_errors.AllowExternalDrop = false;
+            web_errors.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            web_errors.DefaultBackgroundColor = System.Drawing.Color.White;
+            web_errors.Location = new System.Drawing.Point(15, 58);
+            web_errors.Name = "web_errors";
+            web_errors.Size = new System.Drawing.Size(906, 380);
+            web_errors.TabIndex = 0;
+            web_errors.Visible = false;
+            //
             // ShortcutErrorForm
             // 
+            AcceptButton = btn_save;
             AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
             AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
             BackColor = System.Drawing.Color.Black;
             ClientSize = new System.Drawing.Size(934, 500);
+            Controls.Add(web_errors);
             Controls.Add(txt_errors);
             Controls.Add(btn_save);
             Controls.Add(lbl_title);
@@ -94,10 +112,12 @@ namespace DisplayMagician.UIForms
             MinimumSize = new System.Drawing.Size(950, 539);
             Name = "ShortcutErrorForm";
             ShowInTaskbar = false;
-            StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
+            StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             Text = "Shortcut errors detected";
             TopMost = true;
             Load += ShortcutErrorForm_Load;
+            Shown += ShortcutErrorForm_Shown;
+            ((System.ComponentModel.ISupportInitialize)web_errors).EndInit();
             ResumeLayout(false);
             PerformLayout();
         }
@@ -107,5 +127,6 @@ namespace DisplayMagician.UIForms
         private System.Windows.Forms.Label lbl_title;
         private System.Windows.Forms.Button btn_save;
         private System.Windows.Forms.TextBox txt_errors;
+        private Microsoft.Web.WebView2.WinForms.WebView2 web_errors;
     }
 }
