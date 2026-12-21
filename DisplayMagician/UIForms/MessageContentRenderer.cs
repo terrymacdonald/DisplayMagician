@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 
 namespace DisplayMagician.UIForms
 {
@@ -23,13 +24,70 @@ namespace DisplayMagician.UIForms
             RegexOptions.CultureInvariant);
         private static readonly MarkdownPipeline MarkdownPipeline = new MarkdownPipelineBuilder().UseAdvancedExtensions().Build();
 
-        internal static async Task<Func<string, Task<bool>>> InitializeAsync(WebView2 view, string initialHtml = null)
+        // Single-document dialogs keep the empty text box visible until navigation succeeds or fails.
+        internal static async Task ShowMarkdownAsync(WebView2 view, TextBoxBase fallback, string markdown, string fallbackText)
         {
-            await view.EnsureCoreWebView2Async();
+            Form owner = view.FindForm();
+            bool showingFallback = false;
+            bool CanUpdate() => owner != null && !owner.IsDisposed && !owner.Disposing && owner.Visible && !showingFallback;
+
+            void ShowFallback()
+            {
+                showingFallback = true;
+                fallback.Text = fallbackText;
+                fallback.Show();
+                view.Hide();
+            }
+
+            try
+            {
+                string html = CreateDocument(markdown, "md");
+                var navigate = await InitializeAsync(view);
+                if (!CanUpdate())
+                    return;
+
+                view.CoreWebView2.ProcessFailed += (_, e) =>
+                {
+                    if (!CanUpdate() ||
+                        e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited))
+                        return;
+
+                    ShowFallback();
+                    logger.Warn($"MessageContentRenderer/ShowMarkdownAsync: {view.Name} failed with {e.ProcessFailedKind} ({e.Reason}). Showing text.");
+                };
+
+                bool rendered = await navigate(html).WaitAsync(TimeSpan.FromSeconds(15));
+                if (!CanUpdate())
+                    return;
+
+                if (rendered)
+                {
+                    view.Show();
+                    fallback.Hide();
+                }
+                else
+                {
+                    ShowFallback();
+                    logger.Warn($"MessageContentRenderer/ShowMarkdownAsync: Could not display Markdown in {view.Name}. Showing text.");
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!CanUpdate())
+                    return;
+
+                ShowFallback();
+                logger.Warn(ex, $"MessageContentRenderer/ShowMarkdownAsync: Could not render Markdown in {view.Name}. Showing text.");
+            }
+        }
+
+        internal static async Task<Func<string, Task<bool>>> InitializeAsync(WebView2 view)
+        {
+            await view.EnsureCoreWebView2Async().WaitAsync(TimeSpan.FromSeconds(15));
             CoreWebView2 browser = view.CoreWebView2;
             // Some WebView2 runtimes report NavigateToString as a data URL. Allow only the supplied document.
-            string documentUri = initialHtml == null ? null : GetDocumentUri(initialHtml);
-            bool navigationPending = documentUri != null;
+            string documentUri = null;
+            bool navigationPending = false;
             ulong? navigationId = null;
             TaskCompletionSource<bool> navigation = null;
             int documentSequence = 0;

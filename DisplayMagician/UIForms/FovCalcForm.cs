@@ -25,6 +25,8 @@ namespace DisplayMagician.UIForms
         private bool _formLoaded = false;
         private Func<string, Task<bool>> _navigateResults;
         private string _resultsMarkdown;
+        private string _resultsText;
+        private bool _resultsBrowserFailed;
         private int _resultsRenderVersion;
 
         public FovCalcForm()
@@ -271,19 +273,25 @@ namespace DisplayMagician.UIForms
 
             try
             {
-                rtb_results.Text = FovCalculator.CreateTxtResults();
+                _resultsText = FovCalculator.CreateTxtResults();
                 string markdown = FovCalculator.CreateMarkdownResults();
                 if (!string.Equals(_resultsMarkdown, markdown, StringComparison.Ordinal))
                 {
                     _resultsMarkdown = markdown;
-                    _ = RenderResultsAsync();
+                    if (_resultsBrowserFailed)
+                        ShowTextResults();
+                    else
+                    {
+                        rtb_results.Clear();
+                        _ = RenderResultsAsync();
+                    }
                 }
             }
             catch (Exception ex)
             {
                 _resultsMarkdown = null;
                 _resultsRenderVersion++;
-                rtb_results.Text = "System Error creating the Results. Please log an issue at https://github.com/terrymacdonald/DisplayMagician/issues/new.";
+                _resultsText = "System Error creating the Results. Please log an issue at https://github.com/terrymacdonald/DisplayMagician/issues/new.";
                 ShowTextResults();
                 logger.Warn(ex, "FovCalcForm/RunFovCalculation: Could not format the FOV results.");
             }
@@ -307,8 +315,12 @@ namespace DisplayMagician.UIForms
             }
             catch (Exception ex)
             {
-                if (!IsDisposed && !Disposing)
-                    logger.Warn(ex, "FovCalcForm/FovCalcForm_Shown: Could not initialize the Markdown results view. Showing text.");
+                if (IsDisposed || Disposing || !Visible)
+                    return;
+
+                _resultsBrowserFailed = true;
+                ShowTextResults();
+                logger.Warn(ex, "FovCalcForm/FovCalcForm_Shown: Could not initialize the Markdown results view. Showing text.");
             }
         }
 
@@ -353,6 +365,7 @@ namespace DisplayMagician.UIForms
                 return;
 
             _navigateResults = null;
+            _resultsBrowserFailed = true;
             _resultsRenderVersion++;
             ShowTextResults();
             logger.Warn($"FovCalcForm/WebResults_ProcessFailed: {e.ProcessFailedKind} ({e.Reason}). Showing text.");
@@ -360,8 +373,9 @@ namespace DisplayMagician.UIForms
 
         private void ShowTextResults()
         {
-            web_results.Hide();
+            rtb_results.Text = _resultsText;
             rtb_results.Show();
+            web_results.Hide();
         }
 
         private void cmb_aspect_ratio_SelectedIndexChanged(object sender, EventArgs e)
