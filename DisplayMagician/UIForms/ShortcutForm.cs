@@ -2301,7 +2301,7 @@ namespace DisplayMagician.UIForms
                 }
             }
 
-            if (exeForm.ShowDialog() == DialogResult.OK)
+            if (exeForm.ShowDialog(this) == DialogResult.OK)
             {
                 if (_loadedShortcut)
                     _isUnsaved = true;
@@ -3080,7 +3080,7 @@ namespace DisplayMagician.UIForms
                 ChooseImageForm exeIconForm = new ChooseImageForm();
                 exeIconForm.AvailableImages = _availableImages;
                 exeIconForm.SelectedImage = _selectedImage;
-                if (exeIconForm.ShowDialog() == DialogResult.OK)
+                if (exeIconForm.ShowDialog(this) == DialogResult.OK)
                 {
                     if (_loadedShortcut)
                         _isUnsaved = true;
@@ -3099,7 +3099,7 @@ namespace DisplayMagician.UIForms
                 ChooseImageForm gameIconForm = new ChooseImageForm();
                 gameIconForm.AvailableImages = _availableImages;
                 gameIconForm.SelectedImage = _selectedImage;
-                if (gameIconForm.ShowDialog() == DialogResult.OK)
+                if (gameIconForm.ShowDialog(this) == DialogResult.OK)
                 {
                     if (_loadedShortcut)
                         _isUnsaved = true;

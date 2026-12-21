@@ -48,6 +48,7 @@ namespace DisplayMagician.UIForms
             btn_exit = new System.Windows.Forms.Button();
             pb_game_shortcut = new System.Windows.Forms.PictureBox();
             notifyIcon = new System.Windows.Forms.NotifyIcon(components);
+            displayChangeTimer = new System.Windows.Forms.Timer(components);
             mainContextMenuStrip = new System.Windows.Forms.ContextMenuStrip(components);
             toolStripMenuItemHeading = new System.Windows.Forms.ToolStripMenuItem();
             toolStripSeparator = new System.Windows.Forms.ToolStripSeparator();
@@ -315,6 +316,11 @@ namespace DisplayMagician.UIForms
             exitToolStripMenuItem.Name = "exitToolStripMenuItem";
             resources.ApplyResources(exitToolStripMenuItem, "exitToolStripMenuItem");
             exitToolStripMenuItem.Click += exitToolStripMenuItem_Click;
+            //
+            // displayChangeTimer
+            //
+            displayChangeTimer.Interval = 500;
+            displayChangeTimer.Tick += displayChangeTimer_Tick;
             // 
             // MainForm
             // 
@@ -363,6 +369,7 @@ namespace DisplayMagician.UIForms
         private System.Windows.Forms.ToolStripMenuItem exitToolStripMenuItem;
         private System.Windows.Forms.CheckBox cb_minimise_notification_area;
         public System.Windows.Forms.NotifyIcon notifyIcon;
+        private System.Windows.Forms.Timer displayChangeTimer;
         private System.Windows.Forms.Label lbl_create_profile;
         private System.Windows.Forms.Label lbl_create_shortcut;
         private System.Windows.Forms.Button btn_settings;

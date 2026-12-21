@@ -15,10 +15,10 @@ namespace DisplayMagician.UIForms
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
 
         /// <summary>
-        /// Large, resizable forms can opt in to remain fully accessible when Windows moves them
-        /// to a monitor with a different DPI. Small dialogs retain the normal WinForms behaviour.
+        /// Fit resizable windows to the destination monitor after Windows scales them.
         /// </summary>
-        protected virtual bool FitToWorkingAreaAfterDpiChange => false;
+        protected virtual bool FitToWorkingAreaAfterDpiChange =>
+            FormBorderStyle is FormBorderStyle.Sizable or FormBorderStyle.SizableToolWindow;
 
         public DisplayMagicianForm()
         {
@@ -50,11 +50,10 @@ namespace DisplayMagician.UIForms
 
             Rectangle suggestedBounds = e.SuggestedRectangle;
             Rectangle workingArea = Screen.FromRectangle(suggestedBounds).WorkingArea;
-            int width = Math.Min(suggestedBounds.Width, workingArea.Width);
-            int height = Math.Min(suggestedBounds.Height, workingArea.Height);
-            int x = Math.Max(workingArea.Left, Math.Min(suggestedBounds.Left, workingArea.Right - width));
-            int y = Math.Max(workingArea.Top, Math.Min(suggestedBounds.Top, workingArea.Bottom - height));
-            Rectangle fittedBounds = new Rectangle(x, y, width, height);
+            if (workingArea.Width <= 0 || workingArea.Height <= 0)
+                return;
+
+            Rectangle fittedBounds = Utils.FitToWorkingArea(this, suggestedBounds, workingArea);
 
             if (Bounds != fittedBounds)
             {

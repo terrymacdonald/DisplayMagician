@@ -119,20 +119,10 @@ namespace DisplayMagician
 
             frm.StartPosition = FormStartPosition.Manual;
 
-            Screen targetScreen = frm.Owner != null ? Screen.FromControl(frm.Owner) : Screen.PrimaryScreen;
-            Rectangle workingArea = targetScreen.WorkingArea;
-
             if (width > 0 && height > 0)
-            {
-                frm.Size = new Size(
-                    Math.Min(width, workingArea.Width),
-                    Math.Min(height, workingArea.Height));
-            }
+                frm.Size = new Size(width, height);
 
-            frm.Location = new Point(
-                workingArea.Left + (workingArea.Width - frm.Width) / 2,
-                workingArea.Top + (workingArea.Height - frm.Height) / 2
-            );
+            CenterInWorkingArea(frm, frm.Owner);
 
             if (max)
             {
@@ -195,8 +185,7 @@ namespace DisplayMagician
             }
 
 
-            frm.Top = (Screen.PrimaryScreen.Bounds.Height - frm.Height) / 2;
-            frm.Left = (Screen.PrimaryScreen.Bounds.Width - frm.Width) / 2;
+            CenterOnPrimaryScreen(frm);
             frm.Visible = true;
             frm.Activate();
             //frm.BringToFront();
@@ -221,11 +210,83 @@ namespace DisplayMagician
                 logger.Trace($"Utils/CenterOnPrimaryScreen: frm passed in is not a Form. Not able to center the form.");
                 return;
             }
-            frm.Top = (Screen.PrimaryScreen.Bounds.Height - frm.Height) / 2;
-            frm.Left = (Screen.PrimaryScreen.Bounds.Width - frm.Width) / 2;
+            CenterInWorkingArea(frm, null);
         }
 
+        internal static void RepositionWindowTree(Form form)
+        {
+            if (form.IsDisposed || form.Disposing)
+                return;
 
+            // Never show or activate a window in response to a background display change.
+            if (form.WindowState != FormWindowState.Normal)
+            {
+                form.Resize -= CenterWhenRestored;
+                form.Resize += CenterWhenRestored;
+            }
+            else if (form.Visible)
+            {
+                CenterInWorkingArea(form, form.Owner);
+            }
+
+            // OwnedForms is a snapshot. Move parents first so dialogs use their updated bounds.
+            foreach (Form child in form.OwnedForms)
+                RepositionWindowTree(child);
+        }
+
+        private static void CenterWhenRestored(object sender, EventArgs e)
+        {
+            if (sender is not Form form || form.WindowState != FormWindowState.Normal)
+                return;
+
+            form.Resize -= CenterWhenRestored;
+            if (form.IsHandleCreated && !form.Disposing)
+                form.BeginInvoke(() => RepositionWindowTree(form));
+        }
+
+        private static void CenterInWorkingArea(Form form, Form owner)
+        {
+            if (form.WindowState != FormWindowState.Normal)
+                return;
+
+            bool useOwner = owner != null && !owner.IsDisposed && owner.Visible && owner.WindowState != FormWindowState.Minimized;
+            Screen screen = useOwner ? Screen.FromControl(owner) : Screen.PrimaryScreen;
+            if (screen == null || screen.WorkingArea.Width <= 0 || screen.WorkingArea.Height <= 0)
+                return;
+
+            Rectangle area = screen.WorkingArea;
+            Rectangle anchor = useOwner ? owner.Bounds : area;
+            Rectangle target = FitToWorkingArea(form, form.Bounds, area, anchor);
+            // Move before resizing across monitors. Windows may rescale the form at the destination DPI.
+            if (form.IsHandleCreated && Screen.FromControl(form).DeviceName != screen.DeviceName)
+            {
+                form.Location = target.Location;
+                target = FitToWorkingArea(form, form.Bounds, area, anchor);
+            }
+
+            if (form.Bounds != target)
+                form.Bounds = target;
+        }
+
+        internal static Rectangle FitToWorkingArea(Form form, Rectangle bounds, Rectangle area, Rectangle? centerOn = null)
+        {
+            if (form.FormBorderStyle is FormBorderStyle.Sizable or FormBorderStyle.SizableToolWindow)
+            {
+                bounds.Width = Math.Max(form.MinimumSize.Width, Math.Min(bounds.Width, area.Width));
+                bounds.Height = Math.Max(form.MinimumSize.Height, Math.Min(bounds.Height, area.Height));
+            }
+
+            if (centerOn is Rectangle anchor)
+            {
+                bounds.X = anchor.Left + (anchor.Width - bounds.Width) / 2;
+                bounds.Y = anchor.Top + (anchor.Height - bounds.Height) / 2;
+            }
+
+            // If even the minimum size is too large, keep the title bar and top-left corner accessible.
+            bounds.X = Math.Clamp(bounds.X, area.Left, Math.Max(area.Left, area.Right - bounds.Width));
+            bounds.Y = Math.Clamp(bounds.Y, area.Top, Math.Max(area.Top, area.Bottom - bounds.Height));
+            return bounds;
+        }
 
         public static void ShowDialogCentered(this Form frm, Form owner)
         {
@@ -239,15 +300,8 @@ namespace DisplayMagician
                 logger.Trace($"Utils/ShowDialogCentered: owner passed in is not a Form. Not able to center the dialog.");
                 return;
             }
-            Rectangle ownerRect = GetOwnerRect(frm, owner);
-            frm.Location = new Point(ownerRect.Left + (ownerRect.Width - frm.Width) / 2,
-                                     ownerRect.Top + (ownerRect.Height - frm.Height) / 2);
+            CenterInWorkingArea(frm, owner);
             frm.ShowDialog(owner);
-        }
-
-        private static Rectangle GetOwnerRect(Form frm, Form owner)
-        {
-            return owner != null ? owner.DesktopBounds : Screen.GetWorkingArea(frm);
         }
 
         public static bool IsWindows11()

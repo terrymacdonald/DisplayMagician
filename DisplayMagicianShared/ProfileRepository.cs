@@ -85,6 +85,9 @@ namespace DisplayMagicianShared
 
         private static volatile bool _userChangingProfiles = false;
 
+        // Raised on the applying thread for both profile changes and shortcut restores.
+        public static event EventHandler DisplayLayoutChangeCompleted;
+
         // Other constants that are useful
         public static string AppDataPath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DisplayMagician");
         public static string AppIconPath = System.IO.Path.Combine(AppDataPath, $"Icons");
@@ -1464,6 +1467,18 @@ namespace DisplayMagicianShared
             finally
             {
                 _userChangingProfiles = false;
+                // Even a cancelled or unverified apply can have changed the desktop.
+                if (applyLayout)
+                {
+                    try
+                    {
+                        DisplayLayoutChangeCompleted?.Invoke(null, EventArgs.Empty);
+                    }
+                    catch (Exception ex)
+                    {
+                        SharedLogger.logger.Warn(ex, $"ProfileRepository/ApplyProfileCore: Could not notify listeners after changing the layout for '{profile.Name}'.");
+                    }
+                }
                 SharedLogger.logger.Debug($"ProfileRepository/ApplyProfileCore: Attempt for {profile.Name} took {timer.Elapsed}.");
             }
         }

@@ -21,8 +21,6 @@ namespace DisplayMagician.UIForms
 {
     internal partial class DisplayProfileForm : DisplayMagicianForm
     {
-        protected override bool FitToWorkingAreaAfterDpiChange => true;
-
         private ProfileItem _selectedProfile;
         //private List<ProfileItem> _savedProfiles = new List<ProfileItem>();
         private string _saveOrRenameMode = "save";
@@ -52,8 +50,6 @@ namespace DisplayMagician.UIForms
             ilv_saved_profiles.AllowDrag = false;
             ilv_saved_profiles.AllowDrop = false;
             ilv_saved_profiles.SetRenderer(new ProfileILVRenderer());
-            // Center the form on the primary screen
-            //Utils.CenterOnPrimaryScreen(this);
         }
 
         public DisplayProfileForm(ProfileItem profileToLoad) : this()
@@ -163,28 +159,6 @@ namespace DisplayMagician.UIForms
                     cms_profiles.Items[0].Enabled = true;
             }
         }
-
-        /* private void RecenterWindow()
-         {
-             if (Program.AppMainForm is Form)
-             {
-                 // Center the MainAppForm
-                 Utils.CenterOnPrimaryScreen(Program.AppMainForm);
-                 // Also refresh the right-click menu (if we have a main form loaded)
-                 Program.AppMainForm.RefreshNotifyIconMenus();
-                 // We update the Game Shortcut context menu is always updated and correct.
-                 if (Program.AppProgramSettings.InstallDesktopContextMenu)
-                 {
-                     ContextMenu.UpdateShortcutContextMenu();
-                 }
-
-             }
-
-             // Bring the window back to the front
-             Utils.ActivateCenteredOnPrimaryScreen(this);
-
-         }*/
-
 
         private void Exit_Click(object sender, EventArgs e)
         {
@@ -767,17 +741,17 @@ namespace DisplayMagician.UIForms
             ProfileRepository.RefreshDisplayDetectionState();
             // Reload the profiles in case we swapped to another program to change it
             ProfileRepository.UpdateActiveProfile();
-            // Change to the current selected Profile
-            ChangeSelectedProfile(ProfileRepository.GetActiveProfile());
-            // Refresh the Profile UI
-            RefreshDisplayProfileUI();
-            // Recenter the Window
-            //RecenterWindow();
+            RefreshCurrentView();
         }
 
         public void RefreshCurrentView()
         {
-            btn_view_current.PerformClick();
+            // Both the display change timer and View Current have already refreshed the repository.
+            if (!btn_view_current.CanSelect || ProfileRepository.GetActiveProfile() is not ProfileItem activeProfile)
+                return;
+
+            ChangeSelectedProfile(activeProfile);
+            RefreshDisplayProfileUI();
         }
 
         private void RefreshInstalledProfileContextMenu()
@@ -1076,9 +1050,6 @@ namespace DisplayMagician.UIForms
                     {
                         RefreshInstalledProfileContextMenu();
                     }
-                    // Recenter the Window
-                    //RecenterWindow();
-
                     logger.Trace($"DisplayProfileForm/btn_update_Click: Changing the selected profile in the imagelistview to Profile {_selectedProfile.Name}.");
                     ChangeSelectedProfile(_selectedProfile);
 

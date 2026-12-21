@@ -204,7 +204,7 @@ namespace DisplayMagician.UIForms
                 chooseExecutableForm.PreviousExe = myStartProgram.Executable;
                 chooseExecutableForm.PreviousAppId = myStartProgram.ApplicationId;
                 chooseExecutableForm.StartPosition = FormStartPosition.CenterParent;
-                if (chooseExecutableForm.ShowDialog(this) != DialogResult.OK)
+                if (chooseExecutableForm.ShowDialog(FindForm()) != DialogResult.OK)
                     return;
 
                 _updatingSelectedProgram = true;

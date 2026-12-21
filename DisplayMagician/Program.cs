@@ -1012,10 +1012,7 @@ namespace DisplayMagician {
 
                 // Run the program with directly showing CreateProfile form
                 using DisplayProfileForm form = new DisplayProfileForm();
-                if (Application.MessageLoop)
-                    form.ShowDialog(AppMainForm);
-                else
-                    Application.Run(form);
+                form.ShowDialog(AppMainForm);
 
             }
             catch (Exception ex)

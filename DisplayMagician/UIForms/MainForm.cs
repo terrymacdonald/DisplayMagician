@@ -33,7 +33,7 @@ namespace DisplayMagician.UIForms
         private ShortcutLibraryForm ShortcutLibraryWindow = new ShortcutLibraryForm();
         private MessagesForm MessagesWindow;
         //private Button _btnMessages;
-        private bool _screenHasChanged = false; // Used to stop the screen changing when the user is changing profiles
+        private bool _refreshDisplayState;
 
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
 
@@ -68,6 +68,8 @@ namespace DisplayMagician.UIForms
         public MainForm(Form formToOpen = null)
         {
             InitializeComponent();
+            ProfileRepository.DisplayLayoutChangeCompleted += DisplayLayoutChangeCompleted;
+            Disposed += (_, _) => ProfileRepository.DisplayLayoutChangeCompleted -= DisplayLayoutChangeCompleted;
             notifyIcon.Icon = Icon;
             btn_setup_display_profiles.Parent = splitContainer1.Panel1;
             btn_setup_game_shortcuts.Parent = splitContainer1.Panel2;
@@ -612,6 +614,7 @@ namespace DisplayMagician.UIForms
         public void openApplicationWindow()
         {
             _allowVisible = true;
+            Restore();
             Utils.ActivateCenteredOnPrimaryScreen(this);
         }
 
@@ -866,39 +869,63 @@ namespace DisplayMagician.UIForms
 
         public void RepositionDisplayMagician()
         {
-            // Step 1: Check if MainForm is visible on any screen
-            bool isMainFormVisible = Screen.AllScreens.Any(screen => screen.WorkingArea.IntersectsWith(this.Bounds));
+            Utils.RepositionWindowTree(this);
+        }
 
-            if (!isMainFormVisible)
+        private void DisplayLayoutChangeCompleted(object sender, EventArgs e)
+        {
+            if (IsDisposed || Disposing || !IsHandleCreated)
+                return;
+
+            try
             {
-                this.ShowCenteredOnPrimaryScreen();
+                BeginInvoke(() => ScheduleDisplayChange(refreshDisplayState: true));
+            }
+            catch (InvalidOperationException ex)
+            {
+                logger.Trace(ex, "MainForm/DisplayLayoutChangeCompleted: Main window closed before the display refresh could be queued.");
+            }
+        }
 
-                /*// Step 2: Reposition MainForm to the center of the primary screen
-                Screen primaryScreen = Screen.PrimaryScreen;
-                Rectangle workingArea = primaryScreen.WorkingArea;
+        private void ScheduleDisplayChange(bool refreshDisplayState)
+        {
+            if (IsDisposed || Disposing || Program.IsWindowsSessionEnding)
+                return;
 
-                int newX = workingArea.Left + (workingArea.Width - this.Width) / 2;
-                int newY = workingArea.Top + (workingArea.Height - this.Height) / 2;
+            _refreshDisplayState |= refreshDisplayState;
+            displayChangeTimer.Stop();
+            displayChangeTimer.Start();
+        }
 
-                this.StartPosition = FormStartPosition.Manual;
-                this.Location = new Point(newX, newY);*/
+        private void displayChangeTimer_Tick(object sender, EventArgs e)
+        {
+            if (IsDisposed || Disposing || Program.IsWindowsSessionEnding)
+            {
+                displayChangeTimer.Stop();
+                return;
             }
 
-            //this.Activate();
+            // Wait for a quiet interval after the last change and a usable desktop.
+            if (ProfileRepository.UserChangingProfiles || Screen.PrimaryScreen is not Screen primary ||
+                primary.WorkingArea.Width <= 0 || primary.WorkingArea.Height <= 0)
+                return;
 
-            // Step 3: Reposition child forms to center on MainForm
-            foreach (Form childForm in Application.OpenForms)
+            displayChangeTimer.Stop();
+            bool refreshDisplayState = _refreshDisplayState;
+            _refreshDisplayState = false;
+
+            RepositionDisplayMagician();
+            if (!refreshDisplayState)
+                return;
+
+            ProfileRepository.RefreshDisplayDetectionState();
+            ProfileRepository.UpdateActiveProfile();
+            RefreshNotifyIconMenus();
+
+            foreach (DisplayProfileForm profileForm in OwnedForms.OfType<DisplayProfileForm>())
             {
-                if (childForm != this && childForm.Owner == this)
-                {
-                    // Calculate the center position relative to MainForm
-                    int childX = this.Left + (this.Width - childForm.Width) / 2;
-                    int childY = this.Top + (this.Height - childForm.Height) / 2;
-
-                    /*childForm.StartPosition = FormStartPosition.Manual;
-                    childForm.Location = new Point(childX, childY);*/
-                    childForm.SetDesktopLocation(childX, childY);
-                }
+                if (profileForm.Visible && !profileForm.IsDisposed)
+                    profileForm.RefreshCurrentView();
             }
         }
 
@@ -907,6 +934,8 @@ namespace DisplayMagician.UIForms
             const int WM_QUERYENDSESSION = 0x0011;
             const int WM_ENDSESSION = 0x0016;
             const int WM_DISPLAYCHANGE = 0x007E;
+            const int WM_SETTINGCHANGE = 0x001A;
+            const int SPI_SETWORKAREA = 0x002F;
 
             if (m.Msg == WM_QUERYENDSESSION || m.Msg == WM_ENDSESSION)
             {
@@ -917,39 +946,10 @@ namespace DisplayMagician.UIForms
                 return;
             }
 
-            // If the user is changing profiles, record if a display change occurred so we can react after they finish
-            if (ProfileRepository.UserChangingProfiles)
-            {
-                if (m.Msg == WM_DISPLAYCHANGE)
-                {
-                    logger.Trace($"MainForm/WndProc: Display changed while user was changing profiles. Will update view afterwards.");
-                    _screenHasChanged = true;
-                }
-            }
-            else if (m.Msg == WM_DISPLAYCHANGE)
-            {
-                // Display changed while idle - flag it for handling on the next message
-                logger.Trace($"MainForm/WndProc: Windows sent WM_DISPLAYCHANGE while idle. Flagging screen as changed.");
-                _screenHasChanged = true;
-            }
-            else if (_screenHasChanged)
-            {
-                // Display change has settled - update all state and UI
-                logger.Trace($"MainForm/WndProc: Handling display change - refreshing profile state and menus.");
-                _screenHasChanged = false;
-
-                RepositionDisplayMagician();
-
-                ProfileRepository.RefreshDisplayDetectionState();
-                ProfileRepository.UpdateActiveProfile();
-                RefreshNotifyIconMenus();
-
-                // If the DisplayProfileForm is open, refresh its view too
-                if (DisplayProfileWindow != null && !DisplayProfileWindow.IsDisposed)
-                {
-                    DisplayProfileWindow.RefreshCurrentView();
-                }
-            }
+            if (m.Msg == WM_DISPLAYCHANGE)
+                ScheduleDisplayChange(refreshDisplayState: true);
+            else if (m.Msg == WM_SETTINGCHANGE && m.WParam == SPI_SETWORKAREA)
+                ScheduleDisplayChange(refreshDisplayState: false);
 
             base.WndProc(ref m);
         }
