@@ -937,6 +937,7 @@ namespace DisplayMagician
                     output.AppendLine($"**Instructions:** {game.Instructions}").AppendLine();
 
                 output.AppendLine().AppendLine();
+                output.AppendLine("---").AppendLine();
             }
 
             return output.ToString();
