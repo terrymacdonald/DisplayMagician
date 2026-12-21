@@ -809,7 +809,7 @@ namespace DisplayMagician
 
             set
             {
-                _startPrograms = value;
+                _startPrograms = value ?? new List<StartProgram>();
             }
         }
 
@@ -823,7 +823,7 @@ namespace DisplayMagician
 
             set
             {
-                _afterPrograms = value;
+                _afterPrograms = value ?? new List<AfterProgram>();
             }
         }
 
@@ -837,7 +837,7 @@ namespace DisplayMagician
 
             set
             {
-                _stopPrograms = value;
+                _stopPrograms = value ?? new List<StopProgram>();
             }
         }
 
@@ -1010,9 +1010,9 @@ namespace DisplayMagician
             _overrideAudioMicrophoneVolumeLevel = overrideAudioMicrophoneVolumeLevel;
 
             _autoName = autoName;
-            _startPrograms = startPrograms;
-            _afterPrograms = afterPrograms;
-            _stopPrograms = stopPrograms;
+            StartPrograms = startPrograms;
+            AfterPrograms = afterPrograms;
+            StopPrograms = stopPrograms;
             _originalIconPath = "";
 
             // Now we need to find and populate the profileUuid
@@ -1095,9 +1095,9 @@ namespace DisplayMagician
             _overrideAudioMicrophoneVolume = overrideAudioMicrophoneVolume;
             _overrideAudioMicrophoneVolumeLevel = overrideAudioMicrophoneVolumeLevel;
             _autoName = autoName;
-            _startPrograms = startPrograms;
-            _afterPrograms = afterPrograms;
-            _stopPrograms = stopPrograms;
+            StartPrograms = startPrograms;
+            AfterPrograms = afterPrograms;
+            StopPrograms = stopPrograms;
             _originalIconPath = originalIconPath;
             _selectedImage = selectedImage;
             _availableImages = availableImages;
@@ -1172,9 +1172,9 @@ namespace DisplayMagician
             _overrideAudioMicrophoneVolume = overrideAudioMicrophoneVolume;
             _overrideAudioMicrophoneVolumeLevel = overrideAudioMicrophoneVolumeLevel;
             _autoName = autoName;
-            _startPrograms = startPrograms;
-            _afterPrograms = afterPrograms;
-            _stopPrograms = stopPrograms;
+            StartPrograms = startPrograms;
+            AfterPrograms = afterPrograms;
+            StopPrograms = stopPrograms;
             _originalIconPath = originalIconPath;
             _selectedImage = selectedImage;
             _availableImages = availableImages;
@@ -1254,9 +1254,9 @@ namespace DisplayMagician
             _overrideAudioMicrophoneVolume = overrideAudioMicrophoneVolume;
             _overrideAudioMicrophoneVolumeLevel = overrideAudioMicrophoneVolumeLevel;
             _autoName = autoName;
-            _startPrograms = startPrograms;
-            _afterPrograms = afterPrograms;
-            _stopPrograms = stopPrograms;
+            StartPrograms = startPrograms;
+            AfterPrograms = afterPrograms;
+            StopPrograms = stopPrograms;
             _selectedImage = selectedImage;
             _availableImages = availableImages;
 
