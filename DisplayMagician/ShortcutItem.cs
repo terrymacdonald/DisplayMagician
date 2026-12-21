@@ -347,12 +347,13 @@ namespace DisplayMagician
             }
         }
 
+        // Older No Game shortcuts can store Temporary, but there is no main process to wait for before reverting.
         [DefaultValue(ShortcutPermanence.Temporary)]
         public ShortcutPermanence DisplayPermanence
         {
             get
             {
-                return _displayPermanence;
+                return Category == ShortcutCategory.NoGame ? ShortcutPermanence.Permanent : _displayPermanence;
             }
 
             set
@@ -366,7 +367,7 @@ namespace DisplayMagician
         {
             get
             {
-                return _audioPermanence;
+                return Category == ShortcutCategory.NoGame ? ShortcutPermanence.Permanent : _audioPermanence;
             }
 
             set

@@ -1807,6 +1807,28 @@ namespace DisplayMagician.UIForms
             this.Activate();
         }
 
+        private void SetLaunchCategory(ShortcutCategory category)
+        {
+            bool changed = _shortcutCategory != category;
+            _shortcutCategory = category;
+
+            bool noGame = category == ShortcutCategory.NoGame;
+            rb_switch_display_temp.Enabled = !noGame;
+            rb_switch_audio_temp.Enabled = !noGame;
+
+            if (noGame)
+            {
+                rb_switch_display_permanent.Checked = true;
+                rb_switch_audio_permanent.Checked = true;
+            }
+            else if (_loadedShortcut && changed)
+            {
+                // LoadShortcut restores saved choices. A new launch type starts with temporary changes.
+                rb_switch_display_temp.Checked = true;
+                rb_switch_audio_temp.Checked = true;
+            }
+        }
+
         private void rb_standalone_CheckedChanged(object sender, EventArgs e)
         {
             if (rb_standalone.Checked)
@@ -1814,14 +1836,8 @@ namespace DisplayMagician.UIForms
                 if (_loadedShortcut)
                     _isUnsaved = true;
 
-                if (_shortcutCategory == ShortcutCategory.Application)
-                {
-                    _shortcutCategory = ShortcutCategory.Application;
-                }
-                else
-                {
-                    _shortcutCategory = ShortcutCategory.Executable;
-                }
+                SetLaunchCategory(_shortcutCategory == ShortcutCategory.Application
+                    ? ShortcutCategory.Application : ShortcutCategory.Executable);
 
                 rb_no_game.Checked = false;
                 rb_launcher.Checked = false;
@@ -1853,7 +1869,7 @@ namespace DisplayMagician.UIForms
                 if (_loadedShortcut)
                     _isUnsaved = true;
 
-                _shortcutCategory = ShortcutCategory.Game;
+                SetLaunchCategory(ShortcutCategory.Game);
 
                 rb_no_game.Checked = false;
                 rb_standalone.Checked = false;
@@ -1903,7 +1919,7 @@ namespace DisplayMagician.UIForms
                 if (_loadedShortcut)
                     _isUnsaved = true;
 
-                _shortcutCategory = ShortcutCategory.NoGame;
+                SetLaunchCategory(ShortcutCategory.NoGame);
 
                 rb_launcher.Checked = false;
                 rb_standalone.Checked = false;
@@ -2294,7 +2310,7 @@ namespace DisplayMagician.UIForms
                     _isUnsaved = true;
                 if (exeForm.Mode == ChooseExecutableFormMode.AppMode)
                 {
-                    _shortcutCategory = ShortcutCategory.Application;
+                    SetLaunchCategory(ShortcutCategory.Application);
                     _selectedApp = exeForm.AppToUse;
                     _selectedAppId = exeForm.AppToUse.Id;
                     txt_executable.Text = _selectedApp.ExePath;
@@ -2319,7 +2335,7 @@ namespace DisplayMagician.UIForms
                 }
                 else
                 {
-                    _shortcutCategory = ShortcutCategory.Executable;
+                    SetLaunchCategory(ShortcutCategory.Executable);
                     _selectedApp = null;
                     _selectedAppId = "";
                     txt_executable.Text = exeForm.ExeToUse;
