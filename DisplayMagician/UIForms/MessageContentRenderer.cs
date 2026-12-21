@@ -23,15 +23,15 @@ namespace DisplayMagician.UIForms
             RegexOptions.CultureInvariant);
         private static readonly MarkdownPipeline MarkdownPipeline = new MarkdownPipelineBuilder().UseAdvancedExtensions().Build();
 
-        internal static async Task InitializeAsync(WebView2 view, string initialHtml = null)
+        internal static async Task<Func<string, Task<bool>>> InitializeAsync(WebView2 view, string initialHtml = null)
         {
             await view.EnsureCoreWebView2Async();
             CoreWebView2 browser = view.CoreWebView2;
             // Some WebView2 runtimes report NavigateToString as a data URL. Allow only the supplied document.
-            string initialDocumentUri = initialHtml == null
-                ? null
-                : "data:text/html;charset=utf-8;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(initialHtml));
-            bool initialNavigationPending = initialDocumentUri != null;
+            string documentUri = initialHtml == null ? null : GetDocumentUri(initialHtml);
+            bool navigationPending = documentUri != null;
+            ulong? navigationId = null;
+            TaskCompletionSource<bool> navigation = null;
             browser.Settings.IsScriptEnabled = false;
             browser.Settings.AreHostObjectsAllowed = false;
             browser.Settings.IsWebMessageEnabled = false;
@@ -41,19 +41,29 @@ namespace DisplayMagician.UIForms
 
             browser.NavigationStarting += (_, args) =>
             {
-                // NavigateToString uses about:blank as its document URL.
-                if (string.Equals(args.Uri, "about:blank", StringComparison.OrdinalIgnoreCase))
-                    return;
-                if (initialNavigationPending && !args.IsUserInitiated && string.Equals(args.Uri, initialDocumentUri, StringComparison.Ordinal))
+                bool isBlank = string.Equals(args.Uri, "about:blank", StringComparison.OrdinalIgnoreCase);
+                if (navigationPending && !args.IsUserInitiated && (isBlank || string.Equals(args.Uri, documentUri, StringComparison.Ordinal)))
                 {
-                    initialNavigationPending = false;
+                    navigationPending = false;
+                    navigationId = args.NavigationId;
                     return;
                 }
+                if (isBlank)
+                    return;
 
                 args.Cancel = true;
                 if (args.IsUserInitiated)
                     OpenExternalLink(args.Uri);
             };
+            browser.NavigationCompleted += (_, args) =>
+            {
+                if (navigationId == args.NavigationId)
+                {
+                    navigationId = null;
+                    navigation?.TrySetResult(args.IsSuccess);
+                }
+            };
+            view.Disposed += (_, _) => navigation?.TrySetResult(false);
             browser.FrameNavigationStarting += (_, args) => args.Cancel = true;
             browser.NewWindowRequested += (_, args) =>
             {
@@ -69,7 +79,7 @@ namespace DisplayMagician.UIForms
             browser.WebResourceRequested += (_, args) =>
             {
                 if (string.Equals(args.Request.Uri, "about:blank", StringComparison.OrdinalIgnoreCase)
-                    || (initialDocumentUri != null && string.Equals(args.Request.Uri, initialDocumentUri, StringComparison.Ordinal)))
+                    || (documentUri != null && string.Equals(args.Request.Uri, documentUri, StringComparison.Ordinal)))
                     return;
 
                 args.Response = browser.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
@@ -83,6 +93,30 @@ namespace DisplayMagician.UIForms
                         200, "OK", $"Content-Type: {image.ContentType}\r\nX-Content-Type-Options: nosniff");
                 }
             };
+
+            return html =>
+            {
+                navigation?.TrySetResult(false);
+                var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                navigation = completion;
+                navigationId = null;
+                documentUri = GetDocumentUri(html);
+                navigationPending = true;
+                try
+                {
+                    view.NavigateToString(html);
+                }
+                catch
+                {
+                    navigationPending = false;
+                    completion.TrySetResult(false);
+                    throw;
+                }
+                return completion.Task;
+            };
+
+            static string GetDocumentUri(string html) =>
+                "data:text/html;charset=utf-8;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(html));
         }
 
         internal static string CreateDocument(string content, string format)

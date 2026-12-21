@@ -1,5 +1,5 @@
 using DisplayMagician.Messaging;
-using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Web.WebView2.Core;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -15,7 +15,9 @@ namespace DisplayMagician.UIForms
     {
         private readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
 
-        private WebView2 webView;
+        private Func<string, Task<bool>> _navigateMessage;
+        private int _messageRenderVersion;
+        private string _messageFallbackText;
         private readonly bool _selectNewestUnreadOnLoad;
         private readonly Font _unreadFont;
 
@@ -44,55 +46,39 @@ namespace DisplayMagician.UIForms
             col_title.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
         }
 
-        protected override async void OnLoad(EventArgs e)
+        protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+            LoadMessagesIntoList();
             _isUpdatingList = true;
+            if (dgv_messages.Rows.Count > 0)
+                lbl_fallback.Text = "Loading messages…";
+        }
+
+        protected override async void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (dgv_messages.Rows.Count > 0)
+                dgv_messages.Focus();
             try
             {
-                LoadMessagesIntoList();
-                await InitializeWebViewIfNeededAsync();
+                _navigateMessage = await MessageContentRenderer.InitializeAsync(web_message);
+                if (!IsDisposed && !Disposing)
+                    web_message.CoreWebView2.ProcessFailed += WebMessage_ProcessFailed;
+            }
+            catch (Exception ex)
+            {
+                _navigateMessage = null;
+                if (!IsDisposed && !Disposing)
+                    logger.Warn(ex, "MessagesForm/OnShown: WebView2 could not start. Showing fallback text.");
             }
             finally
             {
                 _isUpdatingList = false;
             }
 
-            if (!IsDisposed && !Disposing)
+            if (!IsDisposed && !Disposing && Visible)
                 SelectInitialMessage(_selectNewestUnreadOnLoad);
-        }
-
-        protected override void OnShown(EventArgs e)
-        {
-            base.OnShown(e);
-            if (dgv_messages.Rows.Count > 0)
-                dgv_messages.Focus();
-        }
-
-        private async Task InitializeWebViewIfNeededAsync()
-        {
-            if (webView != null)
-            {
-                return;
-            }
-
-            try
-            {
-                webView = new WebView2
-                {
-                    Dock = DockStyle.Fill,
-                    Visible = false,
-                };
-                message_content_panel.Controls.Add(webView);
-                webView.BringToFront();
-                await MessageContentRenderer.InitializeAsync(webView);
-            }
-            catch (Exception ex)
-            {
-                webView?.Dispose();
-                webView = null;
-                logger.Warn(ex, "MessagesForm/InitializeWebViewIfNeeded: WebView2 failed to initialise; fallback label will be used.");
-            }
         }
 
         private void LoadMessagesIntoList()
@@ -293,16 +279,16 @@ namespace DisplayMagician.UIForms
             OpenSelectedMessage();
         }
 
-        private void RenderMessage(LocalMessage message)
+        private async void RenderMessage(LocalMessage message)
         {
+            int renderVersion = ++_messageRenderVersion;
+            _messageFallbackText = null;
+            web_message.Hide();
+            lbl_fallback.Show();
+
             if (message == null)
             {
                 lbl_fallback.Text = "Select a message to view its content.";
-                lbl_fallback.Visible = true;
-                if (webView != null)
-                {
-                    webView.Visible = false;
-                }
                 return;
             }
 
@@ -311,11 +297,6 @@ namespace DisplayMagician.UIForms
             {
                 logger.Warn($"MessagesForm/RenderMessage: Markdown file is missing (messageId={message.Id}, title={message.Title}, markdownFileName={message.MarkdownFileName}, fullPath={fullPath}).");
                 lbl_fallback.Text = "This message content could not be found on disk.";
-                lbl_fallback.Visible = true;
-                if (webView != null)
-                {
-                    webView.Visible = false;
-                }
                 return;
             }
 
@@ -330,35 +311,56 @@ namespace DisplayMagician.UIForms
             {
                 logger.Warn(ex, $"MessagesForm/RenderMessage: Failed to read or parse content (messageId={message.Id}, title={message.Title}, markdownFileName={message.MarkdownFileName}, fullPath={fullPath}).");
                 lbl_fallback.Text = "This message content could not be loaded.";
-                lbl_fallback.Visible = true;
-                if (webView != null)
-                {
-                    webView.Visible = false;
-                }
                 return;
             }
 
-            if (webView != null)
-            {
-                try
-                {
-                    webView.Visible = true;
-                    lbl_fallback.Visible = false;
-                    webView.NavigateToString(htmlDoc);
-                }
-                catch (Exception ex)
-                {
-                    logger.Warn(ex, $"MessagesForm/RenderMessage: Failed to render HTML in WebView2 (messageId={message.Id}, title={message.Title}, markdownFileName={message.MarkdownFileName}, fullPath={fullPath}).");
-                    webView.Visible = false;
-                    lbl_fallback.Text = rawContent;
-                    lbl_fallback.Visible = true;
-                }
-            }
-            else
+            _messageFallbackText = rawContent;
+            if (_navigateMessage == null)
             {
                 lbl_fallback.Text = rawContent;
-                lbl_fallback.Visible = true;
+                return;
             }
+
+            lbl_fallback.Text = "Loading message…";
+            try
+            {
+                bool rendered = await _navigateMessage(htmlDoc).WaitAsync(TimeSpan.FromSeconds(15));
+                if (IsDisposed || Disposing || !Visible || renderVersion != _messageRenderVersion)
+                    return;
+
+                if (rendered)
+                {
+                    web_message.Show();
+                    lbl_fallback.Hide();
+                }
+                else
+                {
+                    lbl_fallback.Text = rawContent;
+                    logger.Warn($"MessagesForm/RenderMessage: WebView2 could not display message {message.Id}. Showing fallback text.");
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed && !Disposing && renderVersion == _messageRenderVersion)
+                {
+                    lbl_fallback.Text = rawContent;
+                    logger.Warn(ex, $"MessagesForm/RenderMessage: Could not display message {message.Id}. Showing fallback text.");
+                }
+            }
+        }
+
+        private void WebMessage_ProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
+        {
+            if (IsDisposed || Disposing ||
+                e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited))
+                return;
+
+            _messageRenderVersion++;
+            web_message.Hide();
+            if (_messageFallbackText != null)
+                lbl_fallback.Text = _messageFallbackText;
+            lbl_fallback.Show();
+            logger.Warn($"MessagesForm/WebMessage_ProcessFailed: {e.ProcessFailedKind} ({e.Reason}). Showing fallback text.");
         }
 
         private void btn_back_Click(object sender, EventArgs e)

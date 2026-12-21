@@ -42,6 +42,7 @@ namespace DisplayMagician.UIForms
             lbl_count = new System.Windows.Forms.Label();
             rightPanel = new System.Windows.Forms.Panel();
             message_content_panel = new System.Windows.Forms.Panel();
+            web_message = new Microsoft.Web.WebView2.WinForms.WebView2();
             lbl_fallback = new System.Windows.Forms.Label();
             panel_release_header = new System.Windows.Forms.Panel();
             lbl_release_heading = new System.Windows.Forms.Label();
@@ -55,6 +56,7 @@ namespace DisplayMagician.UIForms
             panelListHeader.SuspendLayout();
             rightPanel.SuspendLayout();
             message_content_panel.SuspendLayout();
+            ((System.ComponentModel.ISupportInitialize)web_message).BeginInit();
             panel_release_header.SuspendLayout();
             SuspendLayout();
             // 
@@ -220,13 +222,22 @@ namespace DisplayMagician.UIForms
             // message_content_panel
             // 
             message_content_panel.BackColor = System.Drawing.Color.White;
+            message_content_panel.Controls.Add(web_message);
             message_content_panel.Controls.Add(lbl_fallback);
             message_content_panel.Dock = System.Windows.Forms.DockStyle.Fill;
             message_content_panel.Location = new System.Drawing.Point(0, 52);
             message_content_panel.Name = "message_content_panel";
             message_content_panel.Size = new System.Drawing.Size(799, 706);
             message_content_panel.TabIndex = 0;
-            // 
+            //
+            // web_message
+            //
+            web_message.AllowExternalDrop = false;
+            web_message.Dock = System.Windows.Forms.DockStyle.Fill;
+            web_message.DefaultBackgroundColor = System.Drawing.Color.White;
+            web_message.Name = "web_message";
+            web_message.Visible = false;
+            //
             // lbl_fallback
             // 
             lbl_fallback.BackColor = System.Drawing.Color.White;
@@ -238,6 +249,7 @@ namespace DisplayMagician.UIForms
             lbl_fallback.TabIndex = 0;
             lbl_fallback.Text = "Select a message to view its content.";
             lbl_fallback.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+            lbl_fallback.UseMnemonic = false;
             // 
             // panel_release_header
             // 
@@ -312,6 +324,7 @@ namespace DisplayMagician.UIForms
             ((System.ComponentModel.ISupportInitialize)dgv_messages).EndInit();
             panelListHeader.ResumeLayout(false);
             rightPanel.ResumeLayout(false);
+            ((System.ComponentModel.ISupportInitialize)web_message).EndInit();
             message_content_panel.ResumeLayout(false);
             panel_release_header.ResumeLayout(false);
             ResumeLayout(false);
@@ -325,6 +338,7 @@ namespace DisplayMagician.UIForms
         private System.Windows.Forms.Label lbl_count;
         private System.Windows.Forms.Panel rightPanel;
         private System.Windows.Forms.Panel message_content_panel;
+        private Microsoft.Web.WebView2.WinForms.WebView2 web_message;
         private System.Windows.Forms.Label lbl_fallback;
         private System.Windows.Forms.DataGridView dgv_messages;
         private System.Windows.Forms.DataGridViewTextBoxColumn col_title;
