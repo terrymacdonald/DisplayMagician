@@ -257,11 +257,14 @@ namespace DisplayMagicianShared.UserControls
                 // Colour encoding / depth
                 if (!string.IsNullOrEmpty(screen.ColorEncoding) && screen.BitsPerColorChannel > 0)
                     str += $"{screen.ColorEncoding} {screen.BitsPerColorChannel * 3}-bit{Environment.NewLine}";
-                str += screen.DisplayConnector;
-                if (screen.IsClone)
+                if (screen.IsClone && screen.ClonedCopies > 1)
                 {
-                    str += $"(+{screen.ClonedCopies-1} Clone)";
+                    int clones = screen.ClonedCopies - 1;
+                    str += clones == 1 ? "(+1 clone)" : $"(+{clones} clones)";
+                    if (!string.IsNullOrEmpty(screen.DisplayConnector))
+                        str += Environment.NewLine;
                 }
+                str += screen.DisplayConnector;
 
                 DrawString(g, str, wordTextColour, selectedWordFont, wordRect.Size, wordRect.Location);
 

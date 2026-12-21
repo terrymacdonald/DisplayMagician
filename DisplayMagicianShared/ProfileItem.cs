@@ -1810,23 +1810,6 @@ namespace DisplayMagicianShared
                         // Set the default taskbar position as the bottom of the screen                        
                         screen.TaskbarPosition = TaskbarPosition.Bottom;
 
-                        // Find out if this source is cloned
-                        foreach (var displaySource in _windowsDisplayConfig.DisplaySources)
-                        {
-                            // All of the items in the Value array are the same source, so we can just check the first one in the array!
-                            if (displaySource.Value[0].SourceId == sourceId)
-                            {
-                                // If there is more than one item in the array, then it's a cloned source!
-                                if (displaySource.Value.Count > 1)
-                                {
-                                    // We have a cloned display
-                                    screen.IsClone = true;
-                                    screen.ClonedCopies = displaySource.Value.Count;
-                                }
-                                break;
-                            }
-                        }
-
                         // Go through the screens as Windows knows them, and then enhance the info with Mosaic data if it applies
                         foreach (DISPLAYCONFIG_MODE_INFO displayMode in _windowsDisplayConfig.DisplayConfigModes)
                         {
@@ -1994,23 +1977,6 @@ namespace DisplayMagicianShared
                         // Set the default taskbar position as the bottom of the screen                        
                         screen.TaskbarPosition = TaskbarPosition.Bottom;
 
-                        // Find out if this source is cloned
-                        foreach (var displaySource in _windowsDisplayConfig.DisplaySources)
-                        {
-                            // All of the items in the Value array are the same source, so we can just check the first one in the array!
-                            if (displaySource.Value[0].SourceId == sourceId)
-                            {
-                                // If there is more than one item in the array, then it's a cloned source!
-                                if (displaySource.Value.Count > 1)
-                                {
-                                    // We have a cloned display
-                                    screen.IsClone = true;
-                                    screen.ClonedCopies = displaySource.Value.Count;
-                                }
-                                break;
-                            }
-                        }
-
                         // Go through the screens as Windows knows them, and then enhance the info with Mosaic data if it applies
                         foreach (DISPLAYCONFIG_MODE_INFO displayMode in _windowsDisplayConfig.DisplayConfigModes)
                         {
@@ -2150,6 +2116,7 @@ namespace DisplayMagicianShared
                     return windowsScreens;
                 }
 
+                var cloneSizes = _windowsDisplayConfig.GetCloneGroupSizes();
                 foreach (var path in _windowsDisplayConfig.DisplayConfigPaths)
                 {
 
@@ -2162,27 +2129,10 @@ namespace DisplayMagicianShared
                     screen.Library = "WINDOWS";
                     screen.Name = "SCREEN";
                     screen.Colour = normalScreenColor; // this is the default unless overridden by the primary screen
-                    screen.IsClone = false;
-                    screen.ClonedCopies = 0;
+                    screen.IsClone = cloneSizes.TryGetValue((path.TargetInfo.AdapterId.Value, targetId), out int groupSize);
+                    screen.ClonedCopies = groupSize;
                     // Set the default taskbar position as the bottom of the screen                        
                     screen.TaskbarPosition = TaskbarPosition.Bottom;
-
-                    // Find out if this source is cloned
-                    foreach (var displaySource in _windowsDisplayConfig.DisplaySources)
-                    {
-                        // All of the items in the Value array are the same source, so we can just check the first one in the array!
-                        if (displaySource.Value[0].SourceId == sourceId)
-                        {
-                            // If there is more than one item in the array, then it's a cloned source!
-                            if (displaySource.Value.Count > 1)
-                            {
-                                // We have a cloned display
-                                screen.IsClone = true;
-                                screen.ClonedCopies = displaySource.Value.Count;
-                            }
-                            break;
-                        }
-                    }
 
                     // Go through the screens as Windows knows them, and then enhance the info with Mosaic data if it applies
                     foreach (DISPLAYCONFIG_MODE_INFO displayMode in _windowsDisplayConfig.DisplayConfigModes)

@@ -29,6 +29,7 @@ namespace DisplayMagicianShared
 
             var windowsDisplayConfig = profile.WindowsDisplayConfig;
             NormalizeValue(ref windowsDisplayConfig);
+            windowsDisplayConfig.IsCloned = windowsDisplayConfig.GetCloneGroupSizes().Count > 0;
             // Some profiles have source names with no saved monitor entries.
             foreach (string sourceName in windowsDisplayConfig.DisplaySources.Keys.ToArray())
             {

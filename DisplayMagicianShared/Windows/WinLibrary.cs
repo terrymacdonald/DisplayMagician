@@ -182,6 +182,43 @@ namespace DisplayMagicianShared.Windows
             DisplayIdentifiers = new List<string>();
         }
 
+        // Windows can mirror the same desktop rectangle through separate sources, even across adapters.
+        internal Dictionary<(ulong Adapter, uint Target), int> GetCloneGroupSizes()
+        {
+            var sizes = new Dictionary<(ulong, uint), int>();
+            if (DisplayConfigPaths == null)
+                return sizes;
+
+            var sources = (DisplayConfigModes ?? Array.Empty<DISPLAYCONFIG_MODE_INFO>())
+                .Where(mode => mode.InfoType == DISPLAYCONFIG_MODE_INFO_TYPE.DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)
+                .ToLookup(mode => (mode.AdapterId.Value, mode.Id), mode => mode.SourceMode);
+
+            var groups = DisplayConfigPaths
+                .Where(path => (path.Flags & DISPLAYCONFIG_PATH_FLAGS.DISPLAYCONFIG_PATH_ACTIVE) != 0)
+                .GroupBy(path =>
+                {
+                    var source = path.SourceInfo;
+                    var mode = sources[(source.AdapterId.Value, source.Id)].FirstOrDefault();
+                    if (mode.Width > 0 && mode.Height > 0)
+                        return (Bounds: (mode.Position.X, mode.Position.Y, mode.Width, mode.Height), Adapter: 0UL, Id: 0U, Explicit: false);
+
+                    // Topology-only paths may have a clone group or just an adapter-local source ID.
+                    bool explicitGroup = (path.Flags & DISPLAYCONFIG_PATH_FLAGS.DISPLAYCONFIG_PATH_SUPPORT_VIRTUAL_MODE) != 0
+                        && source.sourceModeInfoIdx == ushort.MaxValue && source.cloneGroupId != ushort.MaxValue;
+                    return (Bounds: (0, 0, 0U, 0U), Adapter: explicitGroup ? 0UL : source.AdapterId.Value,
+                        Id: explicitGroup ? (uint)source.cloneGroupId : source.Id, Explicit: explicitGroup);
+                });
+
+            foreach (var group in groups)
+            {
+                var targets = group.Select(path => (path.TargetInfo.AdapterId.Value, path.TargetInfo.Id)).Distinct().ToList();
+                if (targets.Count > 1)
+                    foreach (var target in targets)
+                        sizes[target] = targets.Count;
+            }
+            return sizes;
+        }
+
         public override bool Equals(object obj) => obj is WINDOWS_DISPLAY_CONFIG other && this.Equals(other);
         public bool Equals(WINDOWS_DISPLAY_CONFIG other) => Equals(other, remapped: false);
 
@@ -1016,7 +1053,6 @@ namespace DisplayMagicianShared.Windows
 
                 bool isClonedPath = (paths[i].Flags & DISPLAYCONFIG_PATH_FLAGS.DISPLAYCONFIG_PATH_ACTIVE) != 0
                     && !activeSources.Add((paths[i].SourceInfo.AdapterId.Value, paths[i].SourceInfo.Id));
-                windowsDisplayConfig.IsCloned |= isClonedPath;
 
                 // Get the Windows Scaling DPI per display
                 DPIScalingInfo sourceDPIScalingInfo = GetDPISettings(paths[i].SourceInfo.AdapterId, paths[i].SourceInfo.Id, paths[i].TargetInfo.Id);
@@ -1197,6 +1233,7 @@ namespace DisplayMagicianShared.Windows
             // Store the active paths and modes in our display config object
             windowsDisplayConfig.DisplayConfigPaths = paths;
             windowsDisplayConfig.DisplayConfigModes = modes;
+            windowsDisplayConfig.IsCloned = windowsDisplayConfig.GetCloneGroupSizes().Count > 0;
             windowsDisplayConfig.GdiDisplaySettings = GetGdiDisplaySettings();
 
             return windowsDisplayConfig;
@@ -1429,6 +1466,7 @@ namespace DisplayMagicianShared.Windows
 
             WIN32STATUS err = WIN32STATUS.ERROR_GEN_FAILURE;
             stringToReturn += $"****** WINDOWS CCD CONFIGURATION *******\n";
+            var cloneSizes = displayConfig.GetCloneGroupSizes();
             stringToReturn += $"Display profile contains cloned screens: {displayConfig.IsCloned}\n";
             stringToReturn += $"\n";
 
@@ -1451,10 +1489,10 @@ namespace DisplayMagicianShared.Windows
                     SharedLogger.logger.Trace($"WinLibrary/PrintActiveConfig: Found Display Source {sourceInfo.ViewGdiDeviceName} for source {path.SourceInfo.Id}.");
                     stringToReturn += $"****** Interrogating Display Source {path.SourceInfo.Id} *******\n";
                     stringToReturn += $"Found Display Source {sourceInfo.ViewGdiDeviceName}\n";
-                    if (displayConfig.DisplaySources[sourceInfo.ViewGdiDeviceName].Count > 1)
+                    if (cloneSizes.TryGetValue((path.TargetInfo.AdapterId.Value, path.TargetInfo.Id), out int groupSize))
                     {
                         stringToReturn += $"Display Source is Cloned: true\n";
-                        stringToReturn += $"Number of Display Source clones: {displayConfig.DisplaySources[sourceInfo.ViewGdiDeviceName].Count - 1}\n";
+                        stringToReturn += $"Number of Display Source clones: {groupSize - 1}\n";
                     }
                     else
                     {
