@@ -1814,7 +1814,9 @@ namespace DisplayMagician.UIForms
 
             bool noGame = category == ShortcutCategory.NoGame;
             rb_switch_display_temp.Enabled = !noGame;
+            rb_switch_display_permanent.Enabled = !noGame;
             rb_switch_audio_temp.Enabled = !noGame;
+            rb_switch_audio_permanent.Enabled = !noGame;
 
             if (noGame)
             {
@@ -2140,22 +2142,17 @@ namespace DisplayMagician.UIForms
 
         private void radiobutton_Paint(object sender, PaintEventArgs e)
         {
+            if (sender is not RadioButton { Enabled: false } radioButton)
+                return;
 
-            base.OnPaint(e);
-
-            RadioButton radiobutton = sender as RadioButton;
-
-            if (!radiobutton.Enabled)
-            {
-                int x = ClientRectangle.X + CheckBoxRenderer.GetGlyphSize(
-                    e.Graphics, CheckBoxState.UncheckedNormal).Width;
-                int y = ClientRectangle.Y + 2;
-
-                TextRenderer.DrawText(e.Graphics, radiobutton.Text,
-                    radiobutton.Font, new Point(x, y), Color.Gray,
-                    TextFormatFlags.LeftAndRightPadding);
-            }
-
+            // WinForms has already painted the disabled label. Replace only the text, preserving the native selection dot.
+            RadioButtonState state = radioButton.Checked ? RadioButtonState.CheckedDisabled : RadioButtonState.UncheckedDisabled;
+            int textLeft = RadioButtonRenderer.GetGlyphSize(e.Graphics, state).Width + 1;
+            Rectangle textBounds = Rectangle.FromLTRB(textLeft, 0, radioButton.ClientSize.Width, radioButton.ClientSize.Height);
+            using SolidBrush background = new SolidBrush(radioButton.BackColor);
+            e.Graphics.FillRectangle(background, textBounds);
+            TextRenderer.DrawText(e.Graphics, radioButton.Text, radioButton.Font, textBounds, Color.Gray,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
 
         private void groupbox_Paint(object sender, PaintEventArgs e)

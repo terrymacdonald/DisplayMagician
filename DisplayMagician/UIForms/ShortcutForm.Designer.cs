@@ -1430,6 +1430,7 @@ namespace DisplayMagician.UIForms
             rb_switch_audio_permanent.Text = "Keep using the Audio Profile after Game ends (permanent change)";
             rb_switch_audio_permanent.UseVisualStyleBackColor = true;
             rb_switch_audio_permanent.CheckedChanged += rb_switch_audio_permanent_CheckedChanged;
+            rb_switch_audio_permanent.Paint += radiobutton_Paint;
             // 
             // rb_switch_audio_temp
             // 
@@ -1445,6 +1446,7 @@ namespace DisplayMagician.UIForms
             rb_switch_audio_temp.Text = "Revert back to original Audio Profile (temporary change while running game)";
             rb_switch_audio_temp.UseVisualStyleBackColor = true;
             rb_switch_audio_temp.CheckedChanged += rb_switch_audio_temp_CheckedChanged;
+            rb_switch_audio_temp.Paint += radiobutton_Paint;
             // 
             // gb_display_after
             // 
@@ -1474,6 +1476,7 @@ namespace DisplayMagician.UIForms
             rb_switch_display_permanent.Text = "Keep using the Display Profile after Game ends (permanent change)";
             rb_switch_display_permanent.UseVisualStyleBackColor = true;
             rb_switch_display_permanent.CheckedChanged += rb_switch_display_permanent_CheckedChanged;
+            rb_switch_display_permanent.Paint += radiobutton_Paint;
             // 
             // rb_switch_display_temp
             // 
@@ -1489,6 +1492,7 @@ namespace DisplayMagician.UIForms
             rb_switch_display_temp.Text = "Revert back to original Display Profile (temporary change while running game)";
             rb_switch_display_temp.UseVisualStyleBackColor = true;
             rb_switch_display_temp.CheckedChanged += rb_switch_display_temp_CheckedChanged;
+            rb_switch_display_temp.Paint += radiobutton_Paint;
             // 
             // txt_shortcut_save_name
             // 
