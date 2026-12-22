@@ -320,7 +320,7 @@ namespace DisplayMagicianShared
             if (replacement.WallpaperConfiguration.WallpaperSettings == null)
                 replacement.WallpaperConfiguration = Wallpaper.Copy(original.WallpaperConfiguration);
             replacement.WallpaperConfiguration.WallpaperMode = original.WallpaperConfiguration.WallpaperMode;
-            replacement.SavedProfileIconCacheFilename = Path.Combine(AppProfileStoragePath, $"profile-{original.UUID}.ico");
+            replacement.SavedProfileIconCacheFilename = GetProfileIconCacheFilename(original.UUID);
             profiles[profiles.FindIndex(profile => ReferenceEquals(profile, original))] = replacement;
             return true;
         }
@@ -848,6 +848,14 @@ namespace DisplayMagicianShared
                 string entry = entries[i].ToString(Formatting.None);
                 profiles[i].SavedProfileRevision = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(entry)));
                 DisplayConfigurationNormalizer.Normalize(profiles[i]);
+                ProfileItem profile = profiles[i];
+                if (!File.Exists(profile.SavedProfileIconCacheFilename) && Guid.TryParseExact(profile.UUID, "D", out _))
+                {
+                    // Older saves could create the icon after writing the profile JSON.
+                    string cachedIcon = GetProfileIconCacheFilename(profile.UUID);
+                    if (File.Exists(cachedIcon))
+                        profile.SavedProfileIconCacheFilename = cachedIcon;
+                }
             }
             return profiles;
         }
@@ -1026,7 +1034,10 @@ namespace DisplayMagicianShared
                     WallpaperConfig wallpaper = Wallpaper.Copy(profile.WallpaperConfiguration);
                     if (wallpaper?.WallpaperMode == Wallpaper.Mode.Apply && !previousWallpapers[uuid].Any(previous => previous == wallpaper))
                         Wallpaper.SaveWallpaperFiles(wallpaper, ProfileItem.AppWallpaperPath, uuid);
-                    staged.Add(profile.WithWallpaper(wallpaper));
+                    ProfileItem stagedProfile = profile.WithWallpaper(wallpaper);
+                    if (string.IsNullOrWhiteSpace(stagedProfile.SavedProfileIconCacheFilename) && Guid.TryParseExact(uuid, "D", out _))
+                        stagedProfile.SavedProfileIconCacheFilename = GetProfileIconCacheFilename(uuid);
+                    staged.Add(stagedProfile);
                 }
 
                 ProfileFile file = new ProfileFile
@@ -1047,6 +1058,7 @@ namespace DisplayMagicianShared
                 for (int i = 0; i < staged.Count; i++)
                 {
                     latest[i].WallpaperConfiguration = staged[i].WallpaperConfiguration;
+                    latest[i].SavedProfileIconCacheFilename = staged[i].SavedProfileIconCacheFilename;
                     latest[i].SavedProfileRevision = written[i].SavedProfileRevision;
                 }
                 _allProfiles = latest;
@@ -1165,10 +1177,12 @@ namespace DisplayMagicianShared
             }
         }
 
+        private static string GetProfileIconCacheFilename(string uuid) => Path.Combine(AppProfileStoragePath, $"profile-{uuid}.ico");
+
         private static void SaveProfileIconToCache(ProfileItem profile)
         {
             // Work out the name of the Profile we'll save.
-            profile.SavedProfileIconCacheFilename = System.IO.Path.Combine(AppProfileStoragePath, string.Concat(@"profile-", profile.UUID, @".ico"));
+            profile.SavedProfileIconCacheFilename = GetProfileIconCacheFilename(profile.UUID);
 
             SharedLogger.logger.Debug($"ProfileRepository/SaveProfileIconToCache: Attempting to save the profile icon {profile.SavedProfileIconCacheFilename} to the {AppProfileStoragePath} folder");
 

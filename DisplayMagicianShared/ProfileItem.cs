@@ -788,72 +788,46 @@ namespace DisplayMagicianShared
         }
 
 
-        // ReSharper disable once FunctionComplexityOverflow
-        // ReSharper disable once CyclomaticComplexity
         public bool CreateShortcut(string shortcutFileName)
         {
-            string shortcutDescription = string.Empty;
-            string shortcutIconFileName;
+            if (string.IsNullOrWhiteSpace(shortcutFileName))
+                return false;
 
-            var shortcutArgs = new List<string>
+            string temporaryShortcutFileName = null;
+            try
             {
-                // Add the SwitchProfile command as the first argument to start to switch to another profile
-                $"{DisplayMagicianStartupAction.ChangeProfile}",
-                $"\"{UUID}\""
-            };
+                shortcutFileName = Path.GetFullPath(Path.ChangeExtension(shortcutFileName, ".lnk"));
+                // Save the new link before replacing any existing shortcut.
+                temporaryShortcutFileName = Path.Combine(Path.GetDirectoryName(shortcutFileName), $"{Guid.NewGuid():N}.lnk");
+                WshShell shell = new WshShell();
+                IWshShortcut shortcut = (IWshShortcut)shell.CreateShortcut(temporaryShortcutFileName);
+                shortcut.TargetPath = Environment.ProcessPath;
+                shortcut.Arguments = $"{DisplayMagicianStartupAction.ChangeProfile} \"{UUID}\"";
+                shortcut.Description = $"Change to the '{Name}' DisplayMagician Display Profile.";
+                shortcut.WorkingDirectory = Path.GetDirectoryName(Environment.ProcessPath) ?? string.Empty;
 
-            // Prepare text for the shortcut description field
-            shortcutDescription = $"Change to the '{Name}' DisplayMagician Display Profile.";
+                // Windows uses the target's icon when no custom icon is specified.
+                if (System.IO.File.Exists(SavedProfileIconCacheFilename))
+                    shortcut.IconLocation = $"{SavedProfileIconCacheFilename},0";
 
-            // Now we are ready to create a shortcut based on the filename the user gave us
-            shortcutFileName = System.IO.Path.ChangeExtension(shortcutFileName, @"lnk");
-
-            // And we use the Icon from the shortcutIconCache
-            shortcutIconFileName = SavedProfileIconCacheFilename;
-
-            // If the user supplied a file
-            if (shortcutFileName != null)
+                shortcut.Save();
+                System.IO.File.Move(temporaryShortcutFileName, shortcutFileName, overwrite: true);
+                return true;
+            }
+            catch (Exception ex)
             {
+                SharedLogger.logger.Warn(ex, $"ProfileItem/CreateShortcut: Could not save the shortcut for profile '{Name}' to '{shortcutFileName}' using icon '{SavedProfileIconCacheFilename}'.");
                 try
                 {
-                    // Remove the old file if it exists to replace it
-                    if (System.IO.File.Exists(shortcutFileName))
-                    {
-                        System.IO.File.Delete(shortcutFileName);
-                    }
-
-                    // Actually create the shortcut!
-                    //var wshShellType = Type.GetTypeFromCLSID(new Guid("72C24DD5-D70A-438B-8A42-98424B88AFB8"));
-                    //dynamic wshShell = Activator.CreateInstance(wshShellType);
-
-
-                    WshShell shell = new WshShell();
-                    IWshShortcut shortcut = shell.CreateShortcut(shortcutFileName) as IWshShortcut;
-
-                    shortcut.TargetPath = Environment.ProcessPath;
-                    shortcut.Arguments = string.Join(" ", shortcutArgs);
-                    shortcut.Description = shortcutDescription;
-                    shortcut.WorkingDirectory = System.IO.Path.GetDirectoryName(Environment.ProcessPath) ??
-                                                string.Empty;
-
-                    shortcut.IconLocation = shortcutIconFileName;
-                    shortcut.Save();
+                    if (System.IO.File.Exists(temporaryShortcutFileName))
+                        System.IO.File.Delete(temporaryShortcutFileName);
                 }
-                catch (Exception ex)
+                catch (Exception cleanupException) when (cleanupException is IOException or UnauthorizedAccessException)
                 {
-                    SharedLogger.logger.Warn(ex, $"ProfileItem/CreateShortcut: Execption while creating desktop shortcut!");
-
-                    // Clean up a failed attempt
-                    if (System.IO.File.Exists(shortcutFileName))
-                    {
-                        System.IO.File.Delete(shortcutFileName);
-                    }
+                    SharedLogger.logger.Warn(cleanupException, $"ProfileItem/CreateShortcut: Could not remove temporary shortcut '{temporaryShortcutFileName}'.");
                 }
+                return false;
             }
-
-            // Return a status on how it went
-            // true if it was a success or false if it was not
-            return shortcutFileName != null && System.IO.File.Exists(shortcutFileName);
         }
 
         // Actually set this profile active
