@@ -334,6 +334,40 @@ jobs:
           $enginePath = Join-Path $env:RUNNER_TEMP 'displaymagician-final-burn-engine.exe'
           dotnet $env:WIX_CLI burn detach --acceptEula wix7 $installer.FullName -engine $enginePath
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Detach copies the engine bytes without restoring its PE signature directory.
+          # Restore the original PE fields saved by WiX in the version 2 .wixburn section.
+          $engine = [IO.File]::ReadAllBytes($enginePath)
+          $peOffset = [BitConverter]::ToInt32($engine, 0x3c)
+          $sectionCount = [BitConverter]::ToUInt16($engine, ($peOffset + 6))
+          $optionalHeaderSize = [BitConverter]::ToUInt16($engine, ($peOffset + 20))
+          $optionalHeader = $peOffset + 24
+          $sectionTable = $optionalHeader + $optionalHeaderSize
+          $burnSection = $null
+          for ($index = 0; $index -lt $sectionCount; $index++) {
+            $section = $sectionTable + 40 * $index
+            if ([Text.Encoding]::ASCII.GetString($engine, $section, 8) -ceq '.wixburn') {
+              $burnSection = [BitConverter]::ToInt32($engine, ($section + 20))
+              break
+            }
+          }
+          if ($null -eq $burnSection -or [BitConverter]::ToUInt32($engine, $burnSection) -ne 0x00F14300 -or
+              [BitConverter]::ToUInt32($engine, ($burnSection + 4)) -ne 2) {
+            throw 'Could not find version 2 Burn metadata in the final setup EXE.'
+          }
+          $originalSignatureOffset = [BitConverter]::ToUInt32($engine, ($burnSection + 32))
+          $originalSignatureSize = [BitConverter]::ToUInt32($engine, ($burnSection + 36))
+          if ($originalSignatureOffset -eq 0 -or $originalSignatureSize -eq 0 -or
+              ([long]$originalSignatureOffset + $originalSignatureSize) -ne $engine.LongLength) {
+            throw 'The final setup EXE is missing the embedded Burn engine signature.'
+          }
+
+          $certificateDirectory = $sectionTable - 96
+          [Array]::Copy($engine, ($burnSection + 28), $engine, ($optionalHeader + 64), 4)
+          [Array]::Copy($engine, ($burnSection + 32), $engine, $certificateDirectory, 8)
+          [Array]::Clear($engine, ($burnSection + 28), 12)
+          [IO.File]::WriteAllBytes($enginePath, $engine)
+
           $signature = Get-AuthenticodeSignature -LiteralPath $enginePath
           if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -cne $env:IdentityPackagePublisherOverride) {
             throw "Embedded Burn engine signature verification failed or the publisher did not match (status: $($signature.Status))."
