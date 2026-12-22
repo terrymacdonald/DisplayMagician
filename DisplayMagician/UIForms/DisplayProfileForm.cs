@@ -82,10 +82,12 @@ namespace DisplayMagician.UIForms
 
         private async void Apply_Click(object sender, EventArgs e)
         {
-            if (_selectedProfile == null)
+            // Display change notifications can select the current layout while this attempt is running.
+            ProfileItem requestedProfile = _selectedProfile;
+            if (requestedProfile == null)
                 return;
 
-            if (!_selectedProfile.HasUsableSavedConfiguration(out string profileErrorMessage))
+            if (!requestedProfile.HasUsableSavedConfiguration(out string profileErrorMessage))
             {
                 MessageBox.Show(this, $"This display profile contains errors and cannot be applied. {profileErrorMessage}",
                     "Apply Profile",
@@ -109,13 +111,13 @@ namespace DisplayMagician.UIForms
             {
                 while (true)
                 {
-                    ApplyProfileResult result = await Program.ApplyProfileTaskAsync(_selectedProfile);
+                    ApplyProfileResult result = await Program.ApplyProfileTaskAsync(requestedProfile);
                     if (ProfileRepository.IsLayoutApplied(result))
                     {
-                        logger.Trace($"DisplayProfileForm/Apply_Click: The Profile {_selectedProfile.Name} was successfully applied. Waiting 0.5 sec for the display to settle after the change.");
+                        logger.Trace($"DisplayProfileForm/Apply_Click: The Profile {requestedProfile.Name} was successfully applied. Waiting 0.5 sec for the display to settle after the change.");
                         await Task.Delay(500);
-                        logger.Trace($"DisplayProfileForm/Apply_Click: Changing the selected profile in the imagelistview to Profile {_selectedProfile.Name}.");
-                        ChangeSelectedProfile(_selectedProfile);
+                        logger.Trace($"DisplayProfileForm/Apply_Click: Changing the selected profile in the imagelistview to Profile {requestedProfile.Name}.");
+                        ChangeSelectedProfile(requestedProfile);
                         MainForm myMainForm = Program.AppMainForm;
                         myMainForm.UpdateNotifyIconText($"DisplayMagician ({ProfileRepository.CurrentProfile?.Name})");
                         string warning = ProfileRepository.GetApplyWarning(result);
@@ -126,7 +128,7 @@ namespace DisplayMagician.UIForms
 
                     if (result == ApplyProfileResult.Cancelled)
                     {
-                        logger.Warn($"DisplayProfileForm/Apply_Click: The user cancelled changing to Profile {_selectedProfile.Name}.");
+                        logger.Warn($"DisplayProfileForm/Apply_Click: The user cancelled changing to Profile {requestedProfile.Name}.");
                         return;
                     }
 
@@ -137,14 +139,8 @@ namespace DisplayMagician.UIForms
                         return;
                     }
 
-                    if (result == ApplyProfileResult.AdapterUnavailable)
-                    {
-                        MessageBox.Show(this, ProfileRepository.DisplayAdapterUnavailableMessage, "Display Layout Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        return;
-                    }
-
-                    logger.Error($"DisplayProfileForm/Apply_Click: Error applying the Profile {_selectedProfile.Name}. Unable to change the display layout.");
-                    using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(_selectedProfile.Name, false, 120, DisplayApplyFailureContext.DisplayProfile))
+                    logger.Warn($"DisplayProfileForm/Apply_Click: Applying '{requestedProfile.Name}' returned {result}.");
+                    using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(requestedProfile.Name, result))
                     {
                         if (failureForm.ShowDialog(this) != DialogResult.Retry || failureForm.SelectedAction != DisplayApplyFailureAction.Retry)
                             return;

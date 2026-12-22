@@ -19,6 +19,7 @@ namespace DisplayMagician.UIForms
             btn_retry = new System.Windows.Forms.Button();
             btn_run_without_display_change = new System.Windows.Forms.Button();
             btn_cancel = new System.Windows.Forms.Button();
+            btn_keep = new System.Windows.Forms.Button();
             SuspendLayout();
             //
             // lbl_message
@@ -36,7 +37,7 @@ namespace DisplayMagician.UIForms
             btn_retry.Name = "btn_retry";
             btn_retry.Size = new System.Drawing.Size(90, 30);
             btn_retry.TabIndex = 1;
-            btn_retry.Text = "&Retry";
+            btn_retry.Text = "&Try again";
             btn_retry.UseVisualStyleBackColor = true;
             btn_retry.Click += btn_retry_Click;
             //
@@ -63,6 +64,19 @@ namespace DisplayMagician.UIForms
             btn_cancel.UseVisualStyleBackColor = true;
             btn_cancel.Click += btn_cancel_Click;
             //
+            // btn_keep
+            //
+            btn_keep.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
+            btn_keep.DialogResult = System.Windows.Forms.DialogResult.Cancel;
+            btn_keep.Location = new System.Drawing.Point(386, 170);
+            btn_keep.Name = "btn_keep";
+            btn_keep.Size = new System.Drawing.Size(160, 30);
+            btn_keep.TabIndex = 4;
+            btn_keep.Text = "&Keep current layout";
+            btn_keep.UseVisualStyleBackColor = true;
+            btn_keep.Visible = false;
+            btn_keep.Click += btn_cancel_Click;
+            //
             // DisplayApplyFailureForm
             //
             AcceptButton = btn_retry;
@@ -70,6 +84,7 @@ namespace DisplayMagician.UIForms
             AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
             CancelButton = btn_cancel;
             ClientSize = new System.Drawing.Size(564, 218);
+            Controls.Add(btn_keep);
             Controls.Add(btn_cancel);
             Controls.Add(btn_run_without_display_change);
             Controls.Add(btn_retry);
@@ -80,7 +95,7 @@ namespace DisplayMagician.UIForms
             Name = "DisplayApplyFailureForm";
             ShowInTaskbar = false;
             StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
-            Text = "Display profile could not be applied";
+            Text = "Check your display layout";
             ResumeLayout(false);
         }
 
@@ -90,5 +105,6 @@ namespace DisplayMagician.UIForms
         private System.Windows.Forms.Button btn_retry;
         private System.Windows.Forms.Button btn_run_without_display_change;
         private System.Windows.Forms.Button btn_cancel;
+        private System.Windows.Forms.Button btn_keep;
     }
 }
