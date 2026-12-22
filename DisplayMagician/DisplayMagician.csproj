@@ -136,7 +136,7 @@
     <PackageReference Include="NLog">
       <Version>6.2.2</Version>
     </PackageReference>
-    <PackageReference Include="QRCoder" Version="1.9.0" />
+    <PackageReference Include="QRCoder" Version="1.10.0" />
     <PackageReference Include="protobuf-net">
       <Version>3.4.52</Version>
     </PackageReference>
