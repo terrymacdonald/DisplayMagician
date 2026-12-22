@@ -168,12 +168,93 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           msbuild DisplayMagicianBundle\DisplayMagicianBundle.wixproj /t:Build /p:Configuration=$env:CONFIGURATION /p:Platform=$env:PLATFORM /p:UseExistingMsiPackage=true /p:DotNetDesktopRuntimeVersion=$env:VERIFIED_RUNTIME_VERSION /p:DotNetDesktopRuntimeFilename=$env:VERIFIED_RUNTIME_FILENAME /m /nologo
 
-      - name: Upload unsigned setup bundle
+      - name: Detach the Burn engine from the unsigned setup bundle
+        id: detach_engine
+        shell: pwsh
+        run: |
+          $bundles = @(Get-ChildItem DisplayMagicianBundle/bin/x64/Release -File -Filter 'DisplayMagicianSetup_v*.exe')
+          if ($bundles.Count -ne 1) {
+            throw 'Expected exactly one unsigned versioned setup bundle.'
+          }
+          $bundle = $bundles[0]
+
+          $wixBinDir = dotnet msbuild DisplayMagicianBundle/DisplayMagicianBundle.wixproj -nologo -getProperty:WixBinDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $wixCli = Join-Path $wixBinDir 'wix.dll'
+
+          # Keep the versioned filename so the existing SignPath EXE configuration matches the engine.
+          $engineDir = New-Item -ItemType Directory -Path unsigned-burn-engine
+          $enginePath = Join-Path $engineDir.FullName $bundle.Name
+          dotnet $wixCli burn detach --acceptEula wix7 $bundle.FullName -engine $enginePath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          "wix-cli=$wixCli" >> $env:GITHUB_OUTPUT
+          "bundle-path=$($bundle.FullName)" >> $env:GITHUB_OUTPUT
+          "engine-path=$enginePath" >> $env:GITHUB_OUTPUT
+
+      - name: Upload unsigned Burn engine
+        id: unsigned-engine
+        uses: actions/upload-artifact@v7
+        with:
+          name: signpath-unsigned-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.detach_engine.outputs.engine-path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Sign Burn engine with SignPath test certificate
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: bundle-exe-signing
+          github-artifact-id: ${{ steps.unsigned-engine.outputs.artifact-id }}
+          output-artifact-directory: signed-burn-engine
+
+      - name: Trust the repository's public SignPath test certificate on the runner
+        id: test_certificate
+        shell: pwsh
+        run: |
+          $certificatePath = (Resolve-Path -LiteralPath BuildScripts/test_certificate_2026.cer).Path
+          $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($certificatePath)
+          if ($certificate.Subject -cne $env:IdentityPackagePublisherOverride) {
+            throw 'The public test certificate does not match SIGNPATH_TEST_PUBLISHER.'
+          }
+          Import-Certificate -FilePath $certificatePath -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
+          "thumbprint=$($certificate.Thumbprint)" >> $env:GITHUB_OUTPUT
+
+      - name: Verify and reattach the signed Burn engine
+        id: reattach_engine
+        shell: pwsh
+        env:
+          WIX_CLI: ${{ steps.detach_engine.outputs.wix-cli }}
+          TEST_CERTIFICATE_THUMBPRINT: ${{ steps.test_certificate.outputs.thumbprint }}
+          UNSIGNED_BUNDLE: ${{ steps.detach_engine.outputs.bundle-path }}
+        run: |
+          $bundleName = Split-Path -Leaf $env:UNSIGNED_BUNDLE
+          $engines = @(Get-ChildItem signed-burn-engine -Recurse -File)
+          if ($engines.Count -ne 1 -or $engines[0].Name -cne $bundleName) {
+            throw "Expected exactly one signed Burn engine named $bundleName from SignPath."
+          }
+          $engine = $engines[0]
+          $signature = Get-AuthenticodeSignature -LiteralPath $engine.FullName
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -cne $env:TEST_CERTIFICATE_THUMBPRINT) {
+            throw "Burn engine signature verification failed or the test certificate did not match (status: $($signature.Status))."
+          }
+
+          $bundleDir = New-Item -ItemType Directory -Path reattached-bundle
+          $bundlePath = Join-Path $bundleDir.FullName $bundleName
+          dotnet $env:WIX_CLI burn reattach --acceptEula wix7 $env:UNSIGNED_BUNDLE -engine $engine.FullName -o $bundlePath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "bundle-path=$bundlePath" >> $env:GITHUB_OUTPUT
+
+      - name: Upload setup bundle with signed Burn engine
         id: unsigned-bundle
         uses: actions/upload-artifact@v7
         with:
-          name: signpath-unsigned-bundle-${{ github.run_id }}
-          path: DisplayMagicianBundle/bin/x64/Release/DisplayMagicianSetup_v*.exe
+          name: signpath-unsigned-bundle-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.reattach_engine.outputs.bundle-path }}
           if-no-files-found: error
           retention-days: 14
 
@@ -188,25 +269,79 @@ jobs:
           github-artifact-id: ${{ steps.unsigned-bundle.outputs.artifact-id }}
           output-artifact-directory: signed-bundle
 
-      - name: Determine signed test installer artifact name
+      - name: Verify the signed test installer and determine its artifact name
         id: signed_test_installer
         shell: pwsh
+        env:
+          WIX_CLI: ${{ steps.detach_engine.outputs.wix-cli }}
+          TEST_CERTIFICATE_THUMBPRINT: ${{ steps.test_certificate.outputs.thumbprint }}
+          UNSIGNED_BUNDLE: ${{ steps.detach_engine.outputs.bundle-path }}
         run: |
-          $installers = @(Get-ChildItem signed-bundle -Filter 'DisplayMagicianSetup_v*.exe' -Recurse -File)
+          $installers = @(Get-ChildItem signed-bundle -Recurse -File)
           if ($installers.Count -ne 1) {
             throw "Expected exactly one signed DisplayMagician setup EXE, but found $($installers.Count)."
           }
 
-          if ($installers[0].BaseName -notmatch '^DisplayMagicianSetup_(v\d+\.\d+\.\d+\.\d+)$') {
-            throw "Could not determine the version from '$($installers[0].Name)'."
+          $installer = $installers[0]
+          $expectedName = Split-Path -Leaf $env:UNSIGNED_BUNDLE
+          if ($installer.Name -cne $expectedName -or $installer.Name -notmatch '^DisplayMagicianSetup_(v\d+\.\d+\.\d+\.\d+)\.exe$') {
+            throw "Expected signed installer '$expectedName' with a four-part version, but SignPath returned '$($installer.Name)'."
+          }
+          $installerVersion = $Matches[1]
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer.FullName
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -cne $env:TEST_CERTIFICATE_THUMBPRINT) {
+            throw "Setup signature verification failed or the test certificate did not match (status: $($signature.Status))."
           }
 
-          "artifact_name=DisplayMagicianSetup-SignPath-Test-$($Matches[1])" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          $enginePath = Join-Path $env:RUNNER_TEMP 'displaymagician-final-burn-engine.exe'
+          dotnet $env:WIX_CLI burn detach --acceptEula wix7 $installer.FullName -engine $enginePath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Detach copies the engine bytes without restoring its PE signature directory.
+          # Restore the original PE fields saved by WiX in the version 2 .wixburn section.
+          $engine = [IO.File]::ReadAllBytes($enginePath)
+          $peOffset = [BitConverter]::ToInt32($engine, 0x3c)
+          $sectionCount = [BitConverter]::ToUInt16($engine, ($peOffset + 6))
+          $optionalHeaderSize = [BitConverter]::ToUInt16($engine, ($peOffset + 20))
+          $optionalHeader = $peOffset + 24
+          $sectionTable = $optionalHeader + $optionalHeaderSize
+          $burnSection = $null
+          for ($index = 0; $index -lt $sectionCount; $index++) {
+            $section = $sectionTable + 40 * $index
+            if ([Text.Encoding]::ASCII.GetString($engine, $section, 8) -ceq '.wixburn') {
+              $burnSection = [BitConverter]::ToInt32($engine, ($section + 20))
+              break
+            }
+          }
+          if ($null -eq $burnSection -or [BitConverter]::ToUInt32($engine, $burnSection) -ne 0x00F14300 -or
+              [BitConverter]::ToUInt32($engine, ($burnSection + 4)) -ne 2) {
+            throw 'Could not find version 2 Burn metadata in the final setup EXE.'
+          }
+          $originalSignatureOffset = [BitConverter]::ToUInt32($engine, ($burnSection + 32))
+          $originalSignatureSize = [BitConverter]::ToUInt32($engine, ($burnSection + 36))
+          if ($originalSignatureOffset -eq 0 -or $originalSignatureSize -eq 0 -or
+              ([long]$originalSignatureOffset + $originalSignatureSize) -ne $engine.LongLength) {
+            throw 'The final setup EXE is missing the embedded Burn engine signature.'
+          }
+
+          $certificateDirectory = $sectionTable - 96
+          [Array]::Copy($engine, ($burnSection + 28), $engine, ($optionalHeader + 64), 4)
+          [Array]::Copy($engine, ($burnSection + 32), $engine, $certificateDirectory, 8)
+          [Array]::Clear($engine, ($burnSection + 28), 12)
+          [IO.File]::WriteAllBytes($enginePath, $engine)
+
+          $signature = Get-AuthenticodeSignature -LiteralPath $enginePath
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -cne $env:TEST_CERTIFICATE_THUMBPRINT) {
+            throw "Embedded Burn engine signature verification failed or the test certificate did not match (status: $($signature.Status))."
+          }
+
+          "installer_path=$($installer.FullName)" >> $env:GITHUB_OUTPUT
+          "artifact_name=DisplayMagicianSetup-SignPath-Test-$installerVersion" >> $env:GITHUB_OUTPUT
 
       - name: Publish signed test installer
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.signed_test_installer.outputs.artifact_name }}
-          path: signed-bundle/**/*.exe
+          path: ${{ steps.signed_test_installer.outputs.installer_path }}
           if-no-files-found: error
           retention-days: 14
