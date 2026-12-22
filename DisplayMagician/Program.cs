@@ -115,7 +115,8 @@ namespace DisplayMagician {
         internal static bool IsWindowsSessionEnding => _windowsSessionEnding;
 
         private static bool _useTestUpdateFeed;
-        private static IPersistenceProvider _testUpdatePreferences;
+        private static IUpdaterStorage _updatePreferences;
+        private static IUpdaterStorage _testUpdatePreferences;
 
         public static bool CancelActiveOperation()
         {
@@ -2406,14 +2407,14 @@ namespace DisplayMagician {
             });
         }
 
-        private static IPersistenceProvider UpdatePreferences
+        private static IUpdaterStorage UpdatePreferences
         {
             get
             {
                 if (_useTestUpdateFeed)
-                    return _testUpdatePreferences ??= new JsonFilePersistenceProvider(Path.Combine(TestSyncPath, "UpdatePreferences.json"));
+                    return _testUpdatePreferences ??= new JsonFileStorage(Path.Combine(TestSyncPath, "UpdatePreferences.json"));
 
-                return AutoUpdater.PersistenceProvider ??= new RegistryPersistenceProvider(@"Software\DisplayMagician\Updates");
+                return _updatePreferences ??= new RegistryStorage(@"Software\DisplayMagician\Updates");
             }
         }
 
