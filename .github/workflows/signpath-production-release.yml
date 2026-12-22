@@ -120,16 +120,14 @@ jobs:
           output-artifact-directory: signed-msix
 
       - name: Stage signed identity MSIX
+        timeout-minutes: 5
         shell: pwsh
         run: |
           $signedMsix = @(Get-ChildItem signed-msix -Recurse -File)
           if ($signedMsix.Count -ne 1 -or $signedMsix[0].Name -cne 'DisplayMagicianIdentityPkg.msix') {
             throw 'Expected exactly one signed DisplayMagicianIdentityPkg.msix from SignPath.'
           }
-          $signature = Get-AuthenticodeSignature -LiteralPath $signedMsix[0].FullName
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -cne $env:IdentityPackagePublisherOverride) {
-            throw "MSIX signature verification failed or the publisher did not match (status: $($signature.Status))."
-          }
+          .\BuildScripts\Assert-ProductionSignature.ps1 -Path $signedMsix[0].FullName -Artifact 'identity MSIX' -ExpectedPublisher $env:IdentityPackagePublisherOverride
           Copy-Item -LiteralPath $signedMsix[0].FullName -Destination DisplayMagicianPackage\Packages\DisplayMagicianIdentityPkg.msix -Force
 
       - name: Build the MSI around the signed identity package
@@ -162,19 +160,18 @@ jobs:
           output-artifact-directory: signed-msi
 
       - name: Stage signed MSI
+        timeout-minutes: 5
         shell: pwsh
         run: |
           $signedMsi = @(Get-ChildItem signed-msi -Recurse -File)
           if ($signedMsi.Count -ne 1 -or $signedMsi[0].Name -cne 'DisplayMagicianPackage.msi') {
             throw 'Expected exactly one signed DisplayMagicianPackage.msi from SignPath.'
           }
-          $signature = Get-AuthenticodeSignature -LiteralPath $signedMsi[0].FullName
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -cne $env:IdentityPackagePublisherOverride) {
-            throw "MSI signature verification failed or the publisher did not match (status: $($signature.Status))."
-          }
+          .\BuildScripts\Assert-ProductionSignature.ps1 -Path $signedMsi[0].FullName -Artifact 'MSI' -ExpectedPublisher $env:IdentityPackagePublisherOverride
           Copy-Item -LiteralPath $signedMsi[0].FullName -Destination DisplayMagicianPackage\bin\x64\Release\en-US\DisplayMagicianPackage.msi -Force
 
       - name: Download and verify the bundled .NET Desktop Runtime
+        timeout-minutes: 10
         id: verified-runtime
         shell: pwsh
         env:
@@ -195,11 +192,7 @@ jobs:
             throw "The downloaded .NET Desktop Runtime does not match its pinned SHA-512."
           }
 
-          $signature = Get-AuthenticodeSignature -LiteralPath $runtimePath
-          if ($signature.Status -ne 'Valid' -or
-              $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
-            throw "The downloaded .NET Desktop Runtime does not have a valid Microsoft signature."
-          }
+          .\BuildScripts\Assert-ProductionSignature.ps1 -Path $runtimePath -Artifact '.NET Desktop Runtime' -MicrosoftRuntime
 
           "version=$env:DOTNET_DESKTOP_RUNTIME_VERSION" >> $env:GITHUB_OUTPUT
           "filename=$runtimeName" >> $env:GITHUB_OUTPUT
@@ -262,6 +255,7 @@ jobs:
           output-artifact-directory: signed-burn-engine
 
       - name: Verify and reattach the signed Burn engine
+        timeout-minutes: 5
         id: reattach_engine
         shell: pwsh
         env:
@@ -274,10 +268,7 @@ jobs:
             throw "Expected exactly one signed Burn engine named $bundleName from SignPath."
           }
           $engine = $engines[0]
-          $signature = Get-AuthenticodeSignature -LiteralPath $engine.FullName
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -cne $env:IdentityPackagePublisherOverride) {
-            throw "Burn engine signature verification failed or the publisher did not match (status: $($signature.Status))."
-          }
+          .\BuildScripts\Assert-ProductionSignature.ps1 -Path $engine.FullName -Artifact 'Burn engine' -ExpectedPublisher $env:IdentityPackagePublisherOverride
 
           $bundleDir = New-Item -ItemType Directory -Path reattached-bundle
           $bundlePath = Join-Path $bundleDir.FullName $bundleName
@@ -308,6 +299,7 @@ jobs:
           output-artifact-directory: signed-bundle
 
       - name: Verify and stage the production candidate
+        timeout-minutes: 5
         id: candidate
         shell: pwsh
         env:
@@ -326,10 +318,7 @@ jobs:
             throw "Expected exactly one signed $installerName with file version $version."
           }
           $installer = $installers[0]
-          $signature = Get-AuthenticodeSignature -LiteralPath $installer.FullName
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -cne $env:IdentityPackagePublisherOverride) {
-            throw "Setup signature verification failed or the publisher did not match (status: $($signature.Status))."
-          }
+          .\BuildScripts\Assert-ProductionSignature.ps1 -Path $installer.FullName -Artifact 'setup EXE' -ExpectedPublisher $env:IdentityPackagePublisherOverride
 
           $enginePath = Join-Path $env:RUNNER_TEMP 'displaymagician-final-burn-engine.exe'
           dotnet $env:WIX_CLI burn detach --acceptEula wix7 $installer.FullName -engine $enginePath
@@ -368,10 +357,7 @@ jobs:
           [Array]::Clear($engine, ($burnSection + 28), 12)
           [IO.File]::WriteAllBytes($enginePath, $engine)
 
-          $signature = Get-AuthenticodeSignature -LiteralPath $enginePath
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -cne $env:IdentityPackagePublisherOverride) {
-            throw "Embedded Burn engine signature verification failed or the publisher did not match (status: $($signature.Status))."
-          }
+          .\BuildScripts\Assert-ProductionSignature.ps1 -Path $enginePath -Artifact 'embedded Burn engine' -ExpectedPublisher $env:IdentityPackagePublisherOverride
 
           $candidatePath = Join-Path $env:RUNNER_TEMP 'displaymagician-candidate'
           New-Item -ItemType Directory -Path $candidatePath | Out-Null

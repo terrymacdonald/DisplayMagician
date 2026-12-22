@@ -214,6 +214,7 @@ jobs:
 
       - name: Trust the repository's public SignPath test certificate on the runner
         id: test_certificate
+        timeout-minutes: 2
         shell: pwsh
         run: |
           $certificatePath = (Resolve-Path -LiteralPath BuildScripts/test_certificate_2026.cer).Path
@@ -221,7 +222,22 @@ jobs:
           if ($certificate.Subject -cne $env:IdentityPackagePublisherOverride) {
             throw 'The public test certificate does not match SIGNPATH_TEST_PUBLISHER.'
           }
-          Import-Certificate -FilePath $certificatePath -CertStoreLocation 'Cert:\CurrentUser\Root' | Out-Null
+          # CurrentUser\Root can prompt for confirmation on a non-interactive runner.
+          $store = 'Cert:\LocalMachine\Root'
+          $entry = "$store\$($certificate.Thumbprint)"
+          if (Test-Path -LiteralPath $entry -ErrorAction Stop) {
+            Write-Host "Test certificate already trusted at $entry. Leaving it in place."
+          } else {
+            # Record the absent entry before import so cleanup can run if verification fails.
+            "cleanup_thumbprint=$($certificate.Thumbprint)" >> $env:GITHUB_OUTPUT
+            Write-Host "Importing the SignPath test certificate into $store."
+            Import-Certificate -FilePath $certificatePath -CertStoreLocation $store -ErrorAction Stop | Out-Null
+          }
+          $installed = Get-Item -LiteralPath $entry -ErrorAction Stop
+          if ($installed.Thumbprint -cne $certificate.Thumbprint) {
+            throw "The installed test certificate does not match $certificatePath."
+          }
+          Write-Host "Verified the SignPath test certificate at $entry."
           "thumbprint=$($certificate.Thumbprint)" >> $env:GITHUB_OUTPUT
 
       - name: Verify and reattach the signed Burn engine
@@ -337,6 +353,22 @@ jobs:
 
           "installer_path=$($installer.FullName)" >> $env:GITHUB_OUTPUT
           "artifact_name=DisplayMagicianSetup-SignPath-Test-$installerVersion" >> $env:GITHUB_OUTPUT
+
+      - name: Remove the temporary SignPath test certificate from the runner
+        if: ${{ always() && steps.test_certificate.outputs.cleanup_thumbprint != '' }}
+        timeout-minutes: 2
+        shell: pwsh
+        env:
+          CLEANUP_THUMBPRINT: ${{ steps.test_certificate.outputs.cleanup_thumbprint }}
+        run: |
+          if ($env:CLEANUP_THUMBPRINT -notmatch '^[0-9A-F]{40}$') {
+            throw 'Invalid test certificate thumbprint for cleanup.'
+          }
+          $entry = "Cert:\LocalMachine\Root\$env:CLEANUP_THUMBPRINT"
+          if (Test-Path -LiteralPath $entry -ErrorAction Stop) {
+            Remove-Item -LiteralPath $entry -ErrorAction Stop
+            Write-Host "Removed the temporary SignPath test certificate from $entry."
+          }
 
       - name: Publish signed test installer
         uses: actions/upload-artifact@v7
