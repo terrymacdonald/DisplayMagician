@@ -22,6 +22,7 @@ namespace DisplayMagician.UIForms
         }
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The caller supplies the full list of candidate images.")]
         public List<ShortcutBitmap> AvailableImages
         {
             get;
@@ -109,7 +110,7 @@ namespace DisplayMagician.UIForms
         {
             dialog_open.InitialDirectory = Program.AppDownloadsPath;
             dialog_open.DefaultExt = "*.exe; *.com; *.ico; *.bmp; *.jpg; *.png; *.tif; *.gif";
-            dialog_open.Filter = "All exe and image files (*.exe; *.com; *.ico; *.bmp; *.jpg; *.png; *.tif; *.gif) | *.exe; *.com; *.ico; *.bmp; *.jpg; *.png; *.tif; *.gif | All files(*.*) | *.*";
+            dialog_open.Filter = Properties.Resources.ImageFilter;
             if (dialog_open.ShowDialog(this) == DialogResult.OK)
             {
                 if (File.Exists(dialog_open.FileName))

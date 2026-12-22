@@ -15,6 +15,7 @@ namespace DisplayMagician.UIForms
 
         /// <summary>Validation errors written as Markdown list items.</summary>
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The caller supplies the current validation results.")]
         public List<string> Errors
         {
             get;

@@ -22,7 +22,7 @@ namespace DisplayMagician
             logger.Trace($"ProfileMustExistValidator/GetValidationResult: Running the ProfiletMustExistValidator before we run execute the OnExecut function.");
 
             // This validator only runs if there is a value
-            if (argumentProfileName.Value == "") return ValidationResult.Success;
+            if (argumentProfileName.Value is { Length: 0 }) return ValidationResult.Success;
             var profileName = (string)argumentProfileName.Value;
 
             // Try to find the Profile Name
@@ -47,7 +47,7 @@ namespace DisplayMagician
             logger.Trace($"ShortcutMustExistValidator/GetValidationResult: Running the ShortcutMustExistValidator before we run execute the OnExecute function.");
 
             // This validator only runs if there is a string provided
-            if (argumentShortcutName.Value == "") return ValidationResult.Success;
+            if (argumentShortcutName.Value is { Length: 0 }) return ValidationResult.Success;
             string shortcutName = (string) argumentShortcutName.Value;
 
             // Check if the UUID or ShortcutName are provided
@@ -73,7 +73,7 @@ namespace DisplayMagician
             logger.Trace($"FileOptionMustExistValidator/GetValidationResult: Running the ProfiletMustExistValidator before we run execute the OnExecute function.");
 
             // This validator only runs if there is a string provided
-            if (optionFullFileName.Value() == "") return ValidationResult.Success;
+            if (optionFullFileName.Value() is { Length: 0 }) return ValidationResult.Success;
             var fileNameAndPath = optionFullFileName.Value();
 
             // Check that the file exists
@@ -98,7 +98,7 @@ namespace DisplayMagician
             logger.Trace($"FileArgumentMustExistValidator/GetValidationResult: Running the ProfiletMustExistValidator before we run execute the OnExecute function.");
 
             // This validator only runs if there is a string provided
-            if (argumentFullFileName.Value == "") return ValidationResult.Success;
+            if (argumentFullFileName.Value is { Length: 0 }) return ValidationResult.Success;
             var fileNameAndPath = argumentFullFileName.Value;
 
             // Check that the file exists

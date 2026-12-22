@@ -616,11 +616,11 @@ namespace DisplayMagician.UIForms
                 {
                     DateTime now = DateTime.UtcNow;
                     saveFileDialog.InitialDirectory = Environment.SpecialFolder.MyDocuments.ToString();
-                    saveFileDialog.Filter = "Zip Files(*.zip)| *.zip | All files(*.*) | *.*";
+                    saveFileDialog.Filter = Properties.Resources.ZipFilter;
                     saveFileDialog.FilterIndex = 2;
                     saveFileDialog.RestoreDirectory = true;
                     saveFileDialog.FileName = $"DisplayMagician-Support-{now.ToString("yyyyMMdd-HHmm")}.zip";
-                    saveFileDialog.Title = "Save a DisplayMagician Support ZIP file";
+                    saveFileDialog.Title = Properties.Resources.SaveSupportZip;
 
                     if (saveFileDialog.ShowDialog() == DialogResult.OK)
                     {

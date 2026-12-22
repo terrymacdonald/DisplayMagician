@@ -169,4 +169,178 @@
   <data name="whitearrowsup" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>whitearrowsup.png;System.Drawing.Bitmap, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a</value>
   </data>
+  <data name="AudioProfileNameTaken" xml:space="preserve">
+    <value>An Audio Profile with that name already exists. Please choose another name.</value>
+  </data>
+  <data name="CheckingDisplays" xml:space="preserve">
+    <value>Checking current display configuration...</value>
+  </data>
+  <data name="ChooseHotkey" xml:space="preserve">
+    <value>Choose a Hotkey</value>
+  </data>
+  <data name="ChooseSavedProfile" xml:space="preserve">
+    <value>Choose a saved display profile or No Change.</value>
+  </data>
+  <data name="CloseButton" xml:space="preserve">
+    <value>&amp;Close</value>
+  </data>
+  <data name="CreateAudioProfile" xml:space="preserve">
+    <value>Create Audio Profile</value>
+  </data>
+  <data name="CreateButton" xml:space="preserve">
+    <value>&amp;Create</value>
+  </data>
+  <data name="CreateProfileInstructions" xml:space="preserve">
+    <value>Please go back to the main window, click on &apos;Display Profiles&apos;, and save a new Display Profile. Then come back here.</value>
+  </data>
+  <data name="CurrentAudioProfile" xml:space="preserve">
+    <value>Current Audio Profile</value>
+  </data>
+  <data name="CurrentProfile" xml:space="preserve">
+    <value>This is the Display Profile currently in use.</value>
+  </data>
+  <data name="CurrentVersionInstalled" xml:space="preserve">
+    <value>This version currently installed</value>
+  </data>
+  <data name="DifferentNameRequired" xml:space="preserve">
+    <value>Please enter a different name.</value>
+  </data>
+  <data name="DisplayProfilesHeading" xml:space="preserve">
+    <value>Display Profiles</value>
+  </data>
+  <data name="ExecutableFilter" xml:space="preserve">
+    <value>Executable files (*.exe;*.com;*.msi;*.bat;*.cmd;*.ps1;*.lnk;*.url) | *.exe;*.com;*.msi;*.bat;*.cmd;*.ps1;*.lnk;*.url | All files(*.*) | *.*</value>
+  </data>
+  <data name="ExitButton" xml:space="preserve">
+    <value>&amp;Exit</value>
+  </data>
+  <data name="FirstUse" xml:space="preserve">
+    <value>You&apos;ve used DisplayMagician 1 time.</value>
+  </data>
+  <data name="GameShortcutsHeading" xml:space="preserve">
+    <value>Game Shortcuts</value>
+  </data>
+  <data name="ImageFilter" xml:space="preserve">
+    <value>All exe and image files (*.exe; *.com; *.ico; *.bmp; *.jpg; *.png; *.tif; *.gif) | *.exe; *.com; *.ico; *.bmp; *.jpg; *.png; *.tif; *.gif | All files(*.*) | *.*</value>
+  </data>
+  <data name="LoadingMessage" xml:space="preserve">
+    <value>Loading message…</value>
+  </data>
+  <data name="LoadingMessages" xml:space="preserve">
+    <value>Loading messages…</value>
+  </data>
+  <data name="LoadingProfile" xml:space="preserve">
+    <value>Loading display profile...</value>
+  </data>
+  <data name="MessageLoadFailed" xml:space="preserve">
+    <value>This message content could not be loaded.</value>
+  </data>
+  <data name="MessageMissing" xml:space="preserve">
+    <value>This message content could not be found on disk.</value>
+  </data>
+  <data name="NameRequired" xml:space="preserve">
+    <value>Please enter a name.</value>
+  </data>
+  <data name="NewAudioProfilePrompt" xml:space="preserve">
+    <value>Enter a name for the new Audio Profile:</value>
+  </data>
+  <data name="NewerVersionInstalled" xml:space="preserve">
+    <value>Newer version already installed</value>
+  </data>
+  <data name="NoGameLibraries" xml:space="preserve">
+    <value>No supported game libraries detected</value>
+  </data>
+  <data name="NoHotkeys" xml:space="preserve">
+    <value>Hotkeys: None</value>
+  </data>
+  <data name="NoProfiles" xml:space="preserve">
+    <value>No Display Profiles available</value>
+  </data>
+  <data name="ProfileCannotApply" xml:space="preserve">
+    <value>✖ This display profile contains errors and cannot be applied.</value>
+  </data>
+  <data name="ProfileHasErrors" xml:space="preserve">
+    <value>This Display Profile contains errors.</value>
+  </data>
+  <data name="ProfileMayNotApply" xml:space="preserve">
+    <value>⚠ Your display profile may not apply as expected. ⚠</value>
+  </data>
+  <data name="ProfileNotSaved" xml:space="preserve">
+    <value>The current Display configuration hasn&apos;t been saved as a Display Profile yet.</value>
+  </data>
+  <data name="ProfileUnavailable" xml:space="preserve">
+    <value>Display profile unavailable</value>
+  </data>
+  <data name="ProfileUnchanged" xml:space="preserve">
+    <value>The display configuration will not be changed when this shortcut runs.</value>
+  </data>
+  <data name="ReleaseNotesDisplayFailed" xml:space="preserve">
+    <value>The release notes could not be displayed. You can use the changelog link below for more information.</value>
+  </data>
+  <data name="ReleaseNotesUnavailable" xml:space="preserve">
+    <value>Release notes for this update are not available locally. You can use the changelog link below for more information.</value>
+  </data>
+  <data name="RenameAudioProfile" xml:space="preserve">
+    <value>Rename Audio Profile</value>
+  </data>
+  <data name="RenameAudioProfilePrompt" xml:space="preserve">
+    <value>Enter a new name for the Audio Profile:</value>
+  </data>
+  <data name="RenameButton" xml:space="preserve">
+    <value>&amp;Rename</value>
+  </data>
+  <data name="RenameTo" xml:space="preserve">
+    <value>Rename To</value>
+  </data>
+  <data name="RtfFilter" xml:space="preserve">
+    <value>rtf files (*.rtf)|*.rtf|All files (*.*)|*.*</value>
+  </data>
+  <data name="SaveButton" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="SaveSupportZip" xml:space="preserve">
+    <value>Save a DisplayMagician Support ZIP file</value>
+  </data>
+  <data name="SelectGame" xml:space="preserve">
+    <value>Please select a game from the list below...</value>
+  </data>
+  <data name="SelectMessage" xml:space="preserve">
+    <value>Select a message to view its content.</value>
+  </data>
+  <data name="ShortcutCannotRun" xml:space="preserve">
+    <value>✖ Your shortcut cannot run. ✖</value>
+  </data>
+  <data name="ShortcutMayNotRun" xml:space="preserve">
+    <value>⚠ Your shortcut may not run as expected. ⚠</value>
+  </data>
+  <data name="StartingUpdate" xml:space="preserve">
+    <value>Starting update...</value>
+  </data>
+  <data name="StopProgramFilter" xml:space="preserve">
+    <value>Executables (*.exe; *.com; *.ps1; *.bat; *.cmd)|*.exe; *.com; *.ps1; *.bat; *.cmd|All files (*.*)|*.*</value>
+  </data>
+  <data name="UpdateNow" xml:space="preserve">
+    <value>&amp;Update Now</value>
+  </data>
+  <data name="WallpaperMissing" xml:space="preserve">
+    <value>No wallpaper saved</value>
+  </data>
+  <data name="WallpaperPictures" xml:space="preserve">
+    <value>Saved Pictures (unique per display)</value>
+  </data>
+  <data name="WallpaperSlideshow" xml:space="preserve">
+    <value>Slideshow (same on all displays)</value>
+  </data>
+  <data name="WallpaperSolid" xml:space="preserve">
+    <value>Solid Colour (same on all displays)</value>
+  </data>
+  <data name="WallpaperSpotlight" xml:space="preserve">
+    <value>Windows Spotlight (same on all displays)</value>
+  </data>
+  <data name="WallpaperUnknown" xml:space="preserve">
+    <value>Unknown wallpaper type</value>
+  </data>
+  <data name="ZipFilter" xml:space="preserve">
+    <value>Zip Files(*.zip)| *.zip | All files(*.*) | *.*</value>
+  </data>
 </root>

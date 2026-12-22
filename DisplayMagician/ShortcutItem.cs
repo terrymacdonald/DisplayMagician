@@ -132,6 +132,7 @@ namespace DisplayMagician
         public string Message;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "Copies of this value share the bitmap with the selection and image list. Disposing one copy would invalidate the others.")]
     public struct ShortcutBitmap
     {
         public string UUID;
@@ -802,6 +803,7 @@ namespace DisplayMagician
         }
 
         [DefaultValue(default(List<StartProgram>))]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The shortcut contract accepts replacement StartPrograms lists and normalizes null to an empty list.")]
         public List<StartProgram> StartPrograms
         {
             get
@@ -816,6 +818,7 @@ namespace DisplayMagician
         }
 
         [DefaultValue(default(List<AfterProgram>))]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The shortcut contract accepts replacement AfterPrograms lists and normalizes null to an empty list.")]
         public List<AfterProgram> AfterPrograms
         {
             get
@@ -830,6 +833,7 @@ namespace DisplayMagician
         }
 
         [DefaultValue(default(List<StopProgram>))]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The shortcut contract accepts replacement StopPrograms lists and normalizes null to an empty list.")]
         public List<StopProgram> StopPrograms
         {
             get
@@ -922,6 +926,7 @@ namespace DisplayMagician
         }
 
         [JsonIgnore]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The caller supplies the current validation results.")]
         public List<ShortcutError> Errors
         {
             get
@@ -950,6 +955,7 @@ namespace DisplayMagician
         }
 
         [JsonProperty(DefaultValueHandling = DefaultValueHandling.Include)]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The shortcut contract accepts replacement AvailableImages lists and normalizes null to an empty list.")]
         public List<ShortcutBitmap> AvailableImages
         {
             get

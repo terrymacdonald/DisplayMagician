@@ -42,11 +42,13 @@ namespace DisplayMagician.GameLibraries
 
         #region Class Properties
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The public catalog accepts replacement snapshots across game libraries.")]
         public static List<Game> AllInstalledGamesInAllLibraries { get; set; }
         public static bool GamesLoaded { get; set; } = false;
 
         public static bool GamesImagesLoaded { get; set; } = false;
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "Game libraries can replace their own discovery results.")]
         public virtual List<Game> AllInstalledGames { get; set; }
 
         public virtual int InstalledGameCount { get; set; }
@@ -65,6 +67,7 @@ namespace DisplayMagician.GameLibraries
 
         public virtual bool IsUpdating { get; set; }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "Game libraries supply their own process names through this virtual setter.")]
         public virtual List<string> GameLibraryProcesses { get; set; }
         #endregion
 

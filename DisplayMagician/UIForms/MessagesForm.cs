@@ -19,6 +19,7 @@ namespace DisplayMagician.UIForms
         private int _messageRenderVersion;
         private string _messageFallbackText;
         private readonly bool _selectNewestUnreadOnLoad;
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The Disposed handler releases this font after the grid and all rows using it have been disposed.")]
         private readonly Font _unreadFont;
 
         private List<LocalMessage> _messages = new List<LocalMessage>();
@@ -52,7 +53,7 @@ namespace DisplayMagician.UIForms
             LoadMessagesIntoList();
             _isUpdatingList = true;
             if (dgv_messages.Rows.Count > 0)
-                lbl_fallback.Text = "Loading messages…";
+                lbl_fallback.Text = Properties.Resources.LoadingMessages;
         }
 
         protected override async void OnShown(EventArgs e)
@@ -164,7 +165,7 @@ namespace DisplayMagician.UIForms
             }
 
             btn_update_now.Enabled = false;
-            btn_update_now.Text = "Starting update...";
+            btn_update_now.Text = Properties.Resources.StartingUpdate;
             try
             {
                 await Program.CheckForAnnouncementUpdateAsync(this, selectedMessage.ReleaseVersion, selectedMessage.ReleaseChannel);
@@ -240,18 +241,18 @@ namespace DisplayMagician.UIForms
             bool canInstall = IsApplicableReleaseAnnouncement(message);
             btn_update_now.Visible = canInstall;
             btn_update_now.Enabled = canInstall;
-            btn_update_now.Text = "&Update Now";
+            btn_update_now.Text = Properties.Resources.UpdateNow;
             lbl_update_status.Visible = !canInstall;
             if (!canInstall
                 && Version.TryParse(message.ReleaseVersion, out Version releaseVersion)
                 && Version.TryParse(Program.AppVersion, out Version currentVersion)
                 && releaseVersion == currentVersion)
             {
-                lbl_update_status.Text = "This version currently installed";
+                lbl_update_status.Text = Properties.Resources.CurrentVersionInstalled;
             }
             else
             {
-                lbl_update_status.Text = "Newer version already installed";
+                lbl_update_status.Text = Properties.Resources.NewerVersionInstalled;
             }
         }
 
@@ -288,7 +289,7 @@ namespace DisplayMagician.UIForms
 
             if (message == null)
             {
-                lbl_fallback.Text = "Select a message to view its content.";
+                lbl_fallback.Text = Properties.Resources.SelectMessage;
                 return;
             }
 
@@ -296,7 +297,7 @@ namespace DisplayMagician.UIForms
             if (!File.Exists(fullPath))
             {
                 logger.Warn($"MessagesForm/RenderMessage: Markdown file is missing (messageId={message.Id}, title={message.Title}, markdownFileName={message.MarkdownFileName}, fullPath={fullPath}).");
-                lbl_fallback.Text = "This message content could not be found on disk.";
+                lbl_fallback.Text = Properties.Resources.MessageMissing;
                 return;
             }
 
@@ -310,7 +311,7 @@ namespace DisplayMagician.UIForms
             catch (Exception ex)
             {
                 logger.Warn(ex, $"MessagesForm/RenderMessage: Failed to read or parse content (messageId={message.Id}, title={message.Title}, markdownFileName={message.MarkdownFileName}, fullPath={fullPath}).");
-                lbl_fallback.Text = "This message content could not be loaded.";
+                lbl_fallback.Text = Properties.Resources.MessageLoadFailed;
                 return;
             }
 
@@ -321,7 +322,7 @@ namespace DisplayMagician.UIForms
                 return;
             }
 
-            lbl_fallback.Text = "Loading message…";
+            lbl_fallback.Text = Properties.Resources.LoadingMessage;
             try
             {
                 await Task.Yield();

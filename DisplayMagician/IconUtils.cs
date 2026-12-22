@@ -13,25 +13,6 @@ namespace IconUtils
         [UnmanagedFunctionPointer(CallingConvention.Winapi, SetLastError = true, CharSet = CharSet.Unicode)]
         [SuppressUnmanagedCodeSecurity]
         internal delegate bool ENUMRESNAMEPROC(IntPtr hModule, IntPtr lpszType, IntPtr lpszName, IntPtr lParam);
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        public static extern IntPtr LoadLibraryEx(string lpFileName, IntPtr hFile, uint dwFlags);
-
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        public static extern IntPtr FindResource(IntPtr hModule, IntPtr lpName, IntPtr lpType);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern IntPtr LoadResource(IntPtr hModule, IntPtr hResInfo);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern IntPtr LockResource(IntPtr hResData);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern uint SizeofResource(IntPtr hModule, IntPtr hResInfo);
-
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        [SuppressUnmanagedCodeSecurity]
-        public static extern bool EnumResourceNames(IntPtr hModule, IntPtr lpszType, ENUMRESNAMEPROC lpEnumFunc, IntPtr lParam);
-
 
         private const uint LOAD_LIBRARY_AS_DATAFILE = 0x00000002;
         private readonly static IntPtr RT_ICON = (IntPtr)3;
@@ -39,7 +20,7 @@ namespace IconUtils
 
         public static Icon ExtractIconFromExecutable(string path)
         {
-            IntPtr hModule = LoadLibraryEx(path, IntPtr.Zero, LOAD_LIBRARY_AS_DATAFILE);
+            IntPtr hModule = NativeMethods.LoadLibraryEx(path, IntPtr.Zero, LOAD_LIBRARY_AS_DATAFILE);
             var tmpData = new List<byte[]>();
 
             ENUMRESNAMEPROC callback = (h, t, name, l) =>
@@ -88,7 +69,7 @@ namespace IconUtils
                 }
                 return true;
             };
-            EnumResourceNames(hModule, RT_GROUP_ICON, callback, IntPtr.Zero);
+            NativeMethods.EnumResourceNames(hModule, RT_GROUP_ICON, callback, IntPtr.Zero);
             byte[][] iconData = tmpData.ToArray();
             using (var ms = new MemoryStream(iconData[0]))
             {
@@ -99,18 +80,40 @@ namespace IconUtils
         {
             // Load the binary data from the specified resource.
 
-            IntPtr hResInfo = FindResource(hModule, name, type);
+            IntPtr hResInfo = NativeMethods.FindResource(hModule, name, type);
 
-            IntPtr hResData = LoadResource(hModule, hResInfo);
+            IntPtr hResData = NativeMethods.LoadResource(hModule, hResInfo);
 
-            IntPtr pResData = LockResource(hResData);
+            IntPtr pResData = NativeMethods.LockResource(hResData);
 
-            uint size = SizeofResource(hModule, hResInfo);
+            uint size = NativeMethods.SizeofResource(hModule, hResInfo);
 
             byte[] buf = new byte[size];
             Marshal.Copy(pResData, buf, 0, buf.Length);
 
             return buf;
+        }
+
+        private static class NativeMethods
+        {
+            [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+            internal static extern IntPtr LoadLibraryEx(string lpFileName, IntPtr hFile, uint dwFlags);
+
+            [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+            internal static extern IntPtr FindResource(IntPtr hModule, IntPtr lpName, IntPtr lpType);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            internal static extern IntPtr LoadResource(IntPtr hModule, IntPtr hResInfo);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            internal static extern IntPtr LockResource(IntPtr hResData);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            internal static extern uint SizeofResource(IntPtr hModule, IntPtr hResInfo);
+
+            [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+            [SuppressUnmanagedCodeSecurity]
+            internal static extern bool EnumResourceNames(IntPtr hModule, IntPtr lpszType, ENUMRESNAMEPROC lpEnumFunc, IntPtr lParam);
         }
     }           
 

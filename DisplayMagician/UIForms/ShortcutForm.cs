@@ -113,8 +113,8 @@ namespace DisplayMagician.UIForms
 
             _skipDisplayChangeILVItem = new ImageListViewItem(ShortcutItem.SkipDisplayChangeProfile, ProfileItem.SkipDisplayChangeName);
 
-            lbl_profile_shown.Text = "No Display Profiles available";
-            lbl_profile_shown_subtitle.Text = "Please go back to the main window, click on 'Display Profiles', and save a new Display Profile. Then come back here.";
+            lbl_profile_shown.Text = Properties.Resources.NoProfiles;
+            lbl_profile_shown_subtitle.Text = Properties.Resources.CreateProfileInstructions;
             lbl_profile_shown_subtitle.Visible = true;
 
             cb_dont_change_audio.Checked = true;
@@ -912,7 +912,7 @@ namespace DisplayMagician.UIForms
             txt_args_executable.Text = "";
             txt_args_game.Text = "";
             txt_executable.Text = "";
-            txt_game_name.Text = "Please select a game from the list below...";
+            txt_game_name.Text = Properties.Resources.SelectGame;
             txt_run_cmd_afterwards.Text = "";
             txt_run_cmd_afterwards_args.Text = "";
             txt_shortcut_save_name.Text = "";
@@ -1032,8 +1032,8 @@ namespace DisplayMagician.UIForms
                 else if (!ProfileRepository.TryResolveShortcutProfile(_shortcutToEdit.ProfileUUID, refreshFromStorage: false, out chosenProfile, out string profileError))
                 {
                     logger.Warn($"ShortcutForm/LoadShortcut: Display profile {_shortcutToEdit.ProfileUUID} could not be selected. {profileError}");
-                    lbl_profile_shown.Text = "Display profile unavailable";
-                    lbl_profile_shown_subtitle.Text = "Choose a saved display profile or No Change.";
+                    lbl_profile_shown.Text = Properties.Resources.ProfileUnavailable;
+                    lbl_profile_shown_subtitle.Text = Properties.Resources.ChooseSavedProfile;
                     lbl_profile_shown_subtitle.Visible = true;
                     dv_profile.Profile = null;
                 }
@@ -1420,7 +1420,7 @@ namespace DisplayMagician.UIForms
                         {
                             // Fill in the game library information to highlight there isn't one detected.
                             _gameLauncher = "None detected";
-                            txt_game_name.Text = "No supported game libraries detected";
+                            txt_game_name.Text = Properties.Resources.NoGameLibraries;
                             txt_args_game.Text = "";
 
                             // Disable the Game library option, and select the Executable option instead.
@@ -1993,7 +1993,7 @@ namespace DisplayMagician.UIForms
                 initialDir = Path.GetDirectoryName(_executableToUse.ExecutableNameAndPath);
             dialog_open.InitialDirectory = initialDir;
             dialog_open.DefaultExt = "*.exe";
-            dialog_open.Filter = "Executable files (*.exe;*.com;*.msi;*.bat;*.cmd;*.ps1;*.lnk;*.url) | *.exe;*.com;*.msi;*.bat;*.cmd;*.ps1;*.lnk;*.url | All files(*.*) | *.*";
+            dialog_open.Filter = Properties.Resources.ExecutableFilter;
             if (dialog_open.ShowDialog(this) == DialogResult.OK)
             {
                 if (_loadedShortcut)
@@ -2065,7 +2065,7 @@ namespace DisplayMagician.UIForms
             if (profile.UUID == ProfileItem.SkipDisplayChangeUUID)
             {
                 lbl_profile_shown.Text = ProfileItem.SkipDisplayChangeName;
-                lbl_profile_shown_subtitle.Text = "The display configuration will not be changed when this shortcut runs.";
+                lbl_profile_shown_subtitle.Text = Properties.Resources.ProfileUnchanged;
                 lbl_profile_shown_subtitle.Visible = true;
 
                 // Clear the display view - DrawEmptyView will be called automatically
@@ -2081,7 +2081,7 @@ namespace DisplayMagician.UIForms
 
             if (_profileToUse.Equals(ProfileRepository.CurrentProfile))
             {
-                lbl_profile_shown_subtitle.Text = "This is the Display Profile currently in use.";
+                lbl_profile_shown_subtitle.Text = Properties.Resources.CurrentProfile;
                 lbl_profile_shown_subtitle.Visible = true;
             }
             else
@@ -2398,7 +2398,7 @@ namespace DisplayMagician.UIForms
         {
             dialog_open.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
             dialog_open.DefaultExt = "*.exe";
-            dialog_open.Filter = "Executable files (*.exe;*.com;*.msi;*.bat;*.cmd;*.ps1;*.lnk;*.url) | *.exe;*.com;*.msi;*.bat;*.cmd;*.ps1;*.lnk;*.url | All files(*.*) | *.*";
+            dialog_open.Filter = Properties.Resources.ExecutableFilter;
             string textToReturn = "";
             if (dialog_open.ShowDialog(this) == DialogResult.OK)
             {
@@ -2672,7 +2672,7 @@ namespace DisplayMagician.UIForms
 
             dialog_open.InitialDirectory = gamePath;
             dialog_open.DefaultExt = "*.exe";
-            dialog_open.Filter = "Executable files (*.exe;*.com;*.msi;*.bat;*.cmd;*.ps1;*.lnk;*.url) | *.exe;*.com;*.msi;*.bat;*.cmd;*.ps1;*.lnk;*.url | All files(*.*) | *.*";
+            dialog_open.Filter = Properties.Resources.ExecutableFilter;
             if (dialog_open.ShowDialog(this) == DialogResult.OK)
             {
                 if (_loadedShortcut)
@@ -2881,7 +2881,7 @@ namespace DisplayMagician.UIForms
                 }
                 else
                 {
-                    lbl_hotkey_assigned.Text = "Hotkeys: None";
+                    lbl_hotkey_assigned.Text = Properties.Resources.NoHotkeys;
                     lbl_hotkey_assigned.Visible = false;
                 }
 
@@ -3249,6 +3249,19 @@ namespace DisplayMagician.UIForms
         private void nud_microphone_volume_ValueChanged(object sender, EventArgs e)
         {
             _shortcutToEdit.OverrideAudioMicrophoneVolumeLevel = (int)nud_microphone_volume.Value;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _exePathDebounceTimer?.Dispose();
+                _gameAdaptor?.Dispose();
+                _profileAdaptor?.Dispose();
+                components?.Dispose();
+            }
+
+            base.Dispose(disposing);
         }
     }
 

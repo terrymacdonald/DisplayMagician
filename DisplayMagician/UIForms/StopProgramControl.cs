@@ -225,7 +225,7 @@ namespace DisplayMagician.UIForms
             using (var dialog = new OpenFileDialog())
             {
                 dialog.InitialDirectory = Environment.ExpandEnvironmentVariables("%ProgramW6432%");
-                dialog.Filter = "Executables (*.exe; *.com; *.ps1; *.bat; *.cmd)|*.exe; *.com; *.ps1; *.bat; *.cmd|All files (*.*)|*.*";
+                dialog.Filter = Properties.Resources.StopProgramFilter;
                 dialog.FilterIndex = 1;
                 dialog.RestoreDirectory = true;
                 if (dialog.ShowDialog(this) == DialogResult.OK && File.Exists(dialog.FileName))

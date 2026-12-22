@@ -90,6 +90,7 @@ namespace DisplayMagician.GameLibraries
             set => _uplayGameProcessName = value;
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "Process discovery replaces the process list through the public virtual property.")]
         public override List<Process> Processes
         {
             get => _uplayGameProcesses;

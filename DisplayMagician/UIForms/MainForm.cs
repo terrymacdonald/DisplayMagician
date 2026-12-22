@@ -98,7 +98,7 @@ namespace DisplayMagician.UIForms
                 _allowClose = false;
                 cb_minimise_notification_area.Checked = true;
                 // Change the exit_button text to say 'Close'
-                btn_exit.Text = "&Close";
+                btn_exit.Text = Properties.Resources.CloseButton;
 
                 if (Program.AppProgramSettings.ShowMinimiseMessageInActionCenter)
                     Utils.ShowMinimisedNotification();
@@ -376,7 +376,7 @@ namespace DisplayMagician.UIForms
             logger.Trace($"MainForm/MainForm_Load: User has run DisplayMagician {Program.AppDonationSettings.NumberOfTimesRun} times.");
             if (Program.AppDonationSettings.NumberOfTimesRun == 1)
             {
-                lbl_donate.Text = $"You've used DisplayMagician 1 time.";
+                lbl_donate.Text = Properties.Resources.FirstUse;
                 ResizeDonateLabel();
             }
             else
@@ -447,7 +447,7 @@ namespace DisplayMagician.UIForms
             profileToolStripMenuItem.DropDownItems.Clear();
             // Prepare the heading shortcuts
             ToolStripMenuItem heading = new ToolStripMenuItem();
-            heading.Text = "Display Profiles";
+            heading.Text = Properties.Resources.DisplayProfilesHeading;
             Font headingFont = new Font(heading.Font, FontStyle.Italic);
             heading.Font = headingFont;
             heading.Enabled = false;
@@ -480,7 +480,7 @@ namespace DisplayMagician.UIForms
             shortcutToolStripMenuItem.DropDownItems.Clear();
             // Prepare the heading shortcuts
             heading = new ToolStripMenuItem();
-            heading.Text = "Game Shortcuts";
+            heading.Text = Properties.Resources.GameShortcutsHeading;
             heading.Font = headingFont;
             heading.Enabled = false;
             shortcutToolStripMenuItem.DropDownItems.Add(heading);
@@ -732,7 +732,7 @@ namespace DisplayMagician.UIForms
                 Program.AppProgramSettings.MinimiseOnStart = true;
                 SettingsForm.SetBootMeUp(true);
                 // Change the exit_button text to say 'Close'
-                btn_exit.Text = "&Close";
+                btn_exit.Text = Properties.Resources.CloseButton;
             }
             else
             {
@@ -744,15 +744,12 @@ namespace DisplayMagician.UIForms
                 Program.AppProgramSettings.MinimiseOnStart = false;
                 SettingsForm.SetBootMeUp(false);
                 // Change the exit_button text to say 'Exit'
-                btn_exit.Text = "&Exit";
+                btn_exit.Text = Properties.Resources.ExitButton;
             }
             // Force a settings save after the settings changed.
             Program.AppProgramSettings.SaveSettings();
 
         }
-
-        [DllImport("user32.dll")]
-        private static extern int ShowWindow(IntPtr hWnd, uint Msg);
 
         private const uint SW_RESTORE = 0x09;
 
@@ -760,7 +757,8 @@ namespace DisplayMagician.UIForms
         {
             if (WindowState == FormWindowState.Minimized)
             {
-                ShowWindow(Handle, SW_RESTORE);
+                // ShowWindow returns the previous visibility, not a success code.
+                _ = NativeMethods.ShowWindow(Handle, SW_RESTORE);
             }
         }
 
@@ -954,5 +952,23 @@ namespace DisplayMagician.UIForms
             base.WndProc(ref m);
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                MessagesWindow?.Dispose();
+                ShortcutLibraryWindow?.Dispose();
+                DisplayProfileWindow?.Dispose();
+                components?.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        private static class NativeMethods
+        {
+            [DllImport("user32.dll")]
+            internal static extern int ShowWindow(IntPtr hWnd, uint Msg);
+        }
     }
 }

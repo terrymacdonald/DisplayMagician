@@ -22,6 +22,7 @@ namespace DisplayMagician.GameLibraries
     public class UplayCachedGameCollection
     {
         [ProtoMember(1)]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The Uplay cache model accepts a complete game list on deserialization.")]
         public List<UplayCachedGame> Games { get; set; }
     }
 

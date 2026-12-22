@@ -40,6 +40,7 @@ namespace DisplayMagician.UIForms
         private TimeSpan _gracePeriod = TimeSpan.FromMilliseconds(_gracePeriodMilliseconds);
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The dialog receives the keyboard bindings for the current selection.")]
         public List<HotkeyKeyboard> ShownKeyboardHotkeys
         {
             get
@@ -55,6 +56,7 @@ namespace DisplayMagician.UIForms
         }
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The dialog receives the joystick bindings for the current selection.")]
         public List<HotkeyJoystick> ShownJoystickHotkeys
         {
             get
@@ -137,7 +139,7 @@ namespace DisplayMagician.UIForms
             }
             else
             {
-                lbl_hotkey_heading.Text = $"Choose a Hotkey";
+                lbl_hotkey_heading.Text = Properties.Resources.ChooseHotkey;
                 lbl_hotkey_description.Text = $"Choose a Hotkey (a keyboard shortcut) so that you can apply to this" + Environment.NewLine +
                     "screen using your keyboard. This must be a Hotkey that" + Environment.NewLine +
                     "is unique across all your applications otherwise DisplayMagician" + Environment.NewLine +
@@ -255,7 +257,8 @@ namespace DisplayMagician.UIForms
             if (_captureThread?.IsAlive == true) return;
 
             _captureCts = new CancellationTokenSource();
-            _captureThread = new Thread(() => CaptureLoop(_captureCts.Token))
+            CancellationToken captureToken = _captureCts.Token;
+            _captureThread = new Thread(() => CaptureLoop(captureToken))
             {
                 IsBackground = true,
                 Name = "DisplayMagician Capture Poller"
@@ -303,7 +306,7 @@ namespace DisplayMagician.UIForms
 
         private void btn_apply_Click(object sender, EventArgs e)
         {
-            if (txt_hotkey.Text == string.Empty)
+            if (txt_hotkey.Text.Length == 0)
             {
                 logger.Warn($"HotkeyForm/btn_apply_Click: User pressed the Apply button but there was no key combination or button pressed.");
                 MessageBox.Show("Please press a key or button combination and then press the Apply button.", "No Hotkey Detected", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -656,5 +659,15 @@ namespace DisplayMagician.UIForms
             }
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                StopCapture();
+                components?.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 }

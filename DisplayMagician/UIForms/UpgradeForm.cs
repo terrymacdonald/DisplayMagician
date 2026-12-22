@@ -88,13 +88,13 @@ namespace DisplayMagician.UIForms
                 catch (Exception ex)
                 {
                     logger.Warn(ex, "UpgradeForm/UpgradeForm_Load: WebView2 failed to render release notes; showing fallback text.");
-                    rtb_message.Text = "The release notes could not be displayed. You can use the changelog link below for more information.";
+                    rtb_message.Text = Properties.Resources.ReleaseNotesDisplayFailed;
                     rtb_message.Show();
                 }
             }
             else
             {
-                rtb_message.Text = "Release notes for this update are not available locally. You can use the changelog link below for more information.";
+                rtb_message.Text = Properties.Resources.ReleaseNotesUnavailable;
                 rtb_message.Show();
             }
 

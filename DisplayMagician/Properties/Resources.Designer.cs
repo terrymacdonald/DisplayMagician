@@ -229,5 +229,353 @@ namespace DisplayMagician.Properties {
                 return ((System.Drawing.Bitmap)(obj));
             }
         }
+
+        internal static string AudioProfileNameTaken {
+            get {
+                return ResourceManager.GetString("AudioProfileNameTaken", resourceCulture);
+            }
+        }
+
+        internal static string CheckingDisplays {
+            get {
+                return ResourceManager.GetString("CheckingDisplays", resourceCulture);
+            }
+        }
+
+        internal static string ChooseHotkey {
+            get {
+                return ResourceManager.GetString("ChooseHotkey", resourceCulture);
+            }
+        }
+
+        internal static string ChooseSavedProfile {
+            get {
+                return ResourceManager.GetString("ChooseSavedProfile", resourceCulture);
+            }
+        }
+
+        internal static string CloseButton {
+            get {
+                return ResourceManager.GetString("CloseButton", resourceCulture);
+            }
+        }
+
+        internal static string CreateAudioProfile {
+            get {
+                return ResourceManager.GetString("CreateAudioProfile", resourceCulture);
+            }
+        }
+
+        internal static string CreateButton {
+            get {
+                return ResourceManager.GetString("CreateButton", resourceCulture);
+            }
+        }
+
+        internal static string CreateProfileInstructions {
+            get {
+                return ResourceManager.GetString("CreateProfileInstructions", resourceCulture);
+            }
+        }
+
+        internal static string CurrentAudioProfile {
+            get {
+                return ResourceManager.GetString("CurrentAudioProfile", resourceCulture);
+            }
+        }
+
+        internal static string CurrentProfile {
+            get {
+                return ResourceManager.GetString("CurrentProfile", resourceCulture);
+            }
+        }
+
+        internal static string CurrentVersionInstalled {
+            get {
+                return ResourceManager.GetString("CurrentVersionInstalled", resourceCulture);
+            }
+        }
+
+        internal static string DifferentNameRequired {
+            get {
+                return ResourceManager.GetString("DifferentNameRequired", resourceCulture);
+            }
+        }
+
+        internal static string DisplayProfilesHeading {
+            get {
+                return ResourceManager.GetString("DisplayProfilesHeading", resourceCulture);
+            }
+        }
+
+        internal static string ExecutableFilter {
+            get {
+                return ResourceManager.GetString("ExecutableFilter", resourceCulture);
+            }
+        }
+
+        internal static string ExitButton {
+            get {
+                return ResourceManager.GetString("ExitButton", resourceCulture);
+            }
+        }
+
+        internal static string FirstUse {
+            get {
+                return ResourceManager.GetString("FirstUse", resourceCulture);
+            }
+        }
+
+        internal static string GameShortcutsHeading {
+            get {
+                return ResourceManager.GetString("GameShortcutsHeading", resourceCulture);
+            }
+        }
+
+        internal static string ImageFilter {
+            get {
+                return ResourceManager.GetString("ImageFilter", resourceCulture);
+            }
+        }
+
+        internal static string LoadingMessage {
+            get {
+                return ResourceManager.GetString("LoadingMessage", resourceCulture);
+            }
+        }
+
+        internal static string LoadingMessages {
+            get {
+                return ResourceManager.GetString("LoadingMessages", resourceCulture);
+            }
+        }
+
+        internal static string LoadingProfile {
+            get {
+                return ResourceManager.GetString("LoadingProfile", resourceCulture);
+            }
+        }
+
+        internal static string MessageLoadFailed {
+            get {
+                return ResourceManager.GetString("MessageLoadFailed", resourceCulture);
+            }
+        }
+
+        internal static string MessageMissing {
+            get {
+                return ResourceManager.GetString("MessageMissing", resourceCulture);
+            }
+        }
+
+        internal static string NameRequired {
+            get {
+                return ResourceManager.GetString("NameRequired", resourceCulture);
+            }
+        }
+
+        internal static string NewAudioProfilePrompt {
+            get {
+                return ResourceManager.GetString("NewAudioProfilePrompt", resourceCulture);
+            }
+        }
+
+        internal static string NewerVersionInstalled {
+            get {
+                return ResourceManager.GetString("NewerVersionInstalled", resourceCulture);
+            }
+        }
+
+        internal static string NoGameLibraries {
+            get {
+                return ResourceManager.GetString("NoGameLibraries", resourceCulture);
+            }
+        }
+
+        internal static string NoHotkeys {
+            get {
+                return ResourceManager.GetString("NoHotkeys", resourceCulture);
+            }
+        }
+
+        internal static string NoProfiles {
+            get {
+                return ResourceManager.GetString("NoProfiles", resourceCulture);
+            }
+        }
+
+        internal static string ProfileCannotApply {
+            get {
+                return ResourceManager.GetString("ProfileCannotApply", resourceCulture);
+            }
+        }
+
+        internal static string ProfileHasErrors {
+            get {
+                return ResourceManager.GetString("ProfileHasErrors", resourceCulture);
+            }
+        }
+
+        internal static string ProfileMayNotApply {
+            get {
+                return ResourceManager.GetString("ProfileMayNotApply", resourceCulture);
+            }
+        }
+
+        internal static string ProfileNotSaved {
+            get {
+                return ResourceManager.GetString("ProfileNotSaved", resourceCulture);
+            }
+        }
+
+        internal static string ProfileUnavailable {
+            get {
+                return ResourceManager.GetString("ProfileUnavailable", resourceCulture);
+            }
+        }
+
+        internal static string ProfileUnchanged {
+            get {
+                return ResourceManager.GetString("ProfileUnchanged", resourceCulture);
+            }
+        }
+
+        internal static string ReleaseNotesDisplayFailed {
+            get {
+                return ResourceManager.GetString("ReleaseNotesDisplayFailed", resourceCulture);
+            }
+        }
+
+        internal static string ReleaseNotesUnavailable {
+            get {
+                return ResourceManager.GetString("ReleaseNotesUnavailable", resourceCulture);
+            }
+        }
+
+        internal static string RenameAudioProfile {
+            get {
+                return ResourceManager.GetString("RenameAudioProfile", resourceCulture);
+            }
+        }
+
+        internal static string RenameAudioProfilePrompt {
+            get {
+                return ResourceManager.GetString("RenameAudioProfilePrompt", resourceCulture);
+            }
+        }
+
+        internal static string RenameButton {
+            get {
+                return ResourceManager.GetString("RenameButton", resourceCulture);
+            }
+        }
+
+        internal static string RenameTo {
+            get {
+                return ResourceManager.GetString("RenameTo", resourceCulture);
+            }
+        }
+
+        internal static string RtfFilter {
+            get {
+                return ResourceManager.GetString("RtfFilter", resourceCulture);
+            }
+        }
+
+        internal static string SaveButton {
+            get {
+                return ResourceManager.GetString("SaveButton", resourceCulture);
+            }
+        }
+
+        internal static string SaveSupportZip {
+            get {
+                return ResourceManager.GetString("SaveSupportZip", resourceCulture);
+            }
+        }
+
+        internal static string SelectGame {
+            get {
+                return ResourceManager.GetString("SelectGame", resourceCulture);
+            }
+        }
+
+        internal static string SelectMessage {
+            get {
+                return ResourceManager.GetString("SelectMessage", resourceCulture);
+            }
+        }
+
+        internal static string ShortcutCannotRun {
+            get {
+                return ResourceManager.GetString("ShortcutCannotRun", resourceCulture);
+            }
+        }
+
+        internal static string ShortcutMayNotRun {
+            get {
+                return ResourceManager.GetString("ShortcutMayNotRun", resourceCulture);
+            }
+        }
+
+        internal static string StartingUpdate {
+            get {
+                return ResourceManager.GetString("StartingUpdate", resourceCulture);
+            }
+        }
+
+        internal static string StopProgramFilter {
+            get {
+                return ResourceManager.GetString("StopProgramFilter", resourceCulture);
+            }
+        }
+
+        internal static string UpdateNow {
+            get {
+                return ResourceManager.GetString("UpdateNow", resourceCulture);
+            }
+        }
+
+        internal static string WallpaperMissing {
+            get {
+                return ResourceManager.GetString("WallpaperMissing", resourceCulture);
+            }
+        }
+
+        internal static string WallpaperPictures {
+            get {
+                return ResourceManager.GetString("WallpaperPictures", resourceCulture);
+            }
+        }
+
+        internal static string WallpaperSlideshow {
+            get {
+                return ResourceManager.GetString("WallpaperSlideshow", resourceCulture);
+            }
+        }
+
+        internal static string WallpaperSolid {
+            get {
+                return ResourceManager.GetString("WallpaperSolid", resourceCulture);
+            }
+        }
+
+        internal static string WallpaperSpotlight {
+            get {
+                return ResourceManager.GetString("WallpaperSpotlight", resourceCulture);
+            }
+        }
+
+        internal static string WallpaperUnknown {
+            get {
+                return ResourceManager.GetString("WallpaperUnknown", resourceCulture);
+            }
+        }
+
+        internal static string ZipFilter {
+            get {
+                return ResourceManager.GetString("ZipFilter", resourceCulture);
+            }
+        }
     }
 }

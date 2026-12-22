@@ -23,6 +23,7 @@ namespace DisplayMagician
 
         // This structure will contain information about the file
 
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         public struct SHFILEINFO
         {
 
@@ -40,7 +41,7 @@ namespace DisplayMagician
 
             // Path to the file
 
-            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
 
             public string szDisplayName;
 
@@ -264,10 +265,10 @@ namespace DisplayMagician
             );
 
         // The signature of SHGetFileInfo (located in Shell32.dll)
-        [DllImport("Shell32.dll")]
+        [DllImport("Shell32.dll", CharSet = CharSet.Unicode)]
         public static extern int SHGetFileInfo(string pszPath, int dwFileAttributes, ref SHFILEINFO psfi, int cbFileInfo, uint uFlags);
 
-        [DllImport("Shell32.dll")]
+        [DllImport("Shell32.dll", CharSet = CharSet.Unicode)]
         public static extern int SHGetFileInfo(IntPtr pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, int cbFileInfo, uint uFlags);
 
         [DllImport("shell32.dll", SetLastError = true)]
@@ -404,7 +405,8 @@ namespace DisplayMagician
 
             Bitmap bm = myIcon.ToBitmap();
             myIcon.Dispose();
-            DestroyIcon(shinfo.hIcon);
+            if (DestroyIcon(shinfo.hIcon) == 0)
+                logger.Warn($"IconFromFile/GetSmallBitmapFromFile: Could not destroy icon handle {shinfo.hIcon}.");
             //CloseHandle(shinfo.hIcon);
             return bm;
 
@@ -499,8 +501,8 @@ namespace DisplayMagician
             }
             finally
             {
-                if (shinfo.hIcon != IntPtr.Zero)
-                    DestroyIcon(shinfo.hIcon);
+                if (shinfo.hIcon != IntPtr.Zero && DestroyIcon(shinfo.hIcon) == 0)
+                    logger.Warn($"IconFromFile/GetSmallIconFromFile: Could not destroy icon handle {shinfo.hIcon}.");
             }
 
         }
@@ -551,8 +553,8 @@ namespace DisplayMagician
             }
             finally
             {
-                if (hIcon != IntPtr.Zero)
-                    DestroyIcon(hIcon);
+                if (hIcon != IntPtr.Zero && DestroyIcon(hIcon) == 0)
+                    logger.Warn($"IconFromFile/GetLargeIconFromFile: Could not destroy icon handle {hIcon}.");
 
                 if (iml != null && Marshal.IsComObject(iml))
                     Marshal.ReleaseComObject(iml);
@@ -604,7 +606,8 @@ namespace DisplayMagician
             var myIcon = System.Drawing.Icon.FromHandle(hIcon);
             Bitmap bm = myIcon.ToBitmap();
             myIcon.Dispose();
-            DestroyIcon(hIcon);
+            if (DestroyIcon(hIcon) == 0)
+                logger.Warn($"IconFromFile/GetLargeBitmapFromFile: Could not destroy icon handle {hIcon}.");
             //CloseHandle(hIcon);
 
             return bm;

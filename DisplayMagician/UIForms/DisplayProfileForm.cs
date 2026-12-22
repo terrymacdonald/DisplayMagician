@@ -345,8 +345,8 @@ namespace DisplayMagician.UIForms
         private void DisplayProfileForm_Load(object sender, EventArgs e)
         {
             SetProfileActionsEnabled(false);
-            lbl_profile_shown.Text = "Loading display profile...";
-            lbl_profile_shown_subtitle.Text = "Checking current display configuration...";
+            lbl_profile_shown.Text = Properties.Resources.LoadingProfile;
+            lbl_profile_shown_subtitle.Text = Properties.Resources.CheckingDisplays;
             lbl_profile_shown_subtitle.Visible = true;
         }
 
@@ -485,7 +485,7 @@ namespace DisplayMagician.UIForms
                 p_profile_advisory.BackColor = Color.Firebrick;
                 lbl_profile_advisory.ForeColor = Color.White;
                 lbl_profile_advisory_title.ForeColor = Color.White;
-                lbl_profile_advisory_title.Text = "✖ This display profile contains errors and cannot be applied.";
+                lbl_profile_advisory_title.Text = Properties.Resources.ProfileCannotApply;
                 lbl_profile_advisory.Text = $"{profileErrorMessage}{Environment.NewLine}Please update or recreate the profile.";
             }
             else if (undetectedDisplays.Count > 0)
@@ -493,7 +493,7 @@ namespace DisplayMagician.UIForms
                 p_profile_advisory.BackColor = Color.FromArgb(255, 193, 7);
                 lbl_profile_advisory.ForeColor = Color.Black;
                 lbl_profile_advisory_title.ForeColor = Color.Black;
-                lbl_profile_advisory_title.Text = "⚠ Your display profile may not apply as expected. ⚠";
+                lbl_profile_advisory_title.Text = Properties.Resources.ProfileMayNotApply;
                 lbl_profile_advisory.Text = $"• {String.Join(Environment.NewLine + "• ", undetectedDisplays)}{Environment.NewLine}{Environment.NewLine}You may still apply the profile but it may not apply as expected.";
             }
 
@@ -503,12 +503,12 @@ namespace DisplayMagician.UIForms
             {
                 // we already have the profile stored
                 _saveOrRenameMode = "rename";
-                btn_save_or_rename.Text = "Rename To";
+                btn_save_or_rename.Text = Properties.Resources.RenameTo;
                 lbl_save_profile.Visible = false;
                 btn_update.Visible = true;
                 if (profileHasErrors)
                 {
-                    lbl_profile_shown_subtitle.Text = "This Display Profile contains errors.";
+                    lbl_profile_shown_subtitle.Text = Properties.Resources.ProfileHasErrors;
                     lbl_profile_shown_subtitle.Visible = true;
                     btn_apply.Visible = false;
                     cms_profiles.Items[0].Enabled = false;
@@ -520,7 +520,7 @@ namespace DisplayMagician.UIForms
                     if (ProfileRepository.IsActiveProfile(_selectedProfile) && ProfileRepository.RecheckIsActiveProfile(_selectedProfile))
                     {
                         btn_apply.Visible = false;
-                        lbl_profile_shown_subtitle.Text = "This is the Display Profile currently in use.";
+                        lbl_profile_shown_subtitle.Text = Properties.Resources.CurrentProfile;
                         lbl_profile_shown_subtitle.Visible = true;
                         cms_profiles.Items[0].Enabled = false;
                     }
@@ -538,8 +538,8 @@ namespace DisplayMagician.UIForms
             {
                 // we don't have the profile stored yet
                 _saveOrRenameMode = "save";
-                btn_save_or_rename.Text = "Save";
-                lbl_profile_shown_subtitle.Text = "The current Display configuration hasn't been saved as a Display Profile yet.";
+                btn_save_or_rename.Text = Properties.Resources.SaveButton;
+                lbl_profile_shown_subtitle.Text = Properties.Resources.ProfileNotSaved;
                 lbl_profile_shown_subtitle.Visible = true;
                 btn_apply.Visible = false;
                 btn_update.Visible = false;
@@ -908,7 +908,7 @@ namespace DisplayMagician.UIForms
                 }
                 else
                 {
-                    lbl_hotkey_assigned.Text = "Hotkeys: None";
+                    lbl_hotkey_assigned.Text = Properties.Resources.NoHotkeys;
                     lbl_hotkey_assigned.Visible = false;
                 }
 
@@ -1066,5 +1066,16 @@ namespace DisplayMagician.UIForms
             }
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _initialLoadCancellationTokenSource?.Dispose();
+                _profileAdaptor?.Dispose();
+                components?.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 }

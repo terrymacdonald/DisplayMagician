@@ -1,6 +1,10 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+
+// GenerateAssemblyInfo is disabled. Match SupportedOSPlatformVersion in the project.
+[assembly: SupportedOSPlatform("windows10.0.19041.0")]
 
 [assembly: AssemblyTitle("DisplayMagician")]
 [assembly: AssemblyDescription("DisplayMagician is an open source tool for automatically configuring your displays and sound for a game or application from a single Windows Shortcut.")]

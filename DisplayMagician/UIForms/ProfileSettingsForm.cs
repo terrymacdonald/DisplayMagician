@@ -57,12 +57,12 @@ namespace DisplayMagician.UIForms
             // Show the captured background type (read-only informational label)
             lbl_wallpaper_bg_type.Text = Profile.WallpaperConfiguration.WallpaperSettings?.BackgroundType switch
             {
-                WindowsWallpaperBackgroundType.SolidColor => "Solid Colour (same on all displays)",
-                WindowsWallpaperBackgroundType.Slideshow  => "Slideshow (same on all displays)",
-                WindowsWallpaperBackgroundType.Spotlight  => "Windows Spotlight (same on all displays)",
-                WindowsWallpaperBackgroundType.Picture    => "Saved Pictures (unique per display)",
-                null                                      => "No wallpaper saved",
-                _                                         => "Unknown wallpaper type",
+                WindowsWallpaperBackgroundType.SolidColor => Properties.Resources.WallpaperSolid,
+                WindowsWallpaperBackgroundType.Slideshow  => Properties.Resources.WallpaperSlideshow,
+                WindowsWallpaperBackgroundType.Spotlight  => Properties.Resources.WallpaperSpotlight,
+                WindowsWallpaperBackgroundType.Picture    => Properties.Resources.WallpaperPictures,
+                null                                      => Properties.Resources.WallpaperMissing,
+                _                                         => Properties.Resources.WallpaperUnknown,
             };
 
             logger.Info($"ProfileSettingsForm/ProfileSettingsForm_Load: Profile {Profile.Name} loaded. Wallpaper mode: {Profile.WallpaperConfiguration.WallpaperMode}.");

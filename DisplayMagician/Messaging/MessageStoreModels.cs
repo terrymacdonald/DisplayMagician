@@ -16,6 +16,7 @@ namespace DisplayMagician.Messaging
         public DateTime? LastAttemptCheckUtc { get; set; }
 
         [JsonProperty("messages")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The message data contract accepts a replacement Messages collection during deserialization.")]
         public List<LocalMessage> Messages { get; set; } = new List<LocalMessage>();
     }
 
@@ -43,6 +44,7 @@ namespace DisplayMagician.Messaging
         public bool IsRead { get; set; }
 
         [JsonProperty("vendors")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The message data contract accepts a replacement Vendors collection during deserialization.")]
         public List<string> Vendors { get; set; } = new List<string>();
 
         [JsonProperty("format")]

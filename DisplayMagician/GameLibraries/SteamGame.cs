@@ -92,6 +92,7 @@ namespace DisplayMagician.GameLibraries
             set => _steamGameProcessName = value;
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "Process discovery replaces the process list through the public virtual property.")]
         public override List<Process> Processes
         {
             get => _steamGameProcesses;
@@ -168,9 +169,7 @@ namespace DisplayMagician.GameLibraries
                     {
                         if (key != null)
                         {
-                            int updateValue;
-                            int.TryParse(key.GetValue(@"Updating", 0).ToString(),out updateValue);
-                            if (updateValue == 1)
+                            if (int.TryParse(key.GetValue(@"Updating", 0).ToString(), out int updateValue) && updateValue == 1)
                             {
                                 return true;
                             }

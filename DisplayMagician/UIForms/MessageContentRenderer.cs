@@ -184,9 +184,9 @@ namespace DisplayMagician.UIForms
         {
             string rewritten = PublishedImage.Replace(content, match =>
             {
-                string hash = match.Groups["hash"].Value.ToLowerInvariant();
-                string extension = match.Groups["extension"].Value.ToLowerInvariant();
-                return $"https://{MediaHost}/{hash}.{(extension == "jpeg" ? "jpg" : extension)}";
+                string fileName = DisplayMagician.Messaging.MessageSyncService.GetMediaFileName(
+                    match.Groups["hash"].Value, "." + match.Groups["extension"].Value);
+                return $"https://{MediaHost}/{fileName}";
             });
             string html = string.Equals(format, "html", StringComparison.OrdinalIgnoreCase)
                 ? rewritten : Markdown.ToHtml(rewritten, MarkdownPipeline);

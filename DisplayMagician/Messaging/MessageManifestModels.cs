@@ -16,6 +16,7 @@ namespace DisplayMagician.Messaging
         public ClientSyncUpdates Updates { get; set; }
 
         [JsonProperty("messages")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The message data contract accepts a replacement Messages collection during deserialization.")]
         public List<MessageManifestEntry> Messages { get; set; } = new List<MessageManifestEntry>();
     }
 
@@ -79,6 +80,7 @@ namespace DisplayMagician.Messaging
         internal bool HasDeferredEntries { get; set; }
 
         [JsonProperty("messages")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The message data contract accepts a replacement Messages collection during deserialization.")]
         public List<MessageManifestEntry> Messages { get; set; } = new List<MessageManifestEntry>();
     }
 
@@ -124,6 +126,7 @@ namespace DisplayMagician.Messaging
         public DateTime? EndUtc { get; set; }
 
         [JsonProperty("vendors")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The message data contract accepts a replacement Vendors collection during deserialization.")]
         public List<string> Vendors { get; set; } = new List<string>();
 
         [JsonProperty("kind")]
@@ -142,6 +145,7 @@ namespace DisplayMagician.Messaging
         public string UpdateAction { get; set; }
 
         [JsonProperty("media")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The message data contract accepts a replacement Media collection during deserialization.")]
         public List<MessageManifestMedia> Media { get; set; } = new List<MessageManifestMedia>();
     }
 

@@ -508,8 +508,8 @@ namespace DisplayMagician
             }
         }
 
-        [System.Runtime.InteropServices.DllImport("gdi32.dll")]
-        public static extern bool DeleteObject(IntPtr hObject);
+        public static bool DeleteObject(IntPtr hObject) =>
+            NativeMethods.DeleteObject(hObject);
 
         public static BitmapImage Bitmap2BitmapImage(Bitmap bitmap)
 {
@@ -593,12 +593,6 @@ namespace DisplayMagician
                     }
                 }*/
 
-        [DllImport("Shell32", CharSet = CharSet.Auto)]
-        private static  extern int ExtractIconEx(string lpszFile, int nIconIndex, IntPtr[] phIconLarge, IntPtr[] phIconSmall, int nIcons);
-
-        [DllImport("user32.dll", EntryPoint = "DestroyIcon", SetLastError = true)]
-        private static  extern int DestroyIcon(IntPtr hIcon);
-
         public static List<Icon> ExtractIconsFromExe(string file, bool large)
         {
             int readIconCount = 0;
@@ -609,7 +603,7 @@ namespace DisplayMagician
             {
                 List<Icon> extractedIcons = new List<Icon>() { };
                 // First we get the total number of icons using ExtractIconEx
-                int totalIconCount = ExtractIconEx(file, -1, null, null, 0);
+                int totalIconCount = NativeMethods.ExtractIconEx(file, -1, null, null, 0);
                 if (totalIconCount > 0)
                 {
                     for (int iconNum = 0; iconNum < totalIconCount; iconNum++)
@@ -617,13 +611,13 @@ namespace DisplayMagician
                         hLargeIconEx = new IntPtr[] { IntPtr.Zero };
                         hSmallIconEx = new IntPtr[] { IntPtr.Zero };
                         //if (large)
-                        //readIconCount = ExtractIconEx(file, 0, hIconEx, hDummy, 1);
-                        //    readIconCount = ExtractIconEx(file, iconNum, hIconEx, null, 1);
+                        //readIconCount = NativeMethods.ExtractIconEx(file, 0, hIconEx, hDummy, 1);
+                        //    readIconCount = NativeMethods.ExtractIconEx(file, iconNum, hIconEx, null, 1);
                         //else
-                        //readIconCount = ExtractIconEx(file, 0, hDummy, hIconEx, 1);
-                        //    readIconCount = ExtractIconEx(file, iconNum, null, hIconEx, 1);
+                        //readIconCount = NativeMethods.ExtractIconEx(file, 0, hDummy, hIconEx, 1);
+                        //    readIconCount = NativeMethods.ExtractIconEx(file, iconNum, null, hIconEx, 1);
 
-                        readIconCount = ExtractIconEx(file, iconNum, hLargeIconEx, hSmallIconEx, 1);
+                        readIconCount = NativeMethods.ExtractIconEx(file, iconNum, hLargeIconEx, hSmallIconEx, 1);
 
                         if (readIconCount > 0)
                         {
@@ -642,11 +636,11 @@ namespace DisplayMagician
 
                     /*foreach (IntPtr ptr in hLargeIconEx)
                         if (ptr != IntPtr.Zero)
-                            DestroyIcon(ptr);
+                            NativeMethods.DestroyIcon(ptr);
 
                     foreach (IntPtr ptr in hSmallIconEx)
                         if (ptr != IntPtr.Zero)
-                            DestroyIcon(ptr);*/
+                            NativeMethods.DestroyIcon(ptr);*/
 
                     return extractedIcons;
                 }
@@ -665,25 +659,15 @@ namespace DisplayMagician
             {
                 // RELEASE RESOURCES
                 foreach (IntPtr ptr in hLargeIconEx)
-                    if (ptr != IntPtr.Zero)
-                        DestroyIcon(ptr);
+                    if (ptr != IntPtr.Zero && NativeMethods.DestroyIcon(ptr) == 0)
+                        logger.Warn($"ImageUtils/ExtractIconsFromExe: Could not destroy icon handle {ptr} for {file}.");
 
                 foreach (IntPtr ptr in hSmallIconEx)
-                    if (ptr != IntPtr.Zero)
-                        DestroyIcon(ptr);
+                    if (ptr != IntPtr.Zero && NativeMethods.DestroyIcon(ptr) == 0)
+                        logger.Warn($"ImageUtils/ExtractIconsFromExe: Could not destroy icon handle {ptr} for {file}.");
             }
             
         }
-
-        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-        private static extern IntPtr LoadImage(IntPtr hinst, string lpszName, uint uType,
-            int cxDesired, int cyDesired, uint fuLoad);
-
-        /*[DllImport("user32.dll", SetLastError = true)]
-        private static extern int DestroyIcon(IntPtr hIcon);*/
-
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-        private static extern IntPtr LoadLibraryEx(string lpFileName, IntPtr hFile, LoadLibraryFlags dwFlags);
 
         private enum LoadLibraryFlags : uint
         {
@@ -715,13 +699,13 @@ namespace DisplayMagician
                 return null;
             else
             {
-                h = LoadLibraryEx(path, IntPtr.Zero, LoadLibraryFlags.LOAD_LIBRARY_AS_DATAFILE);
+                h = NativeMethods.LoadLibraryEx(path, IntPtr.Zero, LoadLibraryFlags.LOAD_LIBRARY_AS_DATAFILE);
                 if (h == IntPtr.Zero)
                     return null;
             }
 
             // 1 is IMAGE_ICON
-            IntPtr ptr = LoadImage(h, resId, 1, size, size, 0);
+            IntPtr ptr = NativeMethods.LoadImage(h, resId, 1, size, size, 0);
             if (ptr != IntPtr.Zero)
             {
                 try
@@ -731,7 +715,8 @@ namespace DisplayMagician
                 }
                 finally
                 {
-                    DestroyIcon(ptr);
+                    if (NativeMethods.DestroyIcon(ptr) == 0)
+                        logger.Warn($"ImageUtils/GetIconFromExe: Could not destroy icon handle {ptr} for {path}.");
                 }
             }
             return null;            
@@ -772,6 +757,25 @@ namespace DisplayMagician
             }
             Bitmap greyBm = ConvertBitmapToGrayscale((Bitmap)image);
             return (Image)greyBm;
+        }
+
+        private static class NativeMethods
+        {
+            [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+            internal static extern bool DeleteObject(IntPtr hObject);
+
+            [DllImport("Shell32", CharSet = CharSet.Unicode)]
+            internal static extern int ExtractIconEx(string lpszFile, int nIconIndex, IntPtr[] phIconLarge, IntPtr[] phIconSmall, int nIcons);
+
+            [DllImport("user32.dll", EntryPoint = "DestroyIcon", SetLastError = true)]
+            internal static extern int DestroyIcon(IntPtr hIcon);
+
+            [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+            internal static extern IntPtr LoadImage(IntPtr hinst, string lpszName, uint uType,
+                int cxDesired, int cyDesired, uint fuLoad);
+
+            [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+            internal static extern IntPtr LoadLibraryEx(string lpFileName, IntPtr hFile, LoadLibraryFlags dwFlags);
         }
     }
 }

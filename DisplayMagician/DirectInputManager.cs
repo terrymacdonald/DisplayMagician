@@ -481,6 +481,15 @@ namespace DisplayMagician
         /// </summary>
         public void Dispose()
         {
+            Dispose(true);
+            GC.SuppressFinalize(this);
+        }
+
+        protected virtual void Dispose(bool disposing)
+        {
+            if (!disposing)
+                return;
+
             // Stop the poll thread if it's still running
             if (_pollThread?.IsAlive ?? false)
             {

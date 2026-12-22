@@ -23,6 +23,12 @@ For everyday development, run the default Debug/x64 build:
 .\build_displaymagician.ps1
 ```
 
+To verify both configurations locally, run the following command. It cleans, restores and builds Debug first, then Release. A failed step stops the script. Both builds use the application rules in [DisplayMagician/.editorconfig](../DisplayMagician/.editorconfig). The x64 solution maps the application to AnyCPU, matching the Release configuration used for production signing.
+
+```powershell
+.\build_displaymagician.ps1 -Configuration Both -Platform x64
+```
+
 For local installer checks to test the release build, run a Release/x64 build:
 
 ```powershell

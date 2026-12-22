@@ -29,11 +29,13 @@ namespace DisplayMagician.AppLibraries
 
         #region Class Properties
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "The public catalog accepts replacement snapshots across application libraries.")]
         public static List<App> AllInstalledAppsInAllLibraries { get; set; } = new List<App>();
         public static bool AppsLoaded { get => _appsLoaded; set => _appsLoaded = value; }
 
         public static bool AppImagesLoaded { get; set; } = false;
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "Application libraries can replace their own discovery results.")]
         public virtual List<App> AllInstalledApps { get; set; }
 
         public virtual int InstalledAppCount { get; set; }
@@ -52,6 +54,7 @@ namespace DisplayMagician.AppLibraries
 
         public virtual bool IsUpdating { get; set; }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "Application libraries supply their own process names through this virtual setter.")]
         public virtual List<string> AppLibraryProcesses { get; set; }
         #endregion
 

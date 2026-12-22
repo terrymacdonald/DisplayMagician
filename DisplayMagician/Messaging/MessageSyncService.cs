@@ -162,14 +162,15 @@ namespace DisplayMagician.Messaging
                 }
 
                 bool deleted = string.Equals(entry.Status, "deleted", StringComparison.OrdinalIgnoreCase);
-                string format = entry.Format?.Trim().ToLowerInvariant();
+                string format = entry.Format?.Trim();
                 if (string.IsNullOrEmpty(format))
                     format = entry.Url?.EndsWith(".htm", StringComparison.OrdinalIgnoreCase) == true
                         || entry.Url?.EndsWith(".html", StringComparison.OrdinalIgnoreCase) == true ? "html" : "md";
-                if (format == "markdown")
-                    format = "md";
+                // Use the stored spelling so cached formats stay lowercase.
+                bool supported = SupportedFormats.TryGetValue(format, out string canonicalFormat);
+                format = canonicalFormat == "markdown" ? "md" : canonicalFormat;
 
-                MessageEligibility eligibility = deleted || !SupportedFormats.Contains(format)
+                MessageEligibility eligibility = deleted || !supported
                     ? MessageEligibility.Ineligible
                     : GetEligibility(entry, appVersion, currentVendorIds, vendorDetectionComplete);
                 if (eligibility == MessageEligibility.VendorUnknown)
@@ -545,7 +546,7 @@ namespace DisplayMagician.Messaging
                     return false;
                 }
 
-                string mediaFilePath = Path.Combine(mediaFolderPath, media.Sha256.ToLowerInvariant() + extension);
+                string mediaFilePath = Path.Combine(mediaFolderPath, GetMediaFileName(media.Sha256, extension));
                 if (File.Exists(mediaFilePath) && await IsFileHashValidAsync(mediaFilePath, media.Sha256, MaximumImageBytes, cancellationToken).ConfigureAwait(false))
                 {
                     continue;
@@ -599,14 +600,21 @@ namespace DisplayMagician.Messaging
 
         private static bool IsSha256(string value) => !string.IsNullOrWhiteSpace(value) && Regex.IsMatch(value, "^[a-fA-F0-9]{64}$");
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1308", Justification = "The cache and the case-sensitive media URL matcher require lowercase filenames.")]
+        internal static string GetMediaFileName(string hash, string extension)
+        {
+            string suffix = extension.ToLowerInvariant();
+            return hash.ToLowerInvariant() + (suffix == ".jpeg" ? ".jpg" : suffix);
+        }
+
         private static bool TryGetMediaExtension(string contentType, out string extension)
         {
-            extension = contentType?.ToLowerInvariant() switch
+            extension = contentType?.ToUpperInvariant() switch
             {
-                "image/png" => ".png",
-                "image/jpeg" => ".jpg",
-                "image/gif" => ".gif",
-                "image/webp" => ".webp",
+                "IMAGE/PNG" => ".png",
+                "IMAGE/JPEG" => ".jpg",
+                "IMAGE/GIF" => ".gif",
+                "IMAGE/WEBP" => ".webp",
                 _ => null,
             };
             return extension != null;
@@ -615,7 +623,7 @@ namespace DisplayMagician.Messaging
         private static string ComputeSha256(byte[] bytes)
         {
             using System.Security.Cryptography.SHA256 sha256 = System.Security.Cryptography.SHA256.Create();
-            return BitConverter.ToString(sha256.ComputeHash(bytes)).Replace("-", string.Empty).ToLowerInvariant();
+            return Convert.ToHexStringLower(sha256.ComputeHash(bytes));
         }
 
         private static async Task<bool> IsFileHashValidAsync(string filePath, string expectedHash, int maximumBytes, CancellationToken cancellationToken)
@@ -789,7 +797,7 @@ namespace DisplayMagician.Messaging
                 {
                     string name = Path.GetFileName(path);
                     if (IsSha256(Path.GetFileNameWithoutExtension(name))
-                        && (Path.GetExtension(name).ToLowerInvariant() is ".png" or ".jpg" or ".gif" or ".webp")
+                        && (Path.GetExtension(name).ToUpperInvariant() is ".PNG" or ".JPG" or ".GIF" or ".WEBP")
                         && !retainedMedia.Contains(name) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
                         File.Delete(path);
                 }
@@ -849,7 +857,7 @@ namespace DisplayMagician.Messaging
             if (store == null || document.GetValue("messages", StringComparison.OrdinalIgnoreCase) is not JArray
                 || store.Messages == null || store.Messages.Any(message => message == null || !Guid.TryParse(message.Id, out _)
                     || string.IsNullOrWhiteSpace(message.MarkdownFileName) || Path.GetFileName(message.MarkdownFileName) != message.MarkdownFileName
-                    || Path.GetExtension(message.MarkdownFileName).ToLowerInvariant() is not (".md" or ".html" or ".htm")))
+                    || Path.GetExtension(message.MarkdownFileName).ToUpperInvariant() is not (".MD" or ".HTML" or ".HTM")))
                 throw new InvalidDataException("The message index contains invalid message records.");
             foreach (LocalMessage message in store.Messages)
                 message.Vendors ??= new List<string>();

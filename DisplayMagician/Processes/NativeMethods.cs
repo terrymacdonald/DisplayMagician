@@ -21,8 +21,8 @@ namespace DisplayMagician.Processes
         /// </summary>
         /// <param name="lpModuleName">The name of the loaded module (either a .dll or .exe file).</param>
         /// <returns>If the function succeeds, the return value is a handle to the module.<br></br><br>If the function fails, the return value is NULL. To get extended error information, call Marshal.GetLastWin32Error.</br></returns>
-        [DllImport("kernel32.dll", EntryPoint = "GetModuleHandle", CharSet = CharSet.Ansi)]
-        public static extern IntPtr GetModuleHandle(string lpModuleName);
+        public static IntPtr GetModuleHandle(string lpModuleName) =>
+            UnsafeNativeMethods.GetModuleHandle(lpModuleName);
 
         /// <summary>
         /// The GetProcAddress function retrieves the address of an exported function or variable from the specified dynamic-link library (DLL).
@@ -30,8 +30,8 @@ namespace DisplayMagician.Processes
         /// <param name="hModule">Handle to the DLL module that contains the function or variable. The LoadLibrary or GetModuleHandle function returns this handle.</param>
         /// <param name="lpProcName">Pointer to a null-terminated string containing the function or variable name, or the function's ordinal value. If this parameter is an ordinal value, it must be in the low-order word; the high-order word must be zero.</param>
         /// <returns>If the function succeeds, the return value is the address of the exported function or variable.<br></br><br>If the function fails, the return value is NULL. To get extended error information, call Marshal.GetLastWin32Error.</br></returns>
-        [DllImport("kernel32.dll", EntryPoint = "GetProcAddress", CharSet = CharSet.Ansi)]
-        public static extern IntPtr GetProcAddress(IntPtr hModule, string lpProcName);
+        public static IntPtr GetProcAddress(IntPtr hModule, string lpProcName) =>
+            UnsafeNativeMethods.GetProcAddress(hModule, lpProcName);
 
         /// <summary>
         /// Determines whether the specified process is running under WOW64.
@@ -39,16 +39,16 @@ namespace DisplayMagician.Processes
         /// <param name="hProcess">A handle to the process. The handle must have the PROCESS_QUERY_INFORMATION or PROCESS_QUERY_LIMITED_INFORMATION access right.</param>
         /// <param name="isWow64Process">A pointer to a value that is set to TRUE if the process is running under WOW64. If the process is running under 32-bit Windows, the value is set to FALSE. If the process is a 64-bit application running under 64-bit Windows, the value is also set to FALSE.</param>
         /// <returns>If the function succeeds, the return value is nonzero.<br></br><br>If the function fails, the return value is zero. To get extended error information, call Marshal.GetLastWin32Error.</br></returns>
-        [DllImport("kernel32.dll", EntryPoint = "IsWow64Process")]
-        public static extern bool IsWow64Process(IntPtr hProcess, out bool isWow64Process);
+        public static bool IsWow64Process(IntPtr hProcess, out bool isWow64Process) =>
+            UnsafeNativeMethods.IsWow64Process(hProcess, out isWow64Process);
 
         /// <summary>
         /// The LoadLibrary function maps the specified executable module into the address space of the calling process.
         /// </summary>
         /// <param name="lpLibFileName">Pointer to a null-terminated string that names the executable module (either a .dll or .exe file). The name specified is the file name of the module and is not related to the name stored in the library module itself, as specified by the LIBRARY keyword in the module-definition (.def) file.</param>
         /// <returns>If the function succeeds, the return value is a handle to the module.<br></br><br>If the function fails, the return value is NULL. To get extended error information, call Marshal.GetLastWin32Error.</br></returns>
-        [DllImport("kernel32.dll", EntryPoint = "LoadLibraryA", CharSet = CharSet.Ansi)]
-        public static extern IntPtr LoadLibrary(string lpLibFileName);
+        public static IntPtr LoadLibrary(string lpLibFileName) =>
+            UnsafeNativeMethods.LoadLibrary(lpLibFileName);
 
         /// <summary>
         /// Loads the specified module into the address space of the calling process. The specified module may cause other modules to be loaded.
@@ -57,16 +57,16 @@ namespace DisplayMagician.Processes
         /// <param name="hFile">This parameter is reserved for future use. It must be IntPtr.Zero.</param>
         /// <param name="dwFlags">The action to be taken when loading the module. If no flags are specified, the behavior of this function is identical to that of the <see cref="LoadLibrary"/> function.</param>
         /// <returns>If the function succeeds, the return value is a handle to the module.<br/>If the function fails, the return value is NULL. To get extended error information, call Marshal.GetLastWin32Error.</returns>
-        [DllImport("kernel32.dll")]
-        public static extern IntPtr LoadLibraryEx(string lpFileName, IntPtr hFile, uint dwFlags);
+        public static IntPtr LoadLibraryEx(string lpFileName, IntPtr hFile, uint dwFlags) =>
+            UnsafeNativeMethods.LoadLibraryEx(lpFileName, hFile, dwFlags);
 
         /// <summary>
         /// The FreeLibrary function decrements the reference count of the loaded dynamic-link library (DLL). When the reference count reaches zero, the module is unmapped from the address space of the calling process and the handle is no longer valid.
         /// </summary>
         /// <param name="hLibModule">Handle to the loaded DLL module. The LoadLibrary or GetModuleHandle function returns this handle.</param>
         /// <returns>If the function succeeds, the return value is nonzero.<br></br><br>If the function fails, the return value is zero. To get extended error information, call Marshal.GetLastWin32Error.</br></returns>
-        [DllImport("kernel32.dll", EntryPoint = "FreeLibrary", CharSet = CharSet.Ansi)]
-        public static extern int FreeLibrary(IntPtr hLibModule);
+        public static int FreeLibrary(IntPtr hLibModule) =>
+            UnsafeNativeMethods.FreeLibrary(hLibModule);
 
         // Group type enum
         public enum SecurityImpersonationLevel
@@ -77,6 +77,7 @@ namespace DisplayMagician.Processes
             Delegation = 3
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1008", Justification = "LogonUser does not accept zero as a logon type.")]
         public enum LogonType
         {
             /// <summary>
@@ -174,6 +175,7 @@ namespace DisplayMagician.Processes
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "STARTUPINFO borrows standard handles from the caller. Its empty placeholders do not own handles.")]
         public class StartupInfo
         {
             public int cb;
@@ -217,6 +219,7 @@ namespace DisplayMagician.Processes
             }
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1008", Justification = "The native TOKEN_TYPE contract starts at TokenPrimary = 1. Zero is invalid.")]
         public enum TokenType
         {
             Primary = 1,
@@ -261,70 +264,58 @@ namespace DisplayMagician.Processes
         }
 
         // Obtains user token
-        [DllImport("advapi32.dll", SetLastError = true)]
-        public static extern bool LogonUser(string username, string domain, string password, LogonType dwLogonType, LogonProvider dwLogonProvider, out IntPtr phToken);
+        public static bool LogonUser(string username, string domain, string password, LogonType dwLogonType, LogonProvider dwLogonProvider, out IntPtr phToken) =>
+            UnsafeNativeMethods.LogonUser(username, domain, password, dwLogonType, dwLogonProvider, out phToken);
 
         // Closes open handles returned by LogonUser
-        [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
-        public extern static bool CloseHandle(IntPtr handle);
+        public static bool CloseHandle(IntPtr handle) =>
+            UnsafeNativeMethods.CloseHandle(handle);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        public static extern bool SetHandleInformation(SafeFileHandle hObject, int dwMask, uint dwFlags);
+        public static bool SetHandleInformation(SafeFileHandle hObject, int dwMask, uint dwFlags) =>
+            UnsafeNativeMethods.SetHandleInformation(hObject, dwMask, dwFlags);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        public static extern SafeFileHandle GetStdHandle(int nStdHandle);
+        public static SafeFileHandle GetStdHandle(int nStdHandle) =>
+            UnsafeNativeMethods.GetStdHandle(nStdHandle);
 
         // Creates duplicate token handle.
-        [DllImport("advapi32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-        public extern static bool DuplicateToken(IntPtr existingTokenHandle, SecurityImpersonationLevel impersonationLevel, ref IntPtr duplicateTokenHandle);
+        public static bool DuplicateToken(IntPtr existingTokenHandle, SecurityImpersonationLevel impersonationLevel, ref IntPtr duplicateTokenHandle) =>
+            UnsafeNativeMethods.DuplicateToken(existingTokenHandle, impersonationLevel, ref duplicateTokenHandle);
 
-        [DllImport("advapi32.dll", EntryPoint = "DuplicateTokenEx", SetLastError = true)]
-        public static extern bool DuplicateTokenEx(
-            IntPtr hExistingToken,
-            TokenAccess dwDesiredAccess,
-            SecurityAttributes lpThreadAttributes,
-            SecurityImpersonationLevel impersonationLevel,
-            TokenType dwTokenType,
-            out IntPtr phNewToken);
+        public static bool DuplicateTokenEx(IntPtr hExistingToken, TokenAccess dwDesiredAccess, SecurityAttributes lpThreadAttributes, SecurityImpersonationLevel impersonationLevel, TokenType dwTokenType, out IntPtr phNewToken) =>
+            UnsafeNativeMethods.DuplicateTokenEx(hExistingToken, dwDesiredAccess, lpThreadAttributes, impersonationLevel, dwTokenType, out phNewToken);
 
-        [DllImport("advapi32")]
-        public static extern bool OpenProcessToken(
-            IntPtr processHandle, // handle to process
-            TokenAccess desiredAccess, // desired access to process
-            ref IntPtr tokenHandle // handle to open access token
-        );
+        public static bool OpenProcessToken(IntPtr processHandle, TokenAccess desiredAccess, ref IntPtr tokenHandle) =>
+            UnsafeNativeMethods.OpenProcessToken(processHandle, desiredAccess, ref tokenHandle);
 
-        [DllImport("advapi32.DLL")]
-        public static extern bool ImpersonateLoggedOnUser(IntPtr hToken); // handle to token for logged-on user
+        public static bool ImpersonateLoggedOnUser(IntPtr hToken) =>
+            UnsafeNativeMethods.ImpersonateLoggedOnUser(hToken); // handle to token for logged-on user
 
-        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        public static extern bool CreateProcessAsUserW(IntPtr token, [MarshalAs(UnmanagedType.LPTStr)] string lpApplicationName, [MarshalAs(UnmanagedType.LPTStr)] string lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, CreateProcessFlags dwCreationFlags, IntPtr lpEnvironment, [MarshalAs(UnmanagedType.LPTStr)] string lpCurrentDirectory, [In] StartupInfo lpStartupInfo, out ProcessInformation lpProcessInformation);
+        public static bool CreateProcessAsUserW(IntPtr token, string lpApplicationName, string lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, CreateProcessFlags dwCreationFlags, IntPtr lpEnvironment, string lpCurrentDirectory, StartupInfo lpStartupInfo, out ProcessInformation lpProcessInformation) =>
+            UnsafeNativeMethods.CreateProcessAsUserW(token, lpApplicationName, lpCommandLine, lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, lpCurrentDirectory, lpStartupInfo, out lpProcessInformation);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
-        public static extern uint GetPriorityClass(IntPtr handle);
+        public static uint GetPriorityClass(IntPtr handle) =>
+            UnsafeNativeMethods.GetPriorityClass(handle);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-        public static extern bool SetPriorityClass(IntPtr handle, uint priorityClass);
+        public static bool SetPriorityClass(IntPtr handle, uint priorityClass) =>
+            UnsafeNativeMethods.SetPriorityClass(handle, priorityClass);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
+        public static bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode) =>
+            UnsafeNativeMethods.GetExitCodeProcess(hProcess, out lpExitCode);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        public static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
+        public static bool TerminateProcess(IntPtr hProcess, uint uExitCode) =>
+            UnsafeNativeMethods.TerminateProcess(hProcess, uExitCode);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-        public static extern bool CreatePipe(out SafeFileHandle hReadPipe, out SafeFileHandle hWritePipe, SecurityAttributes lpPipeAttributes, int nSize);
+        public static bool CreatePipe(out SafeFileHandle hReadPipe, out SafeFileHandle hWritePipe, SecurityAttributes lpPipeAttributes, int nSize) =>
+            UnsafeNativeMethods.CreatePipe(out hReadPipe, out hWritePipe, lpPipeAttributes, nSize);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
-        public static extern bool DuplicateHandle(IntPtr hSourceProcessHandle, SafeFileHandle hSourceHandle, IntPtr hTargetProcess, out SafeFileHandle targetHandle, int dwDesiredAccess, bool bInheritHandle, int dwOptions);
+        public static bool DuplicateHandle(IntPtr hSourceProcessHandle, SafeFileHandle hSourceHandle, IntPtr hTargetProcess, out SafeFileHandle targetHandle, int dwDesiredAccess, bool bInheritHandle, int dwOptions) =>
+            UnsafeNativeMethods.DuplicateHandle(hSourceProcessHandle, hSourceHandle, hTargetProcess, out targetHandle, dwDesiredAccess, bInheritHandle, dwOptions);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
-        public static extern IntPtr GetCurrentProcess();
+        public static IntPtr GetCurrentProcess() =>
+            UnsafeNativeMethods.GetCurrentProcess();
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        public static extern IntPtr OpenProcess(ProcessAccess dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, int dwProcessId);
+        public static IntPtr OpenProcess(ProcessAccess dwDesiredAccess, bool bInheritHandle, int dwProcessId) =>
+            UnsafeNativeMethods.OpenProcess(dwDesiredAccess, bInheritHandle, dwProcessId);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct Message
@@ -363,33 +354,32 @@ namespace DisplayMagician.Processes
 
         #endregion
 
-        [DllImport("user32", CharSet = CharSet.Auto)]
-        public static extern int RegisterClass(ref WindowClass windowClass);
+        public static int RegisterClass(ref WindowClass windowClass) =>
+            UnsafeNativeMethods.RegisterClass(ref windowClass);
 
-        [DllImport("user32.dll")]
-        public static extern int DefWindowProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+        public static int DefWindowProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam) =>
+            UnsafeNativeMethods.DefWindowProc(hWnd, msg, wParam, lParam);
 
-        [DllImport("user32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
-        public static extern bool GetMessageA([In, Out] ref Message message, IntPtr hWnd, int uMsgFilterMin, int uMsgFilterMax);
+        public static bool GetMessageA(ref Message message, IntPtr hWnd, int uMsgFilterMin, int uMsgFilterMax) =>
+            UnsafeNativeMethods.GetMessageA(ref message, hWnd, uMsgFilterMin, uMsgFilterMax);
 
-        [DllImport("user32.dll", CharSet = CharSet.Auto, ExactSpelling = true)]
-        public static extern bool TranslateMessage([In, Out] ref Message message);
+        public static bool TranslateMessage(ref Message message) =>
+            UnsafeNativeMethods.TranslateMessage(ref message);
 
-        [DllImport("user32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
-        public static extern IntPtr DispatchMessageA([In] ref Message message);
+        public static IntPtr DispatchMessageA(ref Message message) =>
+            UnsafeNativeMethods.DispatchMessageA(ref message);
 
-        [DllImport("user32.dll", CharSet = CharSet.Auto)]
-        public static extern IntPtr CreateWindowEx(uint dwExStyle, string className, string windowName, uint dwStyle, int x, int y,
-                                                    int width, int height, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
+        public static IntPtr CreateWindowEx(uint dwExStyle, string className, string windowName, uint dwStyle, int x, int y, int width, int height, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam) =>
+            UnsafeNativeMethods.CreateWindowEx(dwExStyle, className, windowName, dwStyle, x, y, width, height, hWndParent, hMenu, hInstance, lpParam);
 
-        [DllImport("user32.dll", CharSet = CharSet.Auto)]
-        public static extern bool DestroyWindow(IntPtr hWnd);
+        public static bool DestroyWindow(IntPtr hWnd) =>
+            UnsafeNativeMethods.DestroyWindow(hWnd);
 
-        [DllImport("user32.dll")]
-        public static extern bool PostThreadMessage(uint idThread, uint msg, IntPtr wParam, IntPtr lParam);
+        public static bool PostThreadMessage(uint idThread, uint msg, IntPtr wParam, IntPtr lParam) =>
+            UnsafeNativeMethods.PostThreadMessage(idThread, msg, wParam, lParam);
 
-        [DllImport("kernel32.dll")]
-        public static extern uint GetCurrentThreadId();
+        public static uint GetCurrentThreadId() =>
+            UnsafeNativeMethods.GetCurrentThreadId();
 
         #region FindWindow / BringToFront
 
@@ -411,32 +401,17 @@ namespace DisplayMagician.Processes
 
         #region Interop
 
-        [DllImport("user32")]
-        private static extern bool AttachThreadInput(uint nThreadId, int nThreadIdTo, bool bAttach);
+        public static bool SetForegroundWindow(IntPtr _hwnd) =>
+            UnsafeNativeMethods.SetForegroundWindow(_hwnd);
 
-        [DllImport("user32")]
-        private static extern bool BringWindowToTop(IntPtr hWnd);
-
-        [DllImport("user32")]
-        private static extern IntPtr GetForegroundWindow();
-
-        [DllImport("user32")]
-        private static extern int GetWindowThreadProcessId(IntPtr hWnd, out int unused);
-
-        [DllImport("user32")]
-        private static extern bool SetFocus(IntPtr hWnd);
-
-        [DllImport("user32", SetLastError = true)]
-        public static extern bool SetForegroundWindow(IntPtr _hwnd);
-
-        [DllImport("user32", SetLastError = true)]
-        public static extern uint ShowWindow(IntPtr hwnd, ShowWindowFlags showCommand);
+        public static uint ShowWindow(IntPtr hwnd, ShowWindowFlags showCommand) =>
+            UnsafeNativeMethods.ShowWindow(hwnd, showCommand);
 
         #endregion
 
         public static bool SetForegroundWindow(IntPtr window, bool force)
         {
-            IntPtr windowForeground = GetForegroundWindow();
+            IntPtr windowForeground = UnsafeNativeMethods.GetForegroundWindow();
 
             if (window == windowForeground)
             {
@@ -457,7 +432,7 @@ namespace DisplayMagician.Processes
 
             // if we don't attach successfully to the windows thread then we're out of options
             int processId;
-            int fgWindowPID = GetWindowThreadProcessId(windowForeground, out processId);
+            int fgWindowPID = UnsafeNativeMethods.GetWindowThreadProcessId(windowForeground, out processId);
 
             if (fgWindowPID == -1)
             {
@@ -466,7 +441,7 @@ namespace DisplayMagician.Processes
 
             // If we don't attach successfully to the windows thread then we're out of options
             uint curThreadID = GetCurrentThreadId();
-            bool attached = AttachThreadInput(curThreadID, fgWindowPID, true);
+            bool attached = UnsafeNativeMethods.AttachThreadInput(curThreadID, fgWindowPID, true);
             int lastError = Marshal.GetLastWin32Error();
 
             if (!attached)
@@ -475,15 +450,149 @@ namespace DisplayMagician.Processes
             }
 
             SetForegroundWindow(window);
-            BringWindowToTop(window);
-            SetFocus(window);
+            UnsafeNativeMethods.BringWindowToTop(window);
+            UnsafeNativeMethods.SetFocus(window);
 
-            AttachThreadInput(curThreadID, fgWindowPID, false);
+            UnsafeNativeMethods.AttachThreadInput(curThreadID, fgWindowPID, false);
 
             // we've done all that we can so base our return value on whether we have succeeded or not
-            return (GetForegroundWindow() == window);
+            return (UnsafeNativeMethods.GetForegroundWindow() == window);
         }
 
         #endregion FindWindow / BringToFront
+
+        private static class UnsafeNativeMethods
+        {
+            [DllImport("kernel32.dll", EntryPoint = "GetModuleHandle", CharSet = CharSet.Unicode)]
+            internal static extern IntPtr GetModuleHandle(string lpModuleName);
+
+            [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2101", Justification = "GetProcAddress accepts only narrow export names and has no Unicode variant.")]
+            [DllImport("kernel32.dll", EntryPoint = "GetProcAddress", CharSet = CharSet.Ansi, ExactSpelling = true)]
+            internal static extern IntPtr GetProcAddress(IntPtr hModule, string lpProcName);
+
+            [DllImport("kernel32.dll", EntryPoint = "IsWow64Process")]
+            internal static extern bool IsWow64Process(IntPtr hProcess, out bool isWow64Process);
+
+            [DllImport("kernel32.dll", EntryPoint = "LoadLibraryW", CharSet = CharSet.Unicode)]
+            internal static extern IntPtr LoadLibrary(string lpLibFileName);
+
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+            internal static extern IntPtr LoadLibraryEx(string lpFileName, IntPtr hFile, uint dwFlags);
+
+            [DllImport("kernel32.dll", EntryPoint = "FreeLibrary", CharSet = CharSet.Ansi)]
+            internal static extern int FreeLibrary(IntPtr hLibModule);
+
+            [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+            internal static extern bool LogonUser(string username, string domain, string password, LogonType dwLogonType, LogonProvider dwLogonProvider, out IntPtr phToken);
+
+            [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
+            internal static extern bool CloseHandle(IntPtr handle);
+
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            internal static extern bool SetHandleInformation(SafeFileHandle hObject, int dwMask, uint dwFlags);
+
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            internal static extern SafeFileHandle GetStdHandle(int nStdHandle);
+
+            [DllImport("advapi32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+            internal static extern bool DuplicateToken(IntPtr existingTokenHandle, SecurityImpersonationLevel impersonationLevel, ref IntPtr duplicateTokenHandle);
+
+            [DllImport("advapi32.dll", EntryPoint = "DuplicateTokenEx", SetLastError = true)]
+            internal static extern bool DuplicateTokenEx(
+                IntPtr hExistingToken,
+                TokenAccess dwDesiredAccess,
+                SecurityAttributes lpThreadAttributes,
+                SecurityImpersonationLevel impersonationLevel,
+                TokenType dwTokenType,
+                out IntPtr phNewToken);
+
+            [DllImport("advapi32")]
+            internal static extern bool OpenProcessToken(
+                IntPtr processHandle, // handle to process
+                TokenAccess desiredAccess, // desired access to process
+                ref IntPtr tokenHandle // handle to open access token
+            );
+
+            [DllImport("advapi32.DLL")]
+            internal static extern bool ImpersonateLoggedOnUser(IntPtr hToken);
+
+            [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            internal static extern bool CreateProcessAsUserW(IntPtr token, [MarshalAs(UnmanagedType.LPWStr)] string lpApplicationName, [MarshalAs(UnmanagedType.LPWStr)] string lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, CreateProcessFlags dwCreationFlags, IntPtr lpEnvironment, [MarshalAs(UnmanagedType.LPWStr)] string lpCurrentDirectory, [In] StartupInfo lpStartupInfo, out ProcessInformation lpProcessInformation);
+
+            [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
+            internal static extern uint GetPriorityClass(IntPtr handle);
+
+            [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+            internal static extern bool SetPriorityClass(IntPtr handle, uint priorityClass);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
+
+            [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+            internal static extern bool CreatePipe(out SafeFileHandle hReadPipe, out SafeFileHandle hWritePipe, SecurityAttributes lpPipeAttributes, int nSize);
+
+            [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
+            internal static extern bool DuplicateHandle(IntPtr hSourceProcessHandle, SafeFileHandle hSourceHandle, IntPtr hTargetProcess, out SafeFileHandle targetHandle, int dwDesiredAccess, bool bInheritHandle, int dwOptions);
+
+            [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
+            internal static extern IntPtr GetCurrentProcess();
+
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            internal static extern IntPtr OpenProcess(ProcessAccess dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, int dwProcessId);
+
+            [DllImport("user32", CharSet = CharSet.Auto)]
+            internal static extern int RegisterClass(ref WindowClass windowClass);
+
+            [DllImport("user32.dll")]
+            internal static extern int DefWindowProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+            [DllImport("user32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
+            internal static extern bool GetMessageA([In, Out] ref Message message, IntPtr hWnd, int uMsgFilterMin, int uMsgFilterMax);
+
+            [DllImport("user32.dll", CharSet = CharSet.Auto, ExactSpelling = true)]
+            internal static extern bool TranslateMessage([In, Out] ref Message message);
+
+            [DllImport("user32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
+            internal static extern IntPtr DispatchMessageA([In] ref Message message);
+
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+            internal static extern IntPtr CreateWindowEx(uint dwExStyle, string className, string windowName, uint dwStyle, int x, int y,
+                                                        int width, int height, IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
+
+            [DllImport("user32.dll", CharSet = CharSet.Auto)]
+            internal static extern bool DestroyWindow(IntPtr hWnd);
+
+            [DllImport("user32.dll")]
+            internal static extern bool PostThreadMessage(uint idThread, uint msg, IntPtr wParam, IntPtr lParam);
+
+            [DllImport("kernel32.dll")]
+            internal static extern uint GetCurrentThreadId();
+
+            [DllImport("user32")]
+            internal static extern bool AttachThreadInput(uint nThreadId, int nThreadIdTo, bool bAttach);
+
+            [DllImport("user32")]
+            internal static extern bool BringWindowToTop(IntPtr hWnd);
+
+            [DllImport("user32")]
+            internal static extern IntPtr GetForegroundWindow();
+
+            [DllImport("user32")]
+            internal static extern int GetWindowThreadProcessId(IntPtr hWnd, out int unused);
+
+            [DllImport("user32")]
+            internal static extern bool SetFocus(IntPtr hWnd);
+
+            [DllImport("user32", SetLastError = true)]
+            internal static extern bool SetForegroundWindow(IntPtr _hwnd);
+
+            [DllImport("user32", SetLastError = true)]
+            internal static extern uint ShowWindow(IntPtr hwnd, ShowWindowFlags showCommand);
+        }
     }
 }

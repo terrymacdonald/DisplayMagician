@@ -772,22 +772,22 @@ namespace DisplayMagician.GameLibraries
 
                             foreach (var (key, value) in shortcut)
                             {
-                                switch (key.ToLowerInvariant())
+                                switch (key.ToUpperInvariant())
                                 {
-                                    case "appid":
+                                    case "APPID":
                                         var appId = unchecked((ulong)(int)value);
                                         id = ((appId << 32) | 0x02000000).ToString();
                                         break;
-                                    case "appname":
+                                    case "APPNAME":
                                         name = $"{(string)value} (via Steam)";
                                         break;
-                                    case "exe":
+                                    case "EXE":
                                         string path = (string)value;
                                         executable = path.StartsWith("\"") && path.EndsWith("\"") ? path[1..^1] : path;
                                         if (File.Exists(executable))
                                             iconPath = executable;
                                         break;
-                                    case "icon":
+                                    case "ICON":
                                         if (File.Exists((string)value))
                                             iconPath = (string)value;
                                         break;

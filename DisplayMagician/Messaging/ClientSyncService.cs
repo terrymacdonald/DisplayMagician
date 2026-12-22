@@ -25,6 +25,7 @@ namespace DisplayMagician.Messaging
         public string ErrorMessage { get; set; }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "The process-wide sync gate can still be released by in-flight requests at shutdown. No wait handle is requested.")]
     public sealed class ClientSyncService
     {
         private const int SupportedSchemaVersion = 1;

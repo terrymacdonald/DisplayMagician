@@ -70,14 +70,14 @@ namespace DisplayMagician
 
         private static SecurityIdentifier GetLogonSid(WindowsIdentity identity)
         {
-            GetTokenInformation(identity.AccessToken, TokenLogonSid, IntPtr.Zero, 0, out int length);
+            NativeMethods.GetTokenInformation(identity.AccessToken, TokenLogonSid, IntPtr.Zero, 0, out int length);
             if (length <= 0)
                 throw new Win32Exception(Marshal.GetLastWin32Error());
 
             IntPtr buffer = Marshal.AllocHGlobal(length);
             try
             {
-                if (!GetTokenInformation(identity.AccessToken, TokenLogonSid, buffer, length, out _))
+                if (!NativeMethods.GetTokenInformation(identity.AccessToken, TokenLogonSid, buffer, length, out _))
                     throw new Win32Exception(Marshal.GetLastWin32Error());
                 LogonTokenGroups group = Marshal.PtrToStructure<LogonTokenGroups>(buffer);
                 return group.Count == 1 ? new SecurityIdentifier(group.Sid) : null;
@@ -95,10 +95,6 @@ namespace DisplayMagician
             public IntPtr Sid;
             public uint Attributes;
         }
-
-        [DllImport("advapi32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool GetTokenInformation(SafeAccessTokenHandle token, int infoClass, IntPtr info, int length, out int requiredLength);
 
         private static async Task<bool> SendAsync(string pipeName, string[] args)
         {
@@ -253,6 +249,13 @@ namespace DisplayMagician
             {
                 logger.Error(ex, "SingleInstance/ExecuteCommandAsync: Could not execute the forwarded command.");
             }
+        }
+
+        private static class NativeMethods
+        {
+            [DllImport("advapi32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool GetTokenInformation(SafeAccessTokenHandle token, int infoClass, IntPtr info, int length, out int requiredLength);
         }
     }
 

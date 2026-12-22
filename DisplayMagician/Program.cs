@@ -488,7 +488,7 @@ namespace DisplayMagician {
             if (!_userOverrodeLogLevel)
             {
                 // If the user has set a log level in the settings, then use that, otherwise use the default of Info
-                if (AppProgramSettings.LogLevel != null && AppProgramSettings.LogLevel != "")
+                if (!string.IsNullOrEmpty(AppProgramSettings.LogLevel))
                 {
                     // Set the log level to the user wanted log level
                     _userWantedLogLevel = NLog.LogLevel.FromString(AppProgramSettings.LogLevel);

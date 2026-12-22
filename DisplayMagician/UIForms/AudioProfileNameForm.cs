@@ -29,19 +29,19 @@ namespace DisplayMagician.UIForms
         {
             if (_mode == AudioProfileNameFormMode.Create)
             {
-                Text = "Create Audio Profile";
-                lbl_instruction.Text = "Enter a name for the new Audio Profile:";
-                txt_profile_name.Text = "Current Audio Profile";
+                Text = Properties.Resources.CreateAudioProfile;
+                lbl_instruction.Text = Properties.Resources.NewAudioProfilePrompt;
+                txt_profile_name.Text = Properties.Resources.CurrentAudioProfile;
                 txt_profile_name.SelectAll();
-                btn_ok.Text = "&Create";
+                btn_ok.Text = Properties.Resources.CreateButton;
             }
             else
             {
-                Text = "Rename Audio Profile";
-                lbl_instruction.Text = "Enter a new name for the Audio Profile:";
+                Text = Properties.Resources.RenameAudioProfile;
+                lbl_instruction.Text = Properties.Resources.RenameAudioProfilePrompt;
                 txt_profile_name.Text = _originalName;
                 txt_profile_name.SelectAll();
-                btn_ok.Text = "&Rename";
+                btn_ok.Text = Properties.Resources.RenameButton;
             }
 
             ValidateName();
@@ -58,7 +58,7 @@ namespace DisplayMagician.UIForms
 
             if (string.IsNullOrWhiteSpace(name))
             {
-                lbl_validation.Text = "Please enter a name.";
+                lbl_validation.Text = Properties.Resources.NameRequired;
                 lbl_validation.Visible = true;
                 btn_ok.Enabled = false;
                 return;
@@ -67,7 +67,7 @@ namespace DisplayMagician.UIForms
             if (_mode == AudioProfileNameFormMode.Rename &&
                 name.Equals(_originalName, StringComparison.OrdinalIgnoreCase))
             {
-                lbl_validation.Text = "Please enter a different name.";
+                lbl_validation.Text = Properties.Resources.DifferentNameRequired;
                 lbl_validation.Visible = true;
                 btn_ok.Enabled = false;
                 return;
@@ -75,7 +75,7 @@ namespace DisplayMagician.UIForms
 
             if (!AudioProfileItem.IsValidName(name))
             {
-                lbl_validation.Text = "An Audio Profile with that name already exists. Please choose another name.";
+                lbl_validation.Text = Properties.Resources.AudioProfileNameTaken;
                 lbl_validation.Visible = true;
                 btn_ok.Enabled = false;
                 return;

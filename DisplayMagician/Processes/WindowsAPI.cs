@@ -30,17 +30,11 @@ namespace DisplayMagician.Processes
         /// </summary>
         public const int HWND_BROADCAST = 0xffff;
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern EXECUTION_STATE SetThreadExecutionState(EXECUTION_STATE esFlags);
+        public static EXECUTION_STATE SetThreadExecutionState(EXECUTION_STATE esFlags) =>
+            NativeMethods.SetThreadExecutionState(esFlags);
 
-        [DllImport("powrprof.dll", SetLastError = true)]
-        public static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool SystemParametersInfo(uint uiAction, bool uiParam, IntPtr pvParam, uint fWinIni);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool SystemParametersInfo(uint uiAction, uint uiParam, ref bool result, uint fWinIni);
+        public static bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent) =>
+            NativeMethods.SetSuspendState(hibernate, forceCritical, disableWakeEvent);
 
         #region ExitWindowsEx
 
@@ -52,7 +46,7 @@ namespace DisplayMagician.Processes
             try
             {
                 // Get process token
-                if (!OpenProcessToken(System.Diagnostics.Process.GetCurrentProcess().Handle,
+                if (!NativeMethods.OpenProcessToken(System.Diagnostics.Process.GetCurrentProcess().Handle,
                     TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES,
                     out tokenHandle))
                 {
@@ -66,7 +60,7 @@ namespace DisplayMagician.Processes
                 tokenPrivs.Privileges = new LUID_AND_ATTRIBUTES[1];
                 tokenPrivs.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
 
-                if (!LookupPrivilegeValue(null,
+                if (!NativeMethods.LookupPrivilegeValue(null,
                     SE_SHUTDOWN_NAME,
                     out tokenPrivs.Privileges[0].Luid))
                 {
@@ -75,7 +69,7 @@ namespace DisplayMagician.Processes
                 }
 
                 // Add the shutdown privilege to the process token
-                if (!AdjustTokenPrivileges(tokenHandle,
+                if (!NativeMethods.AdjustTokenPrivileges(tokenHandle,
                     false,
                     ref tokenPrivs,
                     0,
@@ -87,7 +81,7 @@ namespace DisplayMagician.Processes
                 }
 
                 // Perform the exit operation
-                if (!ExitWindowsEx(exitMode,
+                if (!NativeMethods.ExitWindowsEx(exitMode,
                         ShutdownReason.MajorApplication |
                 ShutdownReason.MinorInstallation |
                 ShutdownReason.FlagPlanned))
@@ -101,7 +95,7 @@ namespace DisplayMagician.Processes
                 // Close the process token
                 if (tokenHandle != IntPtr.Zero)
                 {
-                    CloseHandle(tokenHandle);
+                    NativeMethods.CloseHandle(tokenHandle);
                 }
             }
         }
@@ -109,6 +103,7 @@ namespace DisplayMagician.Processes
         // http://msdn.microsoft.com/library/windows/desktop/aa376868
 
         [FlagsAttribute]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1008", Justification = "Zero requests EWX_LOGOFF. Naming it None would conceal an actual logoff operation.")]
         public enum EXIT_WINDOWS : uint
         {
             // ONE of the following is required
@@ -216,34 +211,6 @@ namespace DisplayMagician.Processes
         // The function is designed to stop all processes in the caller's logon session.
         // Therefore, if you are not the interactive user, the function can succeed without actually shutting down the computer.
         // If you are not the interactive user, use the InitiateSystemShutdown or InitiateSystemShutdownEx function.
-        [DllImport("user32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool ExitWindowsEx(EXIT_WINDOWS uFlags, ShutdownReason dwReason);
-
-        [DllImport("advapi32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool OpenProcessToken(IntPtr ProcessHandle,
-                                                    UInt32 DesiredAccess,
-                                                    out IntPtr TokenHandle);
-
-        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool LookupPrivilegeValue(string lpSystemName,
-                                                        string lpName,
-                                                        out LUID lpLuid);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool CloseHandle(IntPtr hObject);
-
-        [DllImport("advapi32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool AdjustTokenPrivileges(IntPtr TokenHandle,
-                                                         [MarshalAs(UnmanagedType.Bool)] bool DisableAllPrivileges,
-                                                         ref TOKEN_PRIVILEGES NewState,
-                                                         UInt32 Zero,
-                                                         IntPtr Null1,
-                                                         IntPtr Null2);
 
         #endregion
 
@@ -256,11 +223,11 @@ namespace DisplayMagician.Processes
         /// <param name="wparam">Additional message-specific information.</param>
         /// <param name="lparam">Additional message-specific information.</param>
         /// <returns><c>true</c>, if the function succeeds, else <c>false</c>.</returns>
-        [DllImport("user32.dll")]
-        public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wparam, IntPtr lparam);
+        public static bool PostMessage(IntPtr hwnd, uint msg, IntPtr wparam, IntPtr lparam) =>
+            NativeMethods.PostMessage(hwnd, msg, wparam, lparam);
 
-        [DllImport("user32.dll", SetLastError = true)]
-        public static extern bool DestroyWindow(IntPtr hWnd);
+        public static bool DestroyWindow(IntPtr hWnd) =>
+            NativeMethods.DestroyWindow(hWnd);
 
         /// <summary>
         /// Registers a window message.
@@ -268,14 +235,11 @@ namespace DisplayMagician.Processes
         /// <param name="lpString">Name of the message to be registered.</param>
         /// <returns>If the message is successfully registered, the return value is a message identifier in the range 0xC000 through 0xFFFF.
         /// If the function fails, the return value is zero. To get extended error information, call <see cref="Marshal.GetLastWin32Error"/>.</returns>
-        [DllImport("user32.dll", EntryPoint = "RegisterWindowMessageW")]
-        public static extern uint RegisterWindowMessage([MarshalAs(UnmanagedType.LPWStr)] string lpString);
+        public static uint RegisterWindowMessage(string lpString) =>
+            NativeMethods.RegisterWindowMessage(lpString);
 
-        [DllImport("user32.dll", EntryPoint = "CreateWindowExW", SetLastError = true)]
-        public static extern IntPtr CreateWindowEx(int dwExStyle, [MarshalAs(UnmanagedType.LPWStr)] string lpClassName,
-                               [MarshalAs(UnmanagedType.LPWStr)] string lpWindowName, int dwStyle, int x, int y,
-                               int nWidth, int nHeight, uint hWndParent, int hMenu, int hInstance,
-                               int lpParam);
+        public static IntPtr CreateWindowEx(int dwExStyle, string lpClassName, string lpWindowName, int dwStyle, int x, int y, int nWidth, int nHeight, uint hWndParent, int hMenu, int hInstance, int lpParam) =>
+            NativeMethods.CreateWindowEx(dwExStyle, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam);
 
         #endregion
 
@@ -294,10 +258,10 @@ namespace DisplayMagician.Processes
             get
             {
                 bool result = false;
-                SystemParametersInfo(SPI_GETSCREENSAVEACTIVE, 0, ref result, 0);
+                NativeMethods.SystemParametersInfo(SPI_GETSCREENSAVEACTIVE, 0, ref result, 0);
                 return result;
             }
-            set { SystemParametersInfo(SPI_SETSCREENSAVEACTIVE, value, IntPtr.Zero, 0); }
+            set { NativeMethods.SystemParametersInfo(SPI_SETSCREENSAVEACTIVE, value, IntPtr.Zero, 0); }
         }
 
         /// <summary>
@@ -392,5 +356,64 @@ namespace DisplayMagician.Processes
             using (RegistryKey key = root.OpenSubKey(AUTOSTART_REGISTRY_KEY))
                 return key == null ? null : key.GetValue(registerName) as string;
         }*/
+
+        private static class NativeMethods
+        {
+            [DllImport("kernel32.dll", SetLastError = true)]
+            internal static extern EXECUTION_STATE SetThreadExecutionState(EXECUTION_STATE esFlags);
+
+            [DllImport("powrprof.dll", SetLastError = true)]
+            internal static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
+
+            [DllImport("user32.dll", SetLastError = true)]
+            internal static extern bool SystemParametersInfo(uint uiAction, bool uiParam, IntPtr pvParam, uint fWinIni);
+
+            [DllImport("user32.dll", SetLastError = true)]
+            internal static extern bool SystemParametersInfo(uint uiAction, uint uiParam, ref bool result, uint fWinIni);
+
+            [DllImport("user32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool ExitWindowsEx(EXIT_WINDOWS uFlags, ShutdownReason dwReason);
+
+            [DllImport("advapi32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool OpenProcessToken(IntPtr ProcessHandle,
+                                                        UInt32 DesiredAccess,
+                                                        out IntPtr TokenHandle);
+
+            [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool LookupPrivilegeValue(string lpSystemName,
+                                                            string lpName,
+                                                            out LUID lpLuid);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool CloseHandle(IntPtr hObject);
+
+            [DllImport("advapi32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool AdjustTokenPrivileges(IntPtr TokenHandle,
+                                                             [MarshalAs(UnmanagedType.Bool)] bool DisableAllPrivileges,
+                                                             ref TOKEN_PRIVILEGES NewState,
+                                                             UInt32 Zero,
+                                                             IntPtr Null1,
+                                                             IntPtr Null2);
+
+            [DllImport("user32.dll")]
+            internal static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wparam, IntPtr lparam);
+
+            [DllImport("user32.dll", SetLastError = true)]
+            internal static extern bool DestroyWindow(IntPtr hWnd);
+
+            [DllImport("user32.dll", EntryPoint = "RegisterWindowMessageW")]
+            internal static extern uint RegisterWindowMessage([MarshalAs(UnmanagedType.LPWStr)] string lpString);
+
+            [DllImport("user32.dll", EntryPoint = "CreateWindowExW", SetLastError = true)]
+            internal static extern IntPtr CreateWindowEx(int dwExStyle, [MarshalAs(UnmanagedType.LPWStr)] string lpClassName,
+                                   [MarshalAs(UnmanagedType.LPWStr)] string lpWindowName, int dwStyle, int x, int y,
+                                   int nWidth, int nHeight, uint hWndParent, int hMenu, int hInstance,
+                                   int lpParam);
+        }
     }
 }

@@ -281,7 +281,9 @@ namespace DisplayMagician
         {
             // Can't pass "this" by ref, so make a copy to call PropVariantClear with
             PROPVARIANT var = this;
-            UnsafeNativeMethods.PropVariantClear(ref var);
+            int result = UnsafeNativeMethods.PropVariantClear(ref var);
+            if (result < 0)
+                NLog.LogManager.GetCurrentClassLogger().Warn($"PROPVARIANT/Clear: PropVariantClear failed for type {vt} (0x{result:X8}).");
 
             // Since we couldn't pass "this" by ref, we need to clear the member fields manually
             // NOTE: PropVariantClear already freed heap data for us, so we are just setting

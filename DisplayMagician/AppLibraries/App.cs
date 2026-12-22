@@ -70,10 +70,12 @@ namespace DisplayMagician.AppLibraries
         public virtual string ProcessName { get; set; }
 
         [JsonIgnore]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "Process discovery replaces the process list through the public virtual property.")]
         public virtual List<Process> Processes { get; set; }
        
         public ShortcutBitmap AppBitmap { get; set; }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "Callers supply the complete set of application icons.")]
         public List<ShortcutBitmap> AvailableAppBitmaps { get; set; }
 
         #endregion

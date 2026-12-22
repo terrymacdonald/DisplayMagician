@@ -54,27 +54,6 @@ namespace DisplayMagician
                 .SetToastDuration(ToastDuration.Short), tag: "dm-minimised", suppressPopup: suppressPopup);
         }
 
-        /// 3. Import SHGetKnownFolderPath method
-        /// <summary>
-        /// Retrieves the full path of a known folder identified by the folder's KnownFolderID.
-        /// </summary>
-        /// <param name="id">A KnownFolderID that identifies the folder.</param>
-        /// <param name="flags">Flags that specify special retrieval options. This value can be
-        ///     0; otherwise, one or more of the KnownFolderFlag values.</param>
-        /// <param name="token">An access token that represents a particular user. If this
-        ///     parameter is NULL, which is the most common usage, the function requests the known
-        ///     folder for the current user. Assigning a value of -1 indicates the Default User.
-        ///     The default user profile is duplicated when any new user account is created.
-        ///     Note that access to the Default User folders requires administrator privileges.
-        ///     </param>
-        /// <param name="path">When this method returns, contains the address of a string that
-        ///     specifies the path of the known folder. The returned path does not include a
-        ///     trailing backslash.</param>
-        /// <returns>Returns S_OK if successful, or an error value otherwise.</returns>
-        [DllImport("shell32.dll", CharSet = CharSet.Auto)]
-        private static extern int SHGetKnownFolderPath(ref Guid id, int flags, IntPtr token, out IntPtr path);
-
-        /// 4. Declare method that returns the Downloads Path as string
         /// <summary>
         /// Returns the absolute downloads directory specified on the system.
         /// </summary>
@@ -87,7 +66,9 @@ namespace DisplayMagician
 
             try
             {
-                SHGetKnownFolderPath(ref FolderDownloads, 0, IntPtr.Zero, out pathPtr);
+                int result = SafeNativeMethods.SHGetKnownFolderPath(ref FolderDownloads, 0, IntPtr.Zero, out pathPtr);
+                if (result < 0)
+                    logger.Warn($"Utils/GetDownloadsPath: SHGetKnownFolderPath failed for Downloads (0x{result:X8}).");
                 return Marshal.PtrToStringUni(pathPtr);
             }
             finally
@@ -723,7 +704,27 @@ namespace DisplayMagician
             }
         }
 
-
+        private static class SafeNativeMethods
+        {
+            /// <summary>
+            /// Retrieves the full path of a known folder identified by the folder's KnownFolderID.
+            /// </summary>
+            /// <param name="id">A KnownFolderID that identifies the folder.</param>
+            /// <param name="flags">Flags that specify special retrieval options. This value can be
+            ///     0; otherwise, one or more of the KnownFolderFlag values.</param>
+            /// <param name="token">An access token that represents a particular user. If this
+            ///     parameter is NULL, which is the most common usage, the function requests the known
+            ///     folder for the current user. Assigning a value of -1 indicates the Default User.
+            ///     The default user profile is duplicated when any new user account is created.
+            ///     Note that access to the Default User folders requires administrator privileges.
+            ///     </param>
+            /// <param name="path">When this method returns, contains the address of a string that
+            ///     specifies the path of the known folder. The returned path does not include a
+            ///     trailing backslash.</param>
+            /// <returns>Returns S_OK if successful, or an error value otherwise.</returns>
+            [DllImport("shell32.dll", CharSet = CharSet.Auto)]
+            internal static extern int SHGetKnownFolderPath(ref Guid id, int flags, IntPtr token, out IntPtr path);
+        }
     }
 
     // Originally from https://stackoverflow.com/questions/9746538/fastest-safest-file-finding-parsing
@@ -921,6 +922,7 @@ namespace DisplayMagician
         /// <summary>
         /// Errors captured while parsing the file system.
         /// </summary>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1819", Justification = "The public enumerator returns a snapshot. Mutating it cannot modify the collected errors.")]
         public Exception[] Errors
         {
             get

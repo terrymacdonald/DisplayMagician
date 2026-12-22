@@ -132,7 +132,7 @@ namespace DisplayMagician.UIForms
             dialog_open.InitialDirectory = Environment.SpecialFolder.ProgramFiles.ToString();
             dialog_open.FileName = "";
             dialog_open.DefaultExt = "*.exe";
-            dialog_open.Filter = "Executable files (*.exe;*.com;*.msi;*.bat;*.cmd;*.ps1;*.lnk;*.url) | *.exe;*.com;*.msi;*.bat;*.cmd;*.ps1;*.lnk;*.url | All files(*.*) | *.*";
+            dialog_open.Filter = Properties.Resources.ExecutableFilter;
             string textToReturn = "";
             if (dialog_open.ShowDialog(this) == DialogResult.OK)
             {
@@ -294,6 +294,17 @@ namespace DisplayMagician.UIForms
 
         private void ilv_installed_apps_VisibleChanged(object sender, EventArgs e)
         {            
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _appAdaptor?.Dispose();
+                components?.Dispose();
+            }
+
+            base.Dispose(disposing);
         }
     }
 }

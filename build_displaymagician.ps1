@@ -7,7 +7,7 @@
     project dependency order defined in the solution file.
 
 .PARAMETER Configuration
-    Debug or Release (default: Debug).
+    Debug (default), Release, or Both to verify Debug followed by Release.
 
 .PARAMETER Platform
     x64 or x86 (default: x64).
@@ -15,10 +15,11 @@
 .EXAMPLE
     .\build_displaymagician.ps1
     .\build_displaymagician.ps1 -Configuration Release -Platform x64
+    .\build_displaymagician.ps1 -Configuration Both
 #>
 [CmdletBinding()]
 param (
-    [ValidateSet('Debug','Release')]
+    [ValidateSet('Debug','Release','Both')]
     [string] $Configuration = 'Debug',
 
     [ValidateSet('x64','x86')]
@@ -135,22 +136,23 @@ function Invoke-Step {
 # ---------------------------------------------------------------------------
 # Clean, restore + build the solution (project order is determined by solution dependencies)
 # ---------------------------------------------------------------------------
-Invoke-Step "Clean DisplayMagician.sln" {
-    $sln = Join-Path $root 'DisplayMagician.sln'
-    & $msbuild $sln -t:Clean -p:Configuration=$Configuration -p:Platform=$Platform -nologo -v:minimal
-}
+$sln = Join-Path $root 'DisplayMagician.sln'
+$configurations = if ($Configuration -eq 'Both') { 'Debug', 'Release' } else { $Configuration }
+foreach ($buildConfiguration in $configurations) {
+    Invoke-Step "Clean DisplayMagician.sln" {
+        & $msbuild $sln -t:Clean -p:Configuration=$buildConfiguration -p:Platform=$Platform -nologo -v:minimal
+    }
 
-Invoke-Step "Restore DisplayMagician.sln" {
-    $sln = Join-Path $root 'DisplayMagician.sln'
-    & $msbuild $sln -t:Restore -nologo -v:minimal
-}
+    Invoke-Step "Restore DisplayMagician.sln" {
+        & $msbuild $sln -t:Restore -p:Configuration=$buildConfiguration -p:Platform=$Platform -nologo -v:minimal
+    }
 
-Invoke-Step "Build DisplayMagician.sln ($Configuration|$Platform)" {
-    $sln = Join-Path $root 'DisplayMagician.sln'
-    # C# Dev Kit enables project data in the VS Code terminal. Its .NET tasks
-    # cannot run in the Visual Studio MSBuild task host for WiX projects.
-    & $msbuild $sln -t:Build -p:Configuration=$Configuration -p:Platform=$Platform -p:EnableProjectDataOnBuild=false -nologo -v:minimal
-}
+    Invoke-Step "Build DisplayMagician.sln ($buildConfiguration|$Platform)" {
+        # C# Dev Kit enables project data in the VS Code terminal. Its .NET tasks
+        # cannot run in the Visual Studio MSBuild task host for WiX projects.
+        & $msbuild $sln -t:Build -p:Configuration=$buildConfiguration -p:Platform=$Platform -p:EnableProjectDataOnBuild=false -nologo -v:minimal
+    }
 
-Write-Host ""
-Write-Host "Build complete: $Configuration|$Platform" -ForegroundColor Green
+    Write-Host ""
+    Write-Host "Build complete: $buildConfiguration|$Platform" -ForegroundColor Green
+}

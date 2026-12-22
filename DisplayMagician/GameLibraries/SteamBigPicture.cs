@@ -31,19 +31,6 @@ namespace DisplayMagician.GameLibraries
         [return: MarshalAs(UnmanagedType.Bool)]
         private delegate bool EnumWindowsCallback(IntPtr window, IntPtr parameter);
 
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr parameter);
-
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool IsWindowVisible(IntPtr window);
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-        private static extern int GetWindowTextW(IntPtr window, StringBuilder title, int size);
-
-        [DllImport("user32.dll")]
-        private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
         #endregion
 
         #region Constructors
@@ -105,15 +92,15 @@ namespace DisplayMagician.GameLibraries
             string directoryPrefix = Path.EndsInDirectorySeparator(_steamDirectory) ? _steamDirectory : _steamDirectory + Path.DirectorySeparatorChar;
             bool found = false;
             bool unknownOwner = false;
-            bool enumerated = EnumWindows((window, _) =>
+            bool enumerated = NativeMethods.EnumWindows((window, _) =>
             {
-                if ((requireVisible && !IsWindowVisible(window)) || GetWindowTextW(window, title, title.Capacity) == 0 ||
+                if ((requireVisible && !NativeMethods.IsWindowVisible(window)) || NativeMethods.GetWindowTextW(window, title, title.Capacity) == 0 ||
                     !titles.Contains(title.ToString().Replace('\u00A0', ' ').Trim()))
                 {
                     return true;
                 }
 
-                if (GetWindowThreadProcessId(window, out int processId) == 0)
+                if (NativeMethods.GetWindowThreadProcessId(window, out int processId) == 0)
                 {
                     unknownOwner = true;
                     return true;
@@ -170,5 +157,22 @@ namespace DisplayMagician.GameLibraries
             return titles;
         }
         #endregion
+
+        private static class NativeMethods
+        {
+            [DllImport("user32.dll")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr parameter);
+
+            [DllImport("user32.dll")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool IsWindowVisible(IntPtr window);
+
+            [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+            internal static extern int GetWindowTextW(IntPtr window, StringBuilder title, int size);
+
+            [DllImport("user32.dll")]
+            internal static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
+        }
     }
 }

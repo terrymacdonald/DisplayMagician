@@ -33,17 +33,20 @@ namespace DisplayMagician
     {
         private const string IShellItem2Guid = "7E9FB0D3-919F-4307-AB2E-9B1860310C93";
 
-        [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        internal static extern int SHCreateItemFromParsingName(
-            [MarshalAs(UnmanagedType.LPWStr)] string path,
-            // The following parameter is not used - binding context.
-            IntPtr pbc,
-            ref Guid riid,
-            [MarshalAs(UnmanagedType.Interface)] out IShellItem shellItem);
+        private static class NativeMethods
+        {
+            [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            internal static extern int SHCreateItemFromParsingName(
+                [MarshalAs(UnmanagedType.LPWStr)] string path,
+                // The following parameter is not used - binding context.
+                IntPtr pbc,
+                ref Guid riid,
+                [MarshalAs(UnmanagedType.Interface)] out IShellItem shellItem);
 
-        [DllImport("gdi32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool DeleteObject(IntPtr hObject);
+            [DllImport("gdi32.dll")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            internal static extern bool DeleteObject(IntPtr hObject);
+        }
 
         [ComImport]
         [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -138,7 +141,7 @@ namespace DisplayMagician
             finally
             {
                 // delete HBitmap to avoid memory leaks
-                DeleteObject(hBitmap);
+                NativeMethods.DeleteObject(hBitmap);
             }
             return bm;
         }
@@ -200,7 +203,7 @@ namespace DisplayMagician
         {
             IShellItem nativeShellItem;
             Guid shellItem2Guid = new Guid(IShellItem2Guid);
-            int retCode = SHCreateItemFromParsingName(fileName, IntPtr.Zero, ref shellItem2Guid, out nativeShellItem);
+            int retCode = NativeMethods.SHCreateItemFromParsingName(fileName, IntPtr.Zero, ref shellItem2Guid, out nativeShellItem);
 
             if (retCode != 0)
                 throw Marshal.GetExceptionForHR(retCode);
@@ -240,7 +243,7 @@ namespace DisplayMagician
             finally
             {
                 // delete HBitmap to avoid memory leaks
-                DeleteObject(hBitmap);
+                NativeMethods.DeleteObject(hBitmap);
             }
             return bs;
             

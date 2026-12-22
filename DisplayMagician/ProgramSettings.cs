@@ -322,24 +322,24 @@ namespace DisplayMagician
             set
             {
 
-                switch (value?.ToLowerInvariant())
+                switch (value?.ToUpperInvariant())
                 {
-                    case "trace":
+                    case "TRACE":
                         _logLevel = NLog.LogLevel.Trace.ToString();
                         break;
-                    case "debug":
+                    case "DEBUG":
                         _logLevel = NLog.LogLevel.Debug.ToString();
                         break;
-                    case "info":
+                    case "INFO":
                         _logLevel = NLog.LogLevel.Info.ToString();
                         break;
-                    case "warn":
+                    case "WARN":
                         _logLevel = NLog.LogLevel.Warn.ToString();
                         break;
-                    case "error":
+                    case "ERROR":
                         _logLevel = NLog.LogLevel.Error.ToString();
                         break;
-                    case "fatal":
+                    case "FATAL":
                         _logLevel = NLog.LogLevel.Fatal.ToString();
                         break;
                     default:
@@ -350,6 +350,7 @@ namespace DisplayMagician
             }
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "Settings loading and editing replace the complete KeyboardHotkeys list.")]
         public List<HotkeyKeyboard> KeyboardHotkeys
         {
             get
@@ -362,6 +363,7 @@ namespace DisplayMagician
             }
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "Settings loading and editing replace the complete JoystickHotkeys list.")]
         public List<HotkeyJoystick> JoystickHotkeys
         {
             get

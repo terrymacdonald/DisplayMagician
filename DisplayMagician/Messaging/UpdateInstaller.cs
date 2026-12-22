@@ -116,13 +116,13 @@ namespace DisplayMagician.Messaging
             Guid policy = AuthenticodeFilePolicy;
             try
             {
-                int status = WinVerifyTrust(new IntPtr(-1), ref policy, ref data);
+                int status = NativeMethods.WinVerifyTrust(new IntPtr(-1), ref policy, ref data);
                 if (status != 0)
                     throw new InvalidDataException($"The installer failed Windows signature verification (0x{status:X8}).");
 
-                IntPtr provider = WTHelperProvDataFromStateData(data.StateData);
-                IntPtr signer = provider == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvSignerFromChain(provider, 0, false, 0);
-                IntPtr certificate = signer == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvCertFromChain(signer, 0);
+                IntPtr provider = NativeMethods.WTHelperProvDataFromStateData(data.StateData);
+                IntPtr signer = provider == IntPtr.Zero ? IntPtr.Zero : NativeMethods.WTHelperGetProvSignerFromChain(provider, 0, false, 0);
+                IntPtr certificate = signer == IntPtr.Zero ? IntPtr.Zero : NativeMethods.WTHelperGetProvCertFromChain(signer, 0);
                 if (certificate == IntPtr.Zero)
                     throw new InvalidDataException("Windows did not return an installer signing certificate.");
 
@@ -136,7 +136,9 @@ namespace DisplayMagician.Messaging
             finally
             {
                 data.StateAction = 2; // WTD_STATEACTION_CLOSE
-                WinVerifyTrust(new IntPtr(-1), ref policy, ref data);
+                int closeStatus = NativeMethods.WinVerifyTrust(new IntPtr(-1), ref policy, ref data);
+                if (closeStatus != 0)
+                    logger.Warn($"UpdateInstaller/VerifyPublisher: Could not close signature verification state (0x{closeStatus:X8}).");
                 Marshal.DestroyStructure<WinTrustFile>(filePointer);
                 Marshal.FreeHGlobal(filePointer);
             }
@@ -176,16 +178,19 @@ namespace DisplayMagician.Messaging
             public IntPtr Certificate;
         }
 
-        [DllImport("wintrust.dll", ExactSpelling = true)]
-        private static extern int WinVerifyTrust(IntPtr window, ref Guid action, ref WinTrustData data);
+        private static class NativeMethods
+        {
+            [DllImport("wintrust.dll", ExactSpelling = true)]
+            internal static extern int WinVerifyTrust(IntPtr window, ref Guid action, ref WinTrustData data);
 
-        [DllImport("wintrust.dll", ExactSpelling = true)]
-        private static extern IntPtr WTHelperProvDataFromStateData(IntPtr stateData);
+            [DllImport("wintrust.dll", ExactSpelling = true)]
+            internal static extern IntPtr WTHelperProvDataFromStateData(IntPtr stateData);
 
-        [DllImport("wintrust.dll", ExactSpelling = true)]
-        private static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr provider, uint signer, [MarshalAs(UnmanagedType.Bool)] bool counterSigner, uint counterSignerIndex);
+            [DllImport("wintrust.dll", ExactSpelling = true)]
+            internal static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr provider, uint signer, [MarshalAs(UnmanagedType.Bool)] bool counterSigner, uint counterSignerIndex);
 
-        [DllImport("wintrust.dll", ExactSpelling = true)]
-        private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr signer, uint certificate);
+            [DllImport("wintrust.dll", ExactSpelling = true)]
+            internal static extern IntPtr WTHelperGetProvCertFromChain(IntPtr signer, uint certificate);
+        }
     }
 }

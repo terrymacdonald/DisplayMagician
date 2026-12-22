@@ -532,7 +532,7 @@ namespace DisplayMagician.UIForms
             // Save to file
             SaveFileDialog saveFileDialog = new SaveFileDialog();
 
-            saveFileDialog.Filter = "rtf files (*.rtf)|*.rtf|All files (*.*)|*.*";
+            saveFileDialog.Filter = Properties.Resources.RtfFilter;
             saveFileDialog.FilterIndex = 1;
             saveFileDialog.RestoreDirectory = true;
             saveFileDialog.FileName = "DisplayMagician-FOV-Results.txt";

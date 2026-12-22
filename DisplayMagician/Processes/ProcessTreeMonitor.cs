@@ -94,7 +94,7 @@ namespace DisplayMagician.Processes
                 {
                     if (_disposed)
                         return false;
-                    return _trackedProcesses.Values.Any(process => WaitForSingleObject(process.Handle, 0) == WaitTimeout)
+                    return _trackedProcesses.Values.Any(process => NativeMethods.WaitForSingleObject(process.Handle, 0) == WaitTimeout)
                         || (_hasObservedExpectedProcess && !_discoveryComplete && _completedSnapshotCount < _minimumSnapshotCountAfterObservation);
                 }
             }
@@ -107,7 +107,7 @@ namespace DisplayMagician.Processes
             {
                 foreach ((int processId, TrackedProcess tracked) in _trackedProcesses)
                 {
-                    if (WaitForSingleObject(tracked.Handle, 0) != WaitTimeout)
+                    if (NativeMethods.WaitForSingleObject(tracked.Handle, 0) != WaitTimeout)
                         continue;
 
                     Process process = null;
@@ -319,12 +319,12 @@ namespace DisplayMagician.Processes
             if (_disposed || _trackedProcesses.ContainsKey(processId))
                 return false;
 
-            SafeProcessHandle handle = new SafeProcessHandle(OpenProcess(ProcessQueryLimitedInformation | Synchronize, false, processId), ownsHandle: true);
-            if (handle.IsInvalid || !ProcessIdToSessionId(processId, out int sessionId) || sessionId != _sessionId
-                || !GetProcessTimes(handle, out long created, out _, out _, out _)
+            SafeProcessHandle handle = new SafeProcessHandle(NativeMethods.OpenProcess(ProcessQueryLimitedInformation | Synchronize, false, processId), ownsHandle: true);
+            if (handle.IsInvalid || !NativeMethods.ProcessIdToSessionId(processId, out int sessionId) || sessionId != _sessionId
+                || !NativeMethods.GetProcessTimes(handle, out long created, out _, out _, out _)
                 || created > snapshotStarted
-                || (parent != null && (!GetProcessTimes(parent.Handle, out long parentCreated, out long parentExited, out _, out _)
-                    || created < parentCreated || (WaitForSingleObject(parent.Handle, 0) != WaitTimeout && created > parentExited)))
+                || (parent != null && (!NativeMethods.GetProcessTimes(parent.Handle, out long parentCreated, out long parentExited, out _, out _)
+                    || created < parentCreated || (NativeMethods.WaitForSingleObject(parent.Handle, 0) != WaitTimeout && created > parentExited)))
                 || (requireExpectedIdentity && !MatchesExpectedIdentity(handle)))
             {
                 handle.Dispose();
@@ -354,7 +354,7 @@ namespace DisplayMagician.Processes
         private static List<ProcessSnapshot> CaptureProcessSnapshot()
         {
             List<ProcessSnapshot> processes = new List<ProcessSnapshot>();
-            IntPtr snapshot = CreateToolhelp32Snapshot(SnapshotProcesses, 0);
+            IntPtr snapshot = NativeMethods.CreateToolhelp32Snapshot(SnapshotProcesses, 0);
             if (snapshot == InvalidHandle)
             {
                 logger.Warn($"ProcessTreeMonitor/CaptureProcessSnapshot: CreateToolhelp32Snapshot failed with Win32 error {Marshal.GetLastWin32Error()}.");
@@ -368,7 +368,7 @@ namespace DisplayMagician.Processes
                     Size = (uint)Marshal.SizeOf<ProcessEntry32>()
                 };
 
-                if (!Process32First(snapshot, ref entry))
+                if (!NativeMethods.Process32First(snapshot, ref entry))
                     return processes;
 
                 do
@@ -376,11 +376,11 @@ namespace DisplayMagician.Processes
                     processes.Add(new ProcessSnapshot((int)entry.ProcessId, (int)entry.ParentProcessId, entry.ExecutableFile ?? string.Empty));
                     entry.Size = (uint)Marshal.SizeOf<ProcessEntry32>();
                 }
-                while (Process32Next(snapshot, ref entry));
+                while (NativeMethods.Process32Next(snapshot, ref entry));
             }
             finally
             {
-                CloseHandle(snapshot);
+                NativeMethods.CloseHandle(snapshot);
             }
 
             return processes;
@@ -393,7 +393,7 @@ namespace DisplayMagician.Processes
                 // A shared executable can host several apps in the same package.
                 uint length = (uint)_expectedApplicationId.Length + 1;
                 StringBuilder applicationId = new StringBuilder((int)length);
-                int result = GetApplicationUserModelId(handle, ref length, applicationId);
+                int result = NativeMethods.GetApplicationUserModelId(handle, ref length, applicationId);
                 if (result == 0)
                     return string.Equals(applicationId.ToString(), _expectedApplicationId, StringComparison.OrdinalIgnoreCase);
                 if (result != NoApplicationIdentity)
@@ -413,7 +413,7 @@ namespace DisplayMagician.Processes
 
         internal static string GetProcessImagePath(int processId)
         {
-            IntPtr processHandle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+            IntPtr processHandle = NativeMethods.OpenProcess(ProcessQueryLimitedInformation, false, processId);
             if (processHandle == IntPtr.Zero)
                 return null;
 
@@ -423,7 +423,7 @@ namespace DisplayMagician.Processes
             }
             finally
             {
-                CloseHandle(processHandle);
+                NativeMethods.CloseHandle(processHandle);
             }
         }
 
@@ -431,7 +431,7 @@ namespace DisplayMagician.Processes
         {
             StringBuilder pathBuffer = new StringBuilder(MaximumPathLength);
             uint pathLength = (uint)pathBuffer.Capacity;
-            return QueryFullProcessImageName(processHandle, 0, pathBuffer, ref pathLength) ? pathBuffer.ToString() : null;
+            return NativeMethods.QueryFullProcessImageName(processHandle, 0, pathBuffer, ref pathLength) ? pathBuffer.ToString() : null;
         }
 
         private void CompleteDiscovery()
@@ -488,34 +488,37 @@ namespace DisplayMagician.Processes
             public string ExecutableFile;
         }
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
+        private static class NativeMethods
+        {
+            [DllImport("kernel32.dll", SetLastError = true)]
+            internal static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, int processId);
+            [DllImport("kernel32.dll", SetLastError = true)]
+            internal static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, int processId);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern bool QueryFullProcessImageName(IntPtr processHandle, uint flags, StringBuilder executablePath, ref uint size);
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            internal static extern bool QueryFullProcessImageName(IntPtr processHandle, uint flags, StringBuilder executablePath, ref uint size);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern bool Process32First(IntPtr snapshot, ref ProcessEntry32 processEntry);
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            internal static extern bool Process32First(IntPtr snapshot, ref ProcessEntry32 processEntry);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern bool Process32Next(IntPtr snapshot, ref ProcessEntry32 processEntry);
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            internal static extern bool Process32Next(IntPtr snapshot, ref ProcessEntry32 processEntry);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-        private static extern int GetApplicationUserModelId(SafeProcessHandle process, ref uint length, StringBuilder applicationId);
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+            internal static extern int GetApplicationUserModelId(SafeProcessHandle process, ref uint length, StringBuilder applicationId);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool ProcessIdToSessionId(int processId, out int sessionId);
+            [DllImport("kernel32.dll", SetLastError = true)]
+            internal static extern bool ProcessIdToSessionId(int processId, out int sessionId);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool GetProcessTimes(SafeProcessHandle process, out long created, out long exited, out long kernel, out long user);
+            [DllImport("kernel32.dll", SetLastError = true)]
+            internal static extern bool GetProcessTimes(SafeProcessHandle process, out long created, out long exited, out long kernel, out long user);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern uint WaitForSingleObject(SafeProcessHandle handle, uint milliseconds);
+            [DllImport("kernel32.dll", SetLastError = true)]
+            internal static extern uint WaitForSingleObject(SafeProcessHandle handle, uint milliseconds);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool CloseHandle(IntPtr handle);
+            [DllImport("kernel32.dll", SetLastError = true)]
+            internal static extern bool CloseHandle(IntPtr handle);
+        }
     }
 }

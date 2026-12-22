@@ -1,6 +1,10 @@
 ﻿using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+
+// GenerateAssemblyInfo is disabled. Match SupportedOSPlatformVersion in the project.
+[assembly: SupportedOSPlatform("windows10.0.19041.0")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
 

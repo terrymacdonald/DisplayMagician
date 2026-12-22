@@ -493,7 +493,7 @@ namespace DisplayMagician.GameLibraries
                                     if (uplayGameKey == null)
                                         continue;
 
-                                    if (!uplayGameKey.GetValue(@"InstallDir", "").ToString().Equals(""))
+                                    if (uplayGameKey.GetValue(@"InstallDir", "").ToString().Length != 0)
                                     {
                                         uplayGamesInstalledCount++;
                                     }

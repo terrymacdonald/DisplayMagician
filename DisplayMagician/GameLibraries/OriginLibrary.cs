@@ -920,7 +920,7 @@ namespace DisplayMagician.GameLibraries
                     logger.Trace($"OriginLibrary/GetActualFilePath: originGameInstallKeyNameAndValue = {originGameInstallKeyNameAndValue}");
                     originGameRestOfFile = mc[0].Groups[2].ToString();
                     logger.Trace($"OriginLibrary/GetActualFilePath: originGameRestOfFile = {originGameRestOfFile}");
-                    if (originGameInstallKeyNameAndValue == null || originGameInstallKeyNameAndValue == "")
+                    if (string.IsNullOrEmpty(originGameInstallKeyNameAndValue))
                     {
                         // then we have a problem and we need to continue and ignore this game
                         logger.Warn($"OriginLibrary/GetActualFilePath: Origin game path {gameFilePath} has registry key but we can't extract it!");

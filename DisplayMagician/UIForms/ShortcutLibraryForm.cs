@@ -629,7 +629,7 @@ namespace DisplayMagician.UIForms
                 pnl_shortcut_status.BackColor = Color.Firebrick;
                 lbl_shortcut_status_title.ForeColor = Color.White;
                 lbl_shortcut_status_message.ForeColor = Color.White;
-                lbl_shortcut_status_title.Text = "✖ Your shortcut cannot run. ✖";
+                lbl_shortcut_status_title.Text = Properties.Resources.ShortcutCannotRun;
                 lbl_shortcut_status_message.Text = GetShortcutIssueList(_selectedShortcut) + Environment.NewLine + Environment.NewLine + "Edit the shortcut to correct the issue, then try again.";
             }
             else
@@ -637,7 +637,7 @@ namespace DisplayMagician.UIForms
                 pnl_shortcut_status.BackColor = Color.FromArgb(255, 193, 7);
                 lbl_shortcut_status_title.ForeColor = Color.Black;
                 lbl_shortcut_status_message.ForeColor = Color.Black;
-                lbl_shortcut_status_title.Text = "⚠ Your shortcut may not run as expected. ⚠";
+                lbl_shortcut_status_title.Text = Properties.Resources.ShortcutMayNotRun;
                 lbl_shortcut_status_message.Text = GetShortcutIssueList(_selectedShortcut) + Environment.NewLine + Environment.NewLine + "You can still run the shortcut if you want to, but it may not work as expected.";
             }
 
@@ -807,6 +807,18 @@ namespace DisplayMagician.UIForms
                 Clipboard.SetText(commandline);
             }
 
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _shortcutForm?.Dispose();
+                _shortcutAdaptor?.Dispose();
+                components?.Dispose();
+            }
+
+            base.Dispose(disposing);
         }
     }
 }

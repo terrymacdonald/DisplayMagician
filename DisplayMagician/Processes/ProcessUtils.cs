@@ -10,6 +10,7 @@ namespace DisplayMagician.Processes
 {
 
     [Flags]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1008", Justification = "ZERO_FLAG is part of the public process creation API. Renaming it would break callers.")]
     public enum PROCESS_CREATION_FLAGS : UInt32
     {
         ZERO_FLAG = 0x00000000,
@@ -638,13 +639,13 @@ namespace DisplayMagician.Processes
         {
             if (string.IsNullOrEmpty(processPriorityName)) return ProcessPriority.Normal;
             ProcessPriority wantedPriority = ProcessPriority.Normal;
-            switch (processPriorityName.ToLowerInvariant())
+            switch (processPriorityName.ToUpperInvariant())
             {
-                case "high":        wantedPriority = ProcessPriority.High;        break;
-                case "abovenormal": wantedPriority = ProcessPriority.AboveNormal; break;
-                case "normal":      wantedPriority = ProcessPriority.Normal;      break;
-                case "belownormal": wantedPriority = ProcessPriority.BelowNormal; break;
-                case "idle":        wantedPriority = ProcessPriority.Idle;        break;
+                case "HIGH":        wantedPriority = ProcessPriority.High;        break;
+                case "ABOVENORMAL": wantedPriority = ProcessPriority.AboveNormal; break;
+                case "NORMAL":      wantedPriority = ProcessPriority.Normal;      break;
+                case "BELOWNORMAL": wantedPriority = ProcessPriority.BelowNormal; break;
+                case "IDLE":        wantedPriority = ProcessPriority.Idle;        break;
             }
             return wantedPriority;
         }
