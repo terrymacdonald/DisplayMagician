@@ -912,8 +912,7 @@ namespace DisplayMagicianShared.NVIDIA
                     SharedLogger.logger.Debug($"NVIDIA_PER_ADAPTER_CONFIG/Equals: The ArchInfo structs don't match!");
                     return false;
                 }
-                // Broken needs fixing!
-                if (!BoardInfo.Equals(other.BoardInfo))
+                if (!BoardInfoForComparison().Equals(other.BoardInfoForComparison()))
                 {
                     SharedLogger.logger.Debug($"NVIDIA_PER_ADAPTER_CONFIG/Equals: The BoardInfo structs don't match!");
                     return false;
@@ -946,6 +945,20 @@ namespace DisplayMagicianShared.NVIDIA
         }
 
 
+        private NVAPIGpuBoardInfoDto BoardInfoForComparison()
+        {
+            // NVAPI can report an absent board number as an empty or zero-filled buffer
+            // across reboots. Normalize a copy so saved and driver data remain untouched.
+            var info = BoardInfo;
+            if (string.IsNullOrEmpty(info.BoardNumber)
+                && (info.BoardNumberRaw == null || info.BoardNumberRaw.All(value => value == 0)))
+            {
+                info.BoardNumber = string.Empty;
+                info.BoardNumberRaw = Array.Empty<byte>();
+            }
+            return info;
+        }
+
         public override int GetHashCode()
         {
             HashCode hash = new HashCode();
@@ -964,7 +977,7 @@ namespace DisplayMagicianShared.NVIDIA
             hash.Add(NvLinkStatus);
             hash.Add(DisplayConfig);
             hash.Add(ArchInfo);
-            hash.Add(BoardInfo);
+            hash.Add(BoardInfoForComparison());
             hash.Add(HdcpSupportStatus);
             hash.Add(DisplayCount);
             // AreEquivalent compares dictionary keys and public properties, not the

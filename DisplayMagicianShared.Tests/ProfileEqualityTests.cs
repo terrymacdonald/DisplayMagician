@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using DisplayMagicianShared.AMD;
 using DisplayMagicianShared.Intel;
+using DisplayMagicianShared.NVIDIA;
 using DisplayMagicianShared.Windows;
 using Xunit;
 
@@ -48,6 +49,47 @@ public class ProfileEqualityTests
             config.DisplayHDRStates.Add(new ADVANCED_HDR_INFO_PER_PATH { AdapterId = adapter, Id = target });
         }
         return new ProfileItem { WindowsDisplayConfig = config, ProfileDisplayIdentifiers = new List<string> { "clone" } };
+    }
+
+    [Fact]
+    public void MissingNvidiaBoardNumberMatchesZeroFilledBufferAfterReboot()
+    {
+        var saved = Clone();
+        var reboot = Clone(2);
+        var before = new NVIDIA_PER_ADAPTER_CONFIG();
+        before.BoardInfo.BoardNumber = string.Empty;
+        before.BoardInfo.BoardNumberRaw = System.Array.Empty<byte>();
+        var after = before;
+        after.BoardInfo.BoardNumberRaw = new byte[16];
+        saved.NVIDIADisplayConfig.PhysicalAdapters.Add("gpu", before);
+        reboot.NVIDIADisplayConfig.PhysicalAdapters.Add("gpu", after);
+
+        Assert.Equal(saved, reboot);
+        Assert.Equal(reboot, saved);
+        Assert.Equal(saved.GetHashCode(), reboot.GetHashCode());
+        Assert.Single(new HashSet<ProfileItem> { saved, reboot });
+        Assert.Equal(16, reboot.NVIDIADisplayConfig.PhysicalAdapters["gpu"].BoardInfo.BoardNumberRaw.Length);
+    }
+
+    [Fact]
+    public void NvidiaBoardNumbersWithDataRemainDistinct()
+    {
+        var first = new NVIDIA_PER_ADAPTER_CONFIG();
+        first.BoardInfo.BoardNumber = string.Empty;
+        first.BoardInfo.BoardNumberRaw = new byte[16];
+        var second = first;
+        second.BoardInfo.BoardNumberRaw = new byte[16];
+        second.BoardInfo.BoardNumberRaw[15] = 1;
+        Assert.NotEqual(first, second);
+
+        first.BoardInfo.BoardNumberRaw[15] = 2;
+        Assert.NotEqual(first, second);
+        first.BoardInfo.BoardNumberRaw[15] = 1;
+        Assert.Equal(first, second);
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
+
+        second.BoardInfo.BoardNumber = "different";
+        Assert.NotEqual(first, second);
     }
 
     [Fact]
