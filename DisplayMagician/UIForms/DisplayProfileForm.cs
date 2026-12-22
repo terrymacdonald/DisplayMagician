@@ -80,6 +80,20 @@ namespace DisplayMagician.UIForms
             ResizeProfileAdvisoryPanel();
         }
 
+        private void btn_apply_Paint(object sender, PaintEventArgs e)
+        {
+            if (btn_apply.Enabled)
+                return;
+
+            // Replace the low-contrast disabled caption while keeping the flat button border.
+            int inset = btn_apply.FlatAppearance.BorderSize + 1;
+            Rectangle bounds = Rectangle.Inflate(btn_apply.ClientRectangle, -inset, -inset);
+            using SolidBrush background = new SolidBrush(btn_apply.BackColor);
+            e.Graphics.FillRectangle(background, bounds);
+            TextRenderer.DrawText(e.Graphics, btn_apply.Text, btn_apply.Font, bounds, Color.Gray,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.HidePrefix);
+        }
+
         private async void Apply_Click(object sender, EventArgs e)
         {
             // Display change notifications can select the current layout while this attempt is running.
@@ -105,6 +119,7 @@ namespace DisplayMagician.UIForms
             }
 
             btn_apply.Enabled = false;
+            btn_apply.Update();
             cms_profiles.Items[0].Enabled = false;
 
             try

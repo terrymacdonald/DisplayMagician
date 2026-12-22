@@ -81,6 +81,7 @@ namespace DisplayMagician.UIForms
             btn_apply.Text = "&Apply";
             btn_apply.UseVisualStyleBackColor = false;
             btn_apply.Click += Apply_Click;
+            btn_apply.Paint += btn_apply_Paint;
             // 
             // btn_back
             // 
