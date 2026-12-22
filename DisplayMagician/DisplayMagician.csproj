@@ -138,7 +138,7 @@
     </PackageReference>
     <PackageReference Include="QRCoder" Version="1.10.0" />
     <PackageReference Include="protobuf-net">
-      <Version>3.4.52</Version>
+      <Version>3.4.68</Version>
     </PackageReference>
     <PackageReference Include="System.Management" Version="11.0.1" />
     <PackageReference Include="ValveKeyValue">
