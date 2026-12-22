@@ -59,7 +59,7 @@ namespace DisplayMagicianShared.Windows
         
         public override int GetHashCode()
         {
-            return (Id, AdvancedColorInfo, SDRWhiteLevel).GetHashCode();
+            return HashCode.Combine(AdvancedColorInfo, SDRWhiteLevel);
         }
 
         public static bool operator ==(ADVANCED_HDR_INFO_PER_PATH lhs, ADVANCED_HDR_INFO_PER_PATH rhs) => lhs.Equals(rhs);
@@ -113,7 +113,10 @@ namespace DisplayMagicianShared.Windows
         }
         public override int GetHashCode()
         {
-            return TargetId.GetHashCode();
+            string[] fields = DevicePath?.Split('#');
+            string path = fields?.Length == 4 && string.Equals(fields[0], @"\\?\DISPLAY", StringComparison.OrdinalIgnoreCase)
+                ? $"{fields[0]}#{fields[1]}#{fields[3]}" : DevicePath;
+            return HashCode.Combine(TargetId, StringComparer.OrdinalIgnoreCase.GetHashCode(path ?? string.Empty), SourceDPIScalingInfo);
         }
 
         public static bool operator ==(DISPLAY_SOURCE lhs, DISPLAY_SOURCE rhs) => lhs.Equals(rhs);
@@ -138,20 +141,28 @@ namespace DisplayMagicianShared.Windows
 
         internal bool MatchesIdentifier(string identifier)
         {
+            return string.Equals(AdapterPath, GetIdentifierAdapter(identifier), StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(AdapterPath);
+        }
+
+        internal string GetIdentifierAdapter(string identifier)
+        {
+            if (string.IsNullOrWhiteSpace(identifier))
+                return null;
+
             string[] parts = identifier.Split('|', 6);
-            if (parts.Length != 6 || parts[0] != "WINAPI" || string.IsNullOrWhiteSpace(DevicePath) || string.IsNullOrWhiteSpace(AdapterPath)
-                || !string.Equals(parts[1], AdapterPath, StringComparison.OrdinalIgnoreCase)
+            if (parts.Length != 6 || parts[0] != "WINAPI" || string.IsNullOrWhiteSpace(DevicePath) || string.IsNullOrWhiteSpace(parts[1])
                 || !uint.TryParse(parts[3], out uint id) || id != Path.TargetInfo.Id)
-                return false;
+                return null;
 
             if (string.Equals(parts[4], DevicePath, StringComparison.OrdinalIgnoreCase))
-                return true;
+                return parts[1];
 
             // Windows identifiers for external DisplayPort retain the device instance but mask the model.
             const string maskedModel = @"\\?\DISPLAY#_#";
             string[] pathParts = DevicePath.Split('#');
             return parts[4].StartsWith(maskedModel, StringComparison.OrdinalIgnoreCase) && pathParts.Length == 4
-                && string.Equals(parts[4], $"{maskedModel}{pathParts[2]}#{pathParts[3]}", StringComparison.OrdinalIgnoreCase);
+                && string.Equals(parts[4], $"{maskedModel}{pathParts[2]}#{pathParts[3]}", StringComparison.OrdinalIgnoreCase) ? parts[1] : null;
         }
     }
 
@@ -286,7 +297,44 @@ namespace DisplayMagicianShared.Windows
         private bool SourcesMatchByName(WINDOWS_DISPLAY_CONFIG other) => DisplaySources.Count == other.DisplaySources.Count && DisplaySources.All(entry =>
                 other.DisplaySources.TryGetValue(entry.Key, out List<DISPLAY_SOURCE> otherSources) && entry.Value.SequenceEqual(otherSources));
 
-        internal List<WindowsMonitorTarget> GetMonitorTargets()
+        // Older hybrid GPU captures can have a complete WINAPI identifier but no adapter
+        // dictionary entry. Resolve each snapshot independently, without consulting live hardware.
+        private Dictionary<ulong, string> GetComparisonAdapters()
+        {
+            var adapters = DisplayAdapters;
+            if (DisplayIdentifiers == null || DisplayIdentifiers.Count == 0
+                || DisplayConfigPaths.All(path => !string.IsNullOrWhiteSpace(adapters.GetValueOrDefault(path.TargetInfo.AdapterId.Value))))
+                return adapters;
+
+            var resolved = new Dictionary<ulong, string>(adapters);
+            foreach (var target in GetMonitorTargets(adapters))
+            {
+                if (!string.IsNullOrWhiteSpace(target.AdapterPath))
+                    continue;
+
+                var matches = DisplayIdentifiers.Select(target.GetIdentifierAdapter).Where(path => path != null)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                if (matches.Length != 1)
+                    return adapters;
+
+                // All targets on one adapter must agree, and separate adapters cannot share an identity.
+                ulong id = target.Path.TargetInfo.AdapterId.Value;
+                string previous = resolved.GetValueOrDefault(id);
+                if (string.IsNullOrWhiteSpace(previous))
+                {
+                    if (resolved.Values.Contains(matches[0], StringComparer.OrdinalIgnoreCase))
+                        return adapters;
+                    resolved[id] = matches[0];
+                }
+                else if (!string.Equals(previous, matches[0], StringComparison.OrdinalIgnoreCase))
+                    return adapters;
+            }
+            return resolved;
+        }
+
+        internal List<WindowsMonitorTarget> GetMonitorTargets() => GetMonitorTargets(GetComparisonAdapters());
+
+        private List<WindowsMonitorTarget> GetMonitorTargets(Dictionary<ulong, string> adapters)
         {
             var sources = DisplaySources.SelectMany(entry => entry.Value.Select(source => (Name: entry.Key, Source: source)))
                 .ToLookup(entry => (entry.Source.AdapterId.Value, entry.Source.SourceId, entry.Source.TargetId));
@@ -298,8 +346,8 @@ namespace DisplayMagicianShared.Windows
                 var matches = sources[(path.SourceInfo.AdapterId.Value, path.SourceInfo.Id, path.TargetInfo.Id)].ToList();
                 if (matches.Count != 1)
                     continue;
-                DisplayAdapters.TryGetValue(path.TargetInfo.AdapterId.Value, out string adapterPath);
-                DisplayAdapters.TryGetValue(path.SourceInfo.AdapterId.Value, out string sourceAdapterPath);
+                adapters.TryGetValue(path.TargetInfo.AdapterId.Value, out string adapterPath);
+                adapters.TryGetValue(path.SourceInfo.AdapterId.Value, out string sourceAdapterPath);
                 targets.Add(new WindowsMonitorTarget(path, matches[0].Name, matches[0].Source, adapterPath, sourceAdapterPath));
             }
             return targets;
@@ -403,7 +451,7 @@ namespace DisplayMagicianShared.Windows
 
         private List<(string AdapterPath, ulong AdapterId, uint TargetId, bool Enabled)> GetHdrSettingKeys()
         {
-            Dictionary<ulong, string> adapters = DisplayAdapters;
+            Dictionary<ulong, string> adapters = GetComparisonAdapters();
             return DisplayHDRStates.Select(state =>
             {
                 string adapterPath = adapters?.GetValueOrDefault(state.AdapterId.Value);
@@ -431,15 +479,22 @@ namespace DisplayMagicianShared.Windows
 
         public override int GetHashCode()
         {
-            // Hash code must match Equals semantics. Adapter IDs inside paths/modes/HDR states are
-            // not part of equality, so we cannot hash the raw structs directly. Use counts and a
-            // stable, normalized hash of the display identifiers instead.
             HashCode hash = new HashCode();
-            hash.Add(DisplayConfigPaths.Length);
-            hash.Add(DisplayConfigModes.Length);
-            hash.Add(DisplayHDRStates.Count);
             hash.Add(IsCloned);
-            hash.Add(GdiDisplaySettings.Count);
+            hash.Add(CollectionComparer.SequenceHash(DisplayConfigPaths));
+            hash.Add(CollectionComparer.SequenceHash(DisplayConfigModes));
+
+            // GDI settings can match by target even when the source names and order differ.
+            foreach (int mode in GdiDisplaySettings.Values.Select(setting => HashCode.Combine(setting.IsPrimary, setting)).Order())
+                hash.Add(mode);
+
+            // EqualButDifferentOrder checks the count and membership, ignoring duplicate distribution.
+            // Use the same HDR keys as equality, excluding the temporary adapter ID.
+            hash.Add(DisplayHDRStates.Count);
+            foreach (var key in GetHdrSettingKeys().Select(key => (key.AdapterPath, key.TargetId, key.Enabled)).Distinct()
+                .OrderBy(key => key.AdapterPath, StringComparer.Ordinal).ThenBy(key => key.TargetId).ThenBy(key => key.Enabled))
+                hash.Add(key);
+
             foreach (string id in DisplayIdentifiers.Select(NormalizeDisplayIdentifierForEquality).OrderBy(id => id, StringComparer.Ordinal))
                 hash.Add(id);
             return hash.ToHashCode();

@@ -2405,8 +2405,9 @@ namespace DisplayMagicianShared
                 other.WindowsDisplayConfig, IntelDisplayConfig.PhysicalAdapters.Values))
                 return true;
 
+            // The public getter can populate an empty list from live hardware. Compare only captured data.
             return WindowsDisplayConfig.Equals(other.WindowsDisplayConfig)
-                && (ProfileDisplayIdentifiers.SequenceEqual(other.ProfileDisplayIdentifiers)
+                && (_profileDisplayIdentifiers.SequenceEqual(other._profileDisplayIdentifiers)
                     || WindowsDisplayConfig.MonitorTargetsMatch(other.WindowsDisplayConfig, requireExactDevicePaths: true));
         }
 
@@ -2536,8 +2537,9 @@ namespace DisplayMagicianShared
         // then GetHashCode() must return the same value for these objects.
         public override int GetHashCode()
         {
-            // Calculate the hash code for the product.
-            return (NVIDIADisplayConfig, AMDDisplayConfig, IntelDisplayConfig, WindowsDisplayConfig).GetHashCode();
+            // ProfileDisplayIdentifiers can differ when the Windows targets match. Only
+            // the four configuration comparisons are required on every successful path.
+            return HashCode.Combine(NVIDIADisplayConfig, AMDDisplayConfig, IntelDisplayConfig, WindowsDisplayConfig);
 
         }
 

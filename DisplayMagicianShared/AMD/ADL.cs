@@ -244,7 +244,10 @@ namespace DisplayMagicianShared.AMD
              
         public override int GetHashCode()
         {
-            return (AdapterIndex, DisplayID, XPos, YPos, XRes, YRes, ColourDepth, RefreshRate, Orientation, ModeFlag, ModeMask, ModeValue).GetHashCode();
+            return HashCode.Combine(
+                HashCode.Combine(AdapterIndex, DisplayID, XPos, YPos, XRes),
+                HashCode.Combine(YRes, ColourDepth, RefreshRate, Orientation, ModeFlag),
+                HashCode.Combine(ModeMask, ModeValue));
         }
 
         public static bool operator ==(ADL_MODE lhs, ADL_MODE rhs) => lhs.Equals(rhs);
@@ -2120,8 +2123,10 @@ namespace DisplayMagicianShared.AMD
 
         public override int GetHashCode()
         {
-            return (AdapterIndex, SLSMapIndex, Grid, SurfaceMapIndex, Orientation, NumSLSTarget, FirstSLSTargetArrayIndex, NumNativeMode, FirstNativeModeArrayIndex, NumBezelMode, FirstBezelModeArrayIndex,
-                NumBezelOffset, FirstBezelOffsetArrayIndex, SLSMapMask, SLSMapValue).GetHashCode();
+            return HashCode.Combine(
+                HashCode.Combine(AdapterIndex, SLSMapIndex, Grid, SurfaceMapIndex, Orientation),
+                HashCode.Combine(NumSLSTarget, FirstSLSTargetArrayIndex, NumNativeMode, FirstNativeModeArrayIndex, NumBezelMode),
+                HashCode.Combine(FirstBezelModeArrayIndex, NumBezelOffset, FirstBezelOffsetArrayIndex, SLSMapMask, SLSMapValue));
         }
 
         public static bool operator ==(ADL_SLS_MAP lhs, ADL_SLS_MAP rhs) => lhs.Equals(rhs);
@@ -2515,7 +2520,9 @@ namespace DisplayMagicianShared.AMD
 
         public override int GetHashCode()
         {
-            return (AdapterIndex, SLSMapIndex, DisplayID, BezelModeIndex, BezelOffsetX, BezelOffsetY, DisplayWidth, DisplayHeight, BezelOffsetMask, BezelOffsetValue).GetHashCode();
+            return HashCode.Combine(
+                HashCode.Combine(AdapterIndex, SLSMapIndex, DisplayID, BezelModeIndex, BezelOffsetX),
+                HashCode.Combine(BezelOffsetY, DisplayWidth, DisplayHeight, BezelOffsetMask, BezelOffsetValue));
         }
 
         public static bool operator ==(ADL_SLS_OFFSET lhs, ADL_SLS_OFFSET rhs) => lhs.Equals(rhs);

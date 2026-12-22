@@ -439,11 +439,55 @@ namespace DisplayMagicianShared.Intel
 
         public override int GetHashCode()
         {
-
-            return (Name, DisplayDeviceID, DisplayIndex, AdapterIndex, IsSupportedIntegerScaling, IsSupportedGPUScaling, IsSupportedImageSharpening,
-                IsSupportedDisplaySettings, GetDisplaySettingsHash(DisplaySettings), PixelTransformationSettings, ScalingSettings, SharpnessSettings, RetroScalingSettings, IsSupportedDynamicContrastEnhancement, DynamicContrastEnhancement, DynamicContrastEnhancementHistogram?.Length, PowerOptimizationSettings, LaceConfig, SoftwarePsrSettings, GenlockArgs, IsSupportedIntelArcSync, IntelArcSyncMonitorParams, AdapterDisplayEncoderProperties, 
-                DisplayProperties, /*DeviceProperties,*/ DeviceID, DisplayTiming, WireFormat, Brightness, ScalingCaps, SharpnessCaps, RetroScalingCaps, PowerOptimizationCaps, IntelArcSyncProfile, CustomModeArgs, CustomModes?.Count, LinkedDisplayAdapters,
-                VblankTimestamp, /*ZeDeviceHandle, ZeDriverHandle,*/ RefreshRateHz, ResolutionWidth, ResolutionHeight, IsActive).GetHashCode();
+            HashCode hash = new HashCode();
+            hash.Add(Name);
+            hash.Add(DisplayDeviceID);
+            hash.Add(DisplayIndex);
+            hash.Add(AdapterIndex);
+            hash.Add(CollectionComparer.SequenceHash(Edid));
+            hash.Add(IsSupportedIntegerScaling);
+            hash.Add(IsSupportedGPUScaling);
+            hash.Add(IsSupportedImageSharpening);
+            hash.Add(IsSupportedDisplaySettings);
+            hash.Add(GetDisplaySettingsHash(DisplaySettings));
+            hash.Add(PixelTransformationSettings);
+            hash.Add(ScalingSettings);
+            hash.Add(SharpnessSettings);
+            hash.Add(RetroScalingSettings);
+            hash.Add(IsSupportedDynamicContrastEnhancement);
+            hash.Add(DynamicContrastEnhancement);
+            hash.Add(CollectionComparer.SequenceHash(DynamicContrastEnhancementHistogram));
+            hash.Add(IsSupportedPowerOptimization);
+            hash.Add(IsEnabledPowerOptimization);
+            hash.Add(PowerOptimizationSettings);
+            hash.Add(IsEnabledLaceConfig);
+            hash.Add(LaceConfig);
+            hash.Add(IsEnabledSoftwarePsrSettings);
+            hash.Add(SoftwarePsrSettings);
+            hash.Add(GenlockArgs);
+            hash.Add(IsSupportedIntelArcSync);
+            hash.Add(IntelArcSyncMonitorParams);
+            hash.Add(AdapterDisplayEncoderProperties);
+            hash.Add(DisplayProperties);
+            hash.Add(DeviceID);
+            hash.Add(DisplayTiming);
+            hash.Add(IsSupportedWireFormat);
+            hash.Add(WireFormat);
+            hash.Add(Brightness);
+            hash.Add(ScalingCaps);
+            hash.Add(SharpnessCaps);
+            hash.Add(RetroScalingCaps);
+            hash.Add(PowerOptimizationCaps);
+            hash.Add(IntelArcSyncProfile);
+            hash.Add(CustomModeArgs);
+            hash.Add(CollectionComparer.SequenceHash(CustomModes));
+            hash.Add(LinkedDisplayAdapters);
+            hash.Add(VblankTimestamp);
+            hash.Add(RefreshRateHz);
+            hash.Add(ResolutionWidth);
+            hash.Add(ResolutionHeight);
+            hash.Add(IsActive);
+            return hash.ToHashCode();
         }
 
         public static bool operator ==(INTEL_DISPLAY_WITH_SETTINGS lhs, INTEL_DISPLAY_WITH_SETTINGS rhs) => lhs.Equals(rhs);
@@ -559,7 +603,21 @@ namespace DisplayMagicianShared.Intel
 
         public override int GetHashCode()
         {
-            return (AdapterID, Name, AdapterIndex, AdapterProperties, CombinedDisplayIsSupported, IsCombinedDisplay, CombinedDisplay, IsSupportedThreeDSettings, ThreeDSettings?.Count, IsSupportedVideoProcessing, VideoProcessingSettings?.Count, IsSupportedStandardColorCorrection, StandardColorCorrection).GetHashCode();
+            HashCode hash = new HashCode();
+            hash.Add(AdapterID);
+            hash.Add(Name);
+            hash.Add(AdapterIndex);
+            hash.Add(AdapterProperties);
+            hash.Add(CombinedDisplayIsSupported);
+            hash.Add(IsCombinedDisplay);
+            hash.Add(CombinedDisplay);
+            hash.Add(IsSupportedThreeDSettings);
+            hash.Add(CollectionComparer.SequenceHash(ThreeDSettings));
+            hash.Add(IsSupportedVideoProcessing);
+            hash.Add(CollectionComparer.SequenceHash(VideoProcessingSettings));
+            hash.Add(IsSupportedStandardColorCorrection);
+            hash.Add(StandardColorCorrection);
+            return hash.ToHashCode();
         }
 
         public static bool operator ==(INTEL_ADAPTER lhs, INTEL_ADAPTER rhs) => lhs.Equals(rhs);
@@ -636,7 +694,11 @@ namespace DisplayMagicianShared.Intel
 
         public override int GetHashCode()
         {
-            return (IsInUse, CombinedDisplayIsInUse, PhysicalAdapters.Count, Displays.Count, DisplayIdentifiers).GetHashCode();
+            // Intel dictionaries compare by key, independent of insertion order.
+            return HashCode.Combine(IsInUse, CombinedDisplayIsInUse,
+                CollectionComparer.SequenceHash(PhysicalAdapters?.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => (item.Key, item.Value))),
+                CollectionComparer.SequenceHash(Displays?.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => (item.Key, item.Value))),
+                CollectionComparer.SequenceHash(DisplayIdentifiers));
         }
 
         public static bool operator ==(INTEL_DISPLAY_CONFIG lhs, INTEL_DISPLAY_CONFIG rhs) => lhs.Equals(rhs);

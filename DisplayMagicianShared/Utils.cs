@@ -948,6 +948,17 @@ namespace DisplayMagicianShared
 
     public static class CollectionComparer
     {
+        // SequenceEqual compares elements in enumeration order. Treat null as empty for
+        // optional driver collections whose Equals implementations do the same.
+        internal static int SequenceHash<T>(IEnumerable<T> items)
+        {
+            HashCode hash = new HashCode();
+            if (items != null)
+                foreach (T item in items)
+                    hash.Add(item);
+            return hash.ToHashCode();
+        }
+
         public static bool EqualButDifferentOrder<T>(IList<T> list1, IList<T> list2)
         {
 

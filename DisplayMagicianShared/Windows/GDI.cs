@@ -473,7 +473,7 @@ namespace DisplayMagicianShared.Windows
 
         public override int GetHashCode()
         {
-            return (Red, Green, Blue).GetHashCode();
+            return HashCode.Combine(CollectionComparer.SequenceHash(Red), CollectionComparer.SequenceHash(Green), CollectionComparer.SequenceHash(Blue));
         }
 
         public static bool operator ==(GAMMA_RAMP lhs, GAMMA_RAMP rhs) => lhs.Equals(rhs);

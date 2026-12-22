@@ -604,21 +604,87 @@ namespace DisplayMagicianShared.NVIDIA
 
         public override int GetHashCode()
         {
-            // Disabled the Adaptive Sync equality matching as we are having trouble applying it, which is causing issues in profile matching in DisplayMagician
-            // To fix this bit, we need to test the SetActiveConfigOverride Adaptive Sync part of the codebase to apply this properly.
-            // But for now, we'll exclude it from the equality matching and also stop trying to use the adaptive sync config.
-            //return (HasNvHdrEnabled, HdrCapabilities, HdrColorData, HasAdaptiveSync, AdaptiveSyncConfig, HasColorData, ColorData, HasCustomDisplay, CustomDisplays).GetHashCode();
+            HashCode hash = new HashCode();
+            hash.Add(HasNvHdrEnabled);
+            hash.Add(HdrCapabilities);
+            hash.Add(HdrColorData);
+            hash.Add(HasAdaptiveSync);
+            hash.Add(AdaptiveSyncConfig);
+            hash.Add(HasColorData);
+            hash.Add(ColorData);
+            hash.Add(HasCustomDisplay);
+            hash.Add(CollectionComparer.SequenceHash(CustomDisplays));
+            hash.Add(HasDisplayPortInfo);
+            hash.Add(DisplayPortInfo);
+            hash.Add(HasVirtualRefreshRate);
+            hash.Add(VirtualRefreshRateData);
+            hash.Add(HasPreferredStereoDisplay);
+            hash.Add(PreferredStereoDisplay);
+            hash.Add(HasSourceColorSpace);
+            hash.Add(SourceColorSpace);
+            hash.Add(HasSourceHdrMetadata);
+            hash.Add(SourceHdrMetadata);
+            hash.Add(HasOutputMode);
+            hash.Add(OutputMode);
+            hash.Add(HasHdrToneMapping);
+            hash.Add(HdrToneMapping);
+            hash.Add(HasInfoFrameData);
+            hash.Add(InfoFrameData);
+            hash.Add(IsActive);
+            hash.Add(IsConnected);
+            hash.Add(IsPhysicallyConnected);
+            hash.Add(IsCluster);
+            hash.Add(IsDynamic);
+            hash.Add(IsMultiStreamRootNode);
+            hash.Add(IsOSVisible);
+            hash.Add(IsWfd);
+            hash.Add(HasMonitorCapabilities);
+            if (HasMonitorCapabilities)
+            {
+                var caps = MonitorCapabilities.Capabilities;
+                hash.Add(caps.infoType);
+                hash.Add(caps.connectorType);
+                hash.Add(caps.bIsValidInfo);
+                if (caps.bIsValidInfo != 0)
+                {
+                    switch ((NV_MONITOR_CAPS_TYPE)caps.infoType)
+                    {
+                        case NV_MONITOR_CAPS_TYPE.NV_MONITOR_CAPS_TYPE_HDMI_VSDB:
+                            hash.AddBytes(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref caps.data.vsdb, 1)));
+                            break;
+                        case NV_MONITOR_CAPS_TYPE.NV_MONITOR_CAPS_TYPE_HDMI_VCDB:
+                            hash.Add(caps.data.vcdb._bitfield);
+                            break;
+                        case NV_MONITOR_CAPS_TYPE.NV_MONITOR_CAPS_TYPE_GENERIC:
+                            hash.Add(caps.data.caps._bitfield & 0x7F);
+                            break;
+                    }
+                }
+            }
+            hash.Add(HasMonitorColorCapabilities);
+            if (HasMonitorColorCapabilities)
+                hash.Add(MonitorColorCapabilities);
+            hash.Add(HasHdmiSupportInfo);
+            hash.Add(HdmiSupportInfo);
+            hash.Add(HasVrrInfo);
+            if (HasVrrInfo)
+            {
+                hash.Add(VrrInfo.Info.bIsVRREnabled);
+                hash.Add(VrrInfo.Info.bIsVRRPossible);
+                hash.Add(VrrInfo.Info.bIsVRRRequested);
+                hash.Add(VrrInfo.Info.bIsVRRIndicatorEnabled);
+            }
+            hash.Add(HasDisplayColorimetry);
+            hash.Add(DisplayColorimetry);
+            hash.Add(HasDisplayIdInfo);
             var displayIdInfo = DisplayIdInfo;
             displayIdInfo.AdapterLuid = 0;
-            return (HasNvHdrEnabled, HdrCapabilities, HdrColorData, HasColorData, ColorData, HasCustomDisplay, CustomDisplays, 
-                HasDisplayPortInfo, DisplayPortInfo, HasVirtualRefreshRate, VirtualRefreshRateData, HasPreferredStereoDisplay, PreferredStereoDisplay,
-                HasSourceColorSpace, SourceColorSpace, HasSourceHdrMetadata, SourceHdrMetadata, HasOutputMode, OutputMode, 
-                HasHdrToneMapping, HdrToneMapping, HasInfoFrameData, InfoFrameData,
-                IsActive, IsConnected, IsPhysicallyConnected, IsCluster, IsDynamic, IsMultiStreamRootNode, IsOSVisible, IsWfd,
-                HasMonitorCapabilities, HasMonitorColorCapabilities,
-                HasHdmiSupportInfo, HdmiSupportInfo, HasVrrInfo,
-                HasDisplayColorimetry, DisplayColorimetry, HasDisplayIdInfo, displayIdInfo,
-                HasTiming, Timing, HasScanoutConfiguration, ScanoutConfiguration).GetHashCode();
+            hash.Add(displayIdInfo);
+            hash.Add(HasTiming);
+            hash.Add(Timing);
+            hash.Add(HasScanoutConfiguration);
+            hash.Add(ScanoutConfiguration);
+            return hash.ToHashCode();
         }
         public static bool operator ==(NVIDIA_PER_DISPLAY_CONFIG lhs, NVIDIA_PER_DISPLAY_CONFIG rhs) => lhs.Equals(rhs);
 
@@ -695,8 +761,7 @@ namespace DisplayMagicianShared.NVIDIA
 
         public override int GetHashCode()
         {
-            return (IsBaseProfile, ProfileInfo, DriverSettings).GetHashCode();
-            //return (HasDRSSettings, ProfileInfo, DriverSettings).GetHashCode();
+            return HashCode.Combine(IsBaseProfile, ProfileInfo, CollectionComparer.SequenceHash(DriverSettings));
         }
         public static bool operator ==(NVIDIA_DRS_CONFIG lhs, NVIDIA_DRS_CONFIG rhs) => lhs.Equals(rhs);
 
@@ -883,7 +948,29 @@ namespace DisplayMagicianShared.NVIDIA
 
         public override int GetHashCode()
         {
-            return (IsQuadro, HasLogicalGPU, SystemType, FullName, GPUType, BusType, BusId, BusSlotId, DisplayConfig, ArchInfo, BoardInfo, HdcpSupportStatus, DisplayCount, Displays).GetHashCode();
+            HashCode hash = new HashCode();
+            hash.Add(IsQuadro);
+            hash.Add(HasLogicalGPU);
+            hash.Add(SystemType);
+            hash.Add(FullName);
+            hash.Add(GPUType);
+            hash.Add(BusType);
+            hash.Add(BusId);
+            hash.Add(BusSlotId);
+            hash.Add(PciIdentifiers);
+            hash.Add(GpuInfo);
+            hash.Add(EccConfigurationInfo);
+            hash.Add(VbiosVersionString);
+            hash.Add(NvLinkStatus);
+            hash.Add(DisplayConfig);
+            hash.Add(ArchInfo);
+            hash.Add(BoardInfo);
+            hash.Add(HdcpSupportStatus);
+            hash.Add(DisplayCount);
+            // AreEquivalent compares dictionary keys and public properties, not the
+            // per-display fields used by NVIDIA_PER_DISPLAY_CONFIG.Equals.
+            hash.Add(CollectionComparer.SequenceHash(Displays?.Keys.Order(StringComparer.Ordinal)));
+            return hash.ToHashCode();
         }
         public static bool operator ==(NVIDIA_PER_ADAPTER_CONFIG lhs, NVIDIA_PER_ADAPTER_CONFIG rhs) => lhs.Equals(rhs);
 
@@ -979,7 +1066,9 @@ namespace DisplayMagicianShared.NVIDIA
 
         public override int GetHashCode()
         {
-            return (IsInUse, IsCloned, MosaicConfig, PhysicalAdapters, DisplayIdentifiers, DRSSettings, DisplayCount).GetHashCode();
+            return HashCode.Combine(IsInUse, IsCloned, MosaicConfig, DisplayCount,
+                CollectionComparer.SequenceHash(PhysicalAdapters?.Select(item => (item.Key, item.Value))),
+                CollectionComparer.SequenceHash(DisplayIdentifiers), CollectionComparer.SequenceHash(DRSSettings));
         }
         public static bool operator ==(NVIDIA_DISPLAY_CONFIG lhs, NVIDIA_DISPLAY_CONFIG rhs) => lhs.Equals(rhs);
 

@@ -421,7 +421,7 @@ namespace DisplayMagicianShared.Windows
 
         public override int GetHashCode()
         {
-            return (Type, Size, AdapterId, Id).GetHashCode();
+            return (Type, Size, Id).GetHashCode();
         }
 
         public static bool operator ==(DISPLAYCONFIG_DEVICE_INFO_HEADER lhs, DISPLAYCONFIG_DEVICE_INFO_HEADER rhs) => lhs.Equals(rhs);
@@ -712,7 +712,7 @@ namespace DisplayMagicianShared.Windows
         public override int GetHashCode()
         {
             //return (AdapterId, Id, ModeInfoIdx, StatusFlags).GetHashCode();
-            return (ModeInfoIdx, Id, StatusFlags).GetHashCode();
+            return (ModeInfoIdx, StatusFlags).GetHashCode();
         }
 
         public static bool operator ==(DISPLAYCONFIG_PATH_SOURCE_INFO lhs, DISPLAYCONFIG_PATH_SOURCE_INFO rhs) => lhs.Equals(rhs);
@@ -764,7 +764,7 @@ namespace DisplayMagicianShared.Windows
 
         public override int GetHashCode()
         {
-            return (AdapterId, Id, ModeInfoIdx, OutputTechnology, Rotation, Scaling, RefreshRate, ScanLineOrdering, TargetAvailable, StatusFlags).GetHashCode();
+            return HashCode.Combine(ModeInfoIdx, OutputTechnology, Rotation, Scaling, RefreshRate, ScanLineOrdering, TargetAvailable, StatusFlags);
         }
 
         public static bool operator ==(DISPLAYCONFIG_PATH_TARGET_INFO lhs, DISPLAYCONFIG_PATH_TARGET_INFO rhs) => lhs.Equals(rhs);
@@ -870,7 +870,7 @@ namespace DisplayMagicianShared.Windows
             //return (InfoType, DesktopImageInfo).GetHashCode();
 
             // otherwise we return everything
-            return (InfoType, Id, TargetMode, SourceMode, DesktopImageInfo).GetHashCode();
+            return (InfoType, TargetMode, SourceMode, DesktopImageInfo).GetHashCode();
             //return (InfoType, TargetMode, SourceMode, DesktopImageInfo).GetHashCode();
         }
 

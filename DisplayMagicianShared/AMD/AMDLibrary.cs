@@ -129,7 +129,7 @@ namespace DisplayMagicianShared.AMD
 
         public override int GetHashCode()
         {
-            return (IsSlsEnabled, SLSMapConfigs, SLSEnabledDisplayTargets).GetHashCode();
+            return HashCode.Combine(IsSlsEnabled, CollectionComparer.SequenceHash(SLSMapConfigs), CollectionComparer.SequenceHash(SLSEnabledDisplayTargets));
         }
         public static bool operator ==(AMD_SLS_CONFIG lhs, AMD_SLS_CONFIG rhs) => lhs.Equals(rhs);
 
@@ -202,7 +202,7 @@ namespace DisplayMagicianShared.AMD
 
         public override int GetHashCode()
         {
-            return (NumberOfDisplays, Displays, Orientation, SizeWidth, SizeHeight, TopLeftX, TopLeftY, Type).GetHashCode();
+            return HashCode.Combine(NumberOfDisplays, CollectionComparer.SequenceHash(Displays), Orientation, SizeWidth, SizeHeight, TopLeftX, TopLeftY, Type);
         }
         public static bool operator ==(AMD_DESKTOP lhs, AMD_DESKTOP rhs) => lhs.Equals(rhs);
 
@@ -347,7 +347,7 @@ namespace DisplayMagicianShared.AMD
 
         public override int GetHashCode()
         {
-            return (Rows, Columns, Orientation, SizeWidth, SizeHeight, TopLeftX, TopLeftY, Grid).GetHashCode();
+            return HashCode.Combine(Rows, Columns, Orientation, SizeWidth, SizeHeight, TopLeftX, TopLeftY, CollectionComparer.SequenceHash(Grid));
         }
         public static bool operator ==(AMD_EYEFINITY_DESKTOP lhs, AMD_EYEFINITY_DESKTOP rhs) => lhs.Equals(rhs);
 
@@ -921,7 +921,14 @@ namespace DisplayMagicianShared.AMD
             return true;
         }
 
-        public override int GetHashCode() => (IsWhitePointSupported, IsGamutSupported, IsCurrent5000K, IsCurrent6500K, IsCurrent7500K, IsCurrent9300K, IsCurrentCustomWhitePoint, IsCurrent709, IsCurrent601, IsCurrentAdobe, IsCurrentCieRgb, IsCurrent2020, IsCurrentCustomColorSpace, CurrentGamutSpace, WhitePointX, WhitePointY, HasWhitePoint).GetHashCode();
+        public override int GetHashCode()
+        {
+            return HashCode.Combine(
+                HashCode.Combine(IsWhitePointSupported, IsGamutSupported, IsCurrent5000K, IsCurrent6500K, IsCurrent7500K),
+                HashCode.Combine(IsCurrent9300K, IsCurrentCustomWhitePoint, IsCurrent709, IsCurrent601, IsCurrentAdobe),
+                HashCode.Combine(IsCurrentCieRgb, IsCurrent2020, IsCurrentCustomColorSpace, CurrentGamutSpace, WhitePointX),
+                HashCode.Combine(WhitePointY, HasWhitePoint));
+        }
     }
 
     public struct AMD_REGAMMA_COEFFICIENT : IEquatable<AMD_REGAMMA_COEFFICIENT>
@@ -1039,7 +1046,10 @@ namespace DisplayMagicianShared.AMD
             }
             return true;
         }
-        public override int GetHashCode() => (Gamma).GetHashCode();
+        public override int GetHashCode()
+        {
+            return CollectionComparer.SequenceHash(Gamma);
+        }
     }
 
     public struct AMD_GAMMA_INFO : IEquatable<AMD_GAMMA_INFO>
@@ -1192,8 +1202,13 @@ namespace DisplayMagicianShared.AMD
             }
             return true;
         }
-        public override int GetHashCode() => (IsSupported, IsCurrentReGammaSRGB, IsCurrentReGammaBT709, IsCurrentReGammaPQ, IsCurrentReGammaPQ2084, 
-            IsCurrentReGamma36, HasRegammaCoefficient, RegammaCoefficient, HasReGammaRamp, ReGammaRamp, HasDeGammaRamp, DeGammaRamp).GetHashCode();
+        public override int GetHashCode()
+        {
+            return HashCode.Combine(
+                HashCode.Combine(IsSupported, IsCurrentReGammaSRGB, IsCurrentReGammaBT709, IsCurrentReGammaPQ, IsCurrentReGammaPQ2084),
+                HashCode.Combine(IsCurrentReGamma36, HasRegammaCoefficient, RegammaCoefficient, HasReGammaRamp, ReGammaRamp),
+                HashCode.Combine(HasDeGammaRamp, DeGammaRamp));
+        }
     }
 
     public struct AMD_CUSTOM_COLOR_INFO : IEquatable<AMD_CUSTOM_COLOR_INFO>
@@ -1332,8 +1347,13 @@ namespace DisplayMagicianShared.AMD
             }
             return true;
         }
-        public override int GetHashCode() => (IsSupported, IsHueSupported, Hue, IsSaturationSupported, Saturation,
-            IsBrightnessSupported, Brightness, IsContrastSupported, Contrast, IsTemperatureSupported, Temperature).GetHashCode();
+        public override int GetHashCode()
+        {
+            return HashCode.Combine(
+                HashCode.Combine(IsSupported, IsHueSupported, Hue, IsSaturationSupported, Saturation),
+                HashCode.Combine(IsBrightnessSupported, Brightness, IsContrastSupported, Contrast, IsTemperatureSupported),
+                Temperature);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -1559,11 +1579,13 @@ namespace DisplayMagicianShared.AMD
         // Replace the GetHashCode method in AMD_DISPLAY_WITH_SETTINGS with the following:
         public override int GetHashCode()
         {
-            return (ConnectorType, Type, EDID, ManufacturerID, Name, NativeResolutionWidth, NativeResolutionHeight, PixelClock, RefreshRate, ScanType, UniqueID,
-                IsSupportedColorDepth, ColorDepth, CustomColorInfo, IsSupportedFreeSync, IsEnabledFreeSync, IsSupportedGPUScaling, IsEnabledGPUScaling,
-                IsSupportedIntegerScaling, IsEnabledIntegerScaling, IsSupportedPixelFormat, CurrentPixelFormat, IsSupportedScalingMode, CurrentScalingMode,
-                IsSupportedVSR, IsEnabledVSR, ConnectivityExperience, ThreeDLUTSettings, GamutInfo, GammaInfo
-            ).GetHashCode();
+            return HashCode.Combine(
+                HashCode.Combine(ConnectorType, Type, EDID, ManufacturerID, Name),
+                HashCode.Combine(NativeResolutionWidth, NativeResolutionHeight, PixelClock, RefreshRate, ScanType),
+                HashCode.Combine(UniqueID, IsSupportedColorDepth, ColorDepth, CustomColorInfo, IsSupportedFreeSync),
+                HashCode.Combine(IsEnabledFreeSync, IsSupportedGPUScaling, IsEnabledGPUScaling, IsSupportedIntegerScaling, IsEnabledIntegerScaling),
+                HashCode.Combine(IsSupportedPixelFormat, CurrentPixelFormat, IsSupportedScalingMode, CurrentScalingMode, IsSupportedVSR),
+                HashCode.Combine(IsEnabledVSR, ConnectivityExperience, ThreeDLUTSettings, GamutInfo, GammaInfo));
         }
         public static bool operator ==(AMD_DISPLAY_WITH_SETTINGS lhs, AMD_DISPLAY_WITH_SETTINGS rhs) => lhs.Equals(rhs);
 
@@ -1658,7 +1680,10 @@ namespace DisplayMagicianShared.AMD
 
         public override int GetHashCode()
         {
-            return (ConnectorType, Type, EDID, ManufacturerID, Name, NativeResolutionWidth, NativeResolutionHeight, PixelClock, RefreshRate, ScanType, UniqueID).GetHashCode();
+            return HashCode.Combine(
+                HashCode.Combine(ConnectorType, Type, EDID, ManufacturerID, Name),
+                HashCode.Combine(NativeResolutionWidth, NativeResolutionHeight, PixelClock, RefreshRate, ScanType),
+                UniqueID);
         }
         public static bool operator ==(AMD_DISPLAY lhs, AMD_DISPLAY rhs) => lhs.Equals(rhs);
 
@@ -1832,7 +1857,17 @@ namespace DisplayMagicianShared.AMD
 
         public override int GetHashCode()
         {
-            return (IsInUse, IsCloned, Desktops, IsEyefinity, EyefinityDesktop, Displays, Adl2SlsConfig, DisplayIdentifiers, GPUs).GetHashCode();
+            HashCode hash = new HashCode();
+            hash.Add(IsInUse);
+            hash.Add(IsCloned);
+            hash.Add(CollectionComparer.SequenceHash(Desktops));
+            hash.Add(IsEyefinity);
+            hash.Add(EyefinityDesktop);
+            hash.Add(CollectionComparer.SequenceHash(Displays?.Select(item => (item.Key, item.Value))));
+            hash.Add(Adl2SlsConfig);
+            hash.Add(CollectionComparer.SequenceHash(DisplayIdentifiers));
+            hash.Add(CollectionComparer.SequenceHash(GPUs?.Select(item => (item.Key, item.Value))));
+            return hash.ToHashCode();
         }
 
         public static bool operator ==(AMD_DISPLAY_CONFIG lhs, AMD_DISPLAY_CONFIG rhs) => lhs.Equals(rhs);
