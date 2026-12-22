@@ -46,7 +46,7 @@ jobs:
 
           @(
             '### SignPath manual approval'
-            '[Sign in to SignPath](https://app.signpath.io/) to approve the MSIX, MSI and setup EXE requests as they are submitted.'
+            '[Sign in to SignPath](https://app.signpath.io/) to approve the MSIX, MSI, Burn engine and setup EXE requests as they are submitted.'
             'Open the active signing step in the job log for its direct request link.'
           ) >> $env:GITHUB_STEP_SUMMARY
 
@@ -215,12 +215,82 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           msbuild DisplayMagicianBundle\DisplayMagicianBundle.wixproj /t:Build /p:Configuration=$env:CONFIGURATION /p:Platform=$env:PLATFORM /p:UseExistingMsiPackage=true /p:DotNetDesktopRuntimeVersion=$env:VERIFIED_RUNTIME_VERSION /p:DotNetDesktopRuntimeFilename=$env:VERIFIED_RUNTIME_FILENAME /m /nologo
 
-      - name: Upload unsigned setup bundle
+      - name: Detach the Burn engine from the unsigned setup bundle
+        id: detach_engine
+        shell: pwsh
+        run: |
+          $bundles = @(Get-ChildItem DisplayMagicianBundle/bin/x64/Release -File -Filter 'DisplayMagicianSetup_v*.exe')
+          if ($bundles.Count -ne 1) {
+            throw 'Expected exactly one unsigned versioned setup bundle.'
+          }
+          $bundle = $bundles[0]
+
+          $wixBinDir = dotnet msbuild DisplayMagicianBundle/DisplayMagicianBundle.wixproj -nologo -getProperty:WixBinDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $wixCli = Join-Path $wixBinDir 'wix.dll'
+
+          # Keep the versioned filename so the existing SignPath EXE configuration matches the engine.
+          $engineDir = New-Item -ItemType Directory -Path unsigned-burn-engine
+          $enginePath = Join-Path $engineDir.FullName $bundle.Name
+          dotnet $wixCli burn detach --acceptEula wix7 $bundle.FullName -engine $enginePath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          "wix-cli=$wixCli" >> $env:GITHUB_OUTPUT
+          "bundle-path=$($bundle.FullName)" >> $env:GITHUB_OUTPUT
+          "engine-path=$enginePath" >> $env:GITHUB_OUTPUT
+
+      - name: Upload unsigned Burn engine
+        id: unsigned-engine
+        uses: actions/upload-artifact@v7
+        with:
+          name: signpath-production-unsigned-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.detach_engine.outputs.engine-path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Sign Burn engine with SignPath production certificate
+        id: sign_engine
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: bundle-exe-signing
+          github-artifact-id: ${{ steps.unsigned-engine.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 900
+          output-artifact-directory: signed-burn-engine
+
+      - name: Verify and reattach the signed Burn engine
+        id: reattach_engine
+        shell: pwsh
+        env:
+          WIX_CLI: ${{ steps.detach_engine.outputs.wix-cli }}
+          UNSIGNED_BUNDLE: ${{ steps.detach_engine.outputs.bundle-path }}
+        run: |
+          $bundleName = Split-Path -Leaf $env:UNSIGNED_BUNDLE
+          $engines = @(Get-ChildItem signed-burn-engine -Recurse -File)
+          if ($engines.Count -ne 1 -or $engines[0].Name -cne $bundleName) {
+            throw "Expected exactly one signed Burn engine named $bundleName from SignPath."
+          }
+          $engine = $engines[0]
+          $signature = Get-AuthenticodeSignature -LiteralPath $engine.FullName
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -cne $env:IdentityPackagePublisherOverride) {
+            throw "Burn engine signature verification failed or the publisher did not match (status: $($signature.Status))."
+          }
+
+          $bundleDir = New-Item -ItemType Directory -Path reattached-bundle
+          $bundlePath = Join-Path $bundleDir.FullName $bundleName
+          dotnet $env:WIX_CLI burn reattach --acceptEula wix7 $env:UNSIGNED_BUNDLE -engine $engine.FullName -o $bundlePath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "bundle-path=$bundlePath" >> $env:GITHUB_OUTPUT
+
+      - name: Upload setup bundle with signed Burn engine
         id: unsigned-bundle
         uses: actions/upload-artifact@v7
         with:
           name: signpath-production-unsigned-bundle-${{ github.run_id }}-${{ github.run_attempt }}
-          path: DisplayMagicianBundle/bin/x64/Release/DisplayMagicianSetup_v*.exe
+          path: ${{ steps.reattach_engine.outputs.bundle-path }}
           if-no-files-found: error
           retention-days: 14
 
@@ -294,6 +364,7 @@ jobs:
         env:
           MSIX_REQUEST: ${{ steps.sign_msix.outputs.signing-request-web-url }}
           MSI_REQUEST: ${{ steps.sign_msi.outputs.signing-request-web-url }}
+          ENGINE_REQUEST: ${{ steps.sign_engine.outputs.signing-request-web-url }}
           BUNDLE_REQUEST: ${{ steps.sign_bundle.outputs.signing-request-web-url }}
           INSTALLER_URL: ${{ steps.candidate_artifact.outputs.artifact-url }}
           INSTALLER_VERSION: ${{ steps.candidate.outputs.version }}
@@ -309,4 +380,5 @@ jobs:
           }
           if ($env:MSIX_REQUEST) { "- [MSIX signing request]($env:MSIX_REQUEST)" >> $env:GITHUB_STEP_SUMMARY }
           if ($env:MSI_REQUEST) { "- [MSI signing request]($env:MSI_REQUEST)" >> $env:GITHUB_STEP_SUMMARY }
+          if ($env:ENGINE_REQUEST) { "- [Burn engine signing request]($env:ENGINE_REQUEST)" >> $env:GITHUB_STEP_SUMMARY }
           if ($env:BUNDLE_REQUEST) { "- [Setup signing request]($env:BUNDLE_REQUEST)" >> $env:GITHUB_STEP_SUMMARY }

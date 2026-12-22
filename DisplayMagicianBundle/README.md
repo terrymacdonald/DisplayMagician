@@ -25,4 +25,4 @@ The bundle renames its completed output through `renamedisplaymagician.ps1`. Whe
 
 Local Burn signing uses WiX's supported two-stage flow: it signs the detached Burn engine, reattaches it, then signs the completed bundle. This preserves the engine signature needed for prerequisite, repair, and uninstall operations.
 
-GitHub Actions deliberately does not use the local PFX. The SignPath workflows sign the final bundle with the project test or production certificate.
+GitHub Actions deliberately does not use the local PFX. The production SignPath workflow verifies the signed Burn engine before reattaching it, then signs and verifies the completed bundle. WiX's `burn detach` does not restore the embedded engine's signature metadata, so its output cannot be used to verify an engine after reattachment. The test SignPath workflow signs the final bundle with the project test certificate.
