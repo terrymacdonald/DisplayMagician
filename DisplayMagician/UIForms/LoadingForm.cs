@@ -53,7 +53,27 @@ namespace DisplayMagician.UIForms
 
         private void LoadingForm_Load(object sender, EventArgs e)
         {
+            // Centre after WinForms has scaled the splash, before its first paint.
+            // The update progress dialog uses the same form and centres on its owner.
+            if (this == Program.AppSplashScreen)
+                this.CenterOnPrimaryScreen();
+        }
 
+        protected override void WndProc(ref Message m)
+        {
+            const int WM_DISPLAYCHANGE = 0x007E;
+            const int WM_DPICHANGED = 0x02E0;
+            base.WndProc(ref m);
+
+            if ((m.Msg == WM_DISPLAYCHANGE || m.Msg == WM_DPICHANGED) && this == Program.AppSplashScreen && Visible && IsHandleCreated)
+            {
+                // Let Windows finish applying the new bounds before measuring the working area.
+                BeginInvoke(() =>
+                {
+                    if (!IsDisposed && !Disposing && Visible)
+                        this.CenterOnPrimaryScreen();
+                });
+            }
         }
 
     }

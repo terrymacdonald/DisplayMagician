@@ -228,6 +228,9 @@ namespace DisplayMagician {
         private static int Main(string[] args)
         {
             // BOOTSTRAP AND INITIALIZATION LOGIC
+            // This custom entry point bypasses ApplicationConfiguration.Initialize().
+            // Establish the same DPI mode for both UI threads before display detection runs.
+            bool dpiModeSet = Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 
             // Create the Logging Dir if it doesn't exist so that it's avilable for all
             // parts of the program to use
@@ -310,6 +313,8 @@ namespace DisplayMagician {
 
             // Start the Log file
             logger.Info($"Program/Main: Starting {Application.ProductName} v{Application.ProductVersion}");
+            if (!dpiModeSet && Application.HighDpiMode != HighDpiMode.PerMonitorV2)
+                logger.Warn($"Program/Main: Could not enable per-monitor DPI awareness. Windows is using {Application.HighDpiMode}.");
 
             // Check for the --test-update-feed to check for the test update feed instead of the normal update feed. This is useful for testing the update feed without having to change the code.
             if (args.Any(argument => string.Equals(argument, TestUpdateFeedCommandLineOption, StringComparison.OrdinalIgnoreCase)))
