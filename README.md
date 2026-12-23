@@ -61,12 +61,13 @@ DisplayMagician lets you set up the following information for each game or appli
 * Supports USB display devices, wireless display devices and works with SuperDisplay and Spacedesk (Android Tablets as a display).
 * Supports Windows DPI Scaling, rotated screens, setting Refresh Rates, HDR and much, much more.
 * Supports cloned displays, extended displays, NVIDIA Surround with additional displays, and nearly anything else you can throw at it!
+* It stores your desktop wallpapers if you've customised them, changes to Windows Spotlight if needed and even supports per display desktop wallpapers.
+* It addsa Steam Big Picture mode if you have Steam installed!
 * It even contains a Field-of-view (FOV) Calculator to help set games to make objects appear at normal size.
 * Allows you to easily chose installed applications from software installed via installers and UWP apps downloaded from the Microsoft Store.
 
 ## Planned features
 
-* [Steam Big Picture shortcuts](Docs/STEAM_BIG_PICTURE.md)
 * Add Unit Tests!
 * Window position tracking
 * Add new Game libraries like Battle.net, Amnazon Games Launcher, Rockstar Games, Riot Client, Itch.io and more.
@@ -112,6 +113,7 @@ Otherwise, feel free to perform the steps shown below to get started:
 
 1. Download the latest [DisplayMagicianSetup_v.exe](https://github.com/terrymacdonald/DisplayMagician/releases/latest) from the list of DisplayMagician releases (expand the Assets section and download the exe file).
 1. Install 'DisplayMagician' by doubleclicking the exe file you just downloaded. Follow the instructions that you are shown.
+  * Important: If you are one of the first people to download a new version of DisplayMagician, you might see a Microsoft Defender Smart Screen warning when you run the installer. Please [read these instructions to install DisplayMagician](Docs/MS_DEFENDER_SMART_SCREEN.md).
 1. DisplayMagician will start after the installer closes.
 1. The main DisplayMagician window will open.
 1. Click on the 'Display Profiles' button to open the Display Profiles window. The Display Profiles window will show the current display layout. 
