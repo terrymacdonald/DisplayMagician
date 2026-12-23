@@ -61,517 +61,521 @@ namespace DisplayMagician.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
+        ///   Looks up a localized string similar to An Audio Profile with that name already exists. Please choose another name..
         /// </summary>
-        internal static System.Drawing.Bitmap applogo {
-            get {
-                object obj = ResourceManager.GetObject("applogo", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Icon similar to (Icon).
-        /// </summary>
-        internal static System.Drawing.Icon displaymagician {
-            get {
-                object obj = ResourceManager.GetObject("displaymagician", resourceCulture);
-                return ((System.Drawing.Icon)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap Epic {
-            get {
-                object obj = ResourceManager.GetObject("Epic", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap error {
-            get {
-                object obj = ResourceManager.GetObject("error", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap exe {
-            get {
-                object obj = ResourceManager.GetObject("exe", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap file {
-            get {
-                object obj = ResourceManager.GetObject("file", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap GOG {
-            get {
-                object obj = ResourceManager.GetObject("GOG", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap Origin {
-            get {
-                object obj = ResourceManager.GetObject("Origin", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap redarrowsdown {
-            get {
-                object obj = ResourceManager.GetObject("redarrowsdown", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap redarrowsup {
-            get {
-                object obj = ResourceManager.GetObject("redarrowsup", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap redcross {
-            get {
-                object obj = ResourceManager.GetObject("redcross", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap skipdisplaychange {
-            get {
-                object obj = ResourceManager.GetObject("skipdisplaychange", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap Steam {
-            get {
-                object obj = ResourceManager.GetObject("Steam", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap Uplay {
-            get {
-                object obj = ResourceManager.GetObject("Uplay", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap warning {
-            get {
-                object obj = ResourceManager.GetObject("warning", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap whitearrows {
-            get {
-                object obj = ResourceManager.GetObject("whitearrows", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized resource of type System.Drawing.Bitmap.
-        /// </summary>
-        internal static System.Drawing.Bitmap whitearrowsup {
-            get {
-                object obj = ResourceManager.GetObject("whitearrowsup", resourceCulture);
-                return ((System.Drawing.Bitmap)(obj));
-            }
-        }
-
         internal static string AudioProfileNameTaken {
             get {
                 return ResourceManager.GetString("AudioProfileNameTaken", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Checking current display configuration....
+        /// </summary>
         internal static string CheckingDisplays {
             get {
                 return ResourceManager.GetString("CheckingDisplays", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Choose a Hotkey.
+        /// </summary>
         internal static string ChooseHotkey {
             get {
                 return ResourceManager.GetString("ChooseHotkey", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Choose a saved display profile or No Change..
+        /// </summary>
         internal static string ChooseSavedProfile {
             get {
                 return ResourceManager.GetString("ChooseSavedProfile", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to &amp;Close.
+        /// </summary>
         internal static string CloseButton {
             get {
                 return ResourceManager.GetString("CloseButton", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Create Audio Profile.
+        /// </summary>
         internal static string CreateAudioProfile {
             get {
                 return ResourceManager.GetString("CreateAudioProfile", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to &amp;Create.
+        /// </summary>
         internal static string CreateButton {
             get {
                 return ResourceManager.GetString("CreateButton", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Please go back to the main window, click on &apos;Display Profiles&apos;, and save a new Display Profile. Then come back here..
+        /// </summary>
         internal static string CreateProfileInstructions {
             get {
                 return ResourceManager.GetString("CreateProfileInstructions", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Current Audio Profile.
+        /// </summary>
         internal static string CurrentAudioProfile {
             get {
                 return ResourceManager.GetString("CurrentAudioProfile", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to This is the Display Profile currently in use..
+        /// </summary>
         internal static string CurrentProfile {
             get {
                 return ResourceManager.GetString("CurrentProfile", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to This version currently installed.
+        /// </summary>
         internal static string CurrentVersionInstalled {
             get {
                 return ResourceManager.GetString("CurrentVersionInstalled", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Please enter a different name..
+        /// </summary>
         internal static string DifferentNameRequired {
             get {
                 return ResourceManager.GetString("DifferentNameRequired", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Display Profiles.
+        /// </summary>
         internal static string DisplayProfilesHeading {
             get {
                 return ResourceManager.GetString("DisplayProfilesHeading", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Executable files (*.exe;*.com;*.msi;*.bat;*.cmd;*.ps1;*.lnk;*.url) | *.exe;*.com;*.msi;*.bat;*.cmd;*.ps1;*.lnk;*.url | All files(*.*) | *.*.
+        /// </summary>
         internal static string ExecutableFilter {
             get {
                 return ResourceManager.GetString("ExecutableFilter", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to &amp;Exit.
+        /// </summary>
         internal static string ExitButton {
             get {
                 return ResourceManager.GetString("ExitButton", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to You&apos;ve used DisplayMagician 1 time..
+        /// </summary>
         internal static string FirstUse {
             get {
                 return ResourceManager.GetString("FirstUse", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Game Shortcuts.
+        /// </summary>
         internal static string GameShortcutsHeading {
             get {
                 return ResourceManager.GetString("GameShortcutsHeading", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to All exe and image files (*.exe; *.com; *.ico; *.bmp; *.jpg; *.png; *.tif; *.gif) | *.exe; *.com; *.ico; *.bmp; *.jpg; *.png; *.tif; *.gif | All files(*.*) | *.*.
+        /// </summary>
         internal static string ImageFilter {
             get {
                 return ResourceManager.GetString("ImageFilter", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Loading message….
+        /// </summary>
         internal static string LoadingMessage {
             get {
                 return ResourceManager.GetString("LoadingMessage", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Loading messages….
+        /// </summary>
         internal static string LoadingMessages {
             get {
                 return ResourceManager.GetString("LoadingMessages", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Loading display profile....
+        /// </summary>
         internal static string LoadingProfile {
             get {
                 return ResourceManager.GetString("LoadingProfile", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to This message content could not be loaded..
+        /// </summary>
         internal static string MessageLoadFailed {
             get {
                 return ResourceManager.GetString("MessageLoadFailed", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to This message content could not be found on disk..
+        /// </summary>
         internal static string MessageMissing {
             get {
                 return ResourceManager.GetString("MessageMissing", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Please enter a name..
+        /// </summary>
         internal static string NameRequired {
             get {
                 return ResourceManager.GetString("NameRequired", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Enter a name for the new Audio Profile:.
+        /// </summary>
         internal static string NewAudioProfilePrompt {
             get {
                 return ResourceManager.GetString("NewAudioProfilePrompt", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Newer version already installed.
+        /// </summary>
         internal static string NewerVersionInstalled {
             get {
                 return ResourceManager.GetString("NewerVersionInstalled", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No supported game libraries detected.
+        /// </summary>
         internal static string NoGameLibraries {
             get {
                 return ResourceManager.GetString("NoGameLibraries", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Hotkeys: None.
+        /// </summary>
         internal static string NoHotkeys {
             get {
                 return ResourceManager.GetString("NoHotkeys", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No Display Profiles available.
+        /// </summary>
         internal static string NoProfiles {
             get {
                 return ResourceManager.GetString("NoProfiles", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to ✖ This display profile contains errors and cannot be applied..
+        /// </summary>
         internal static string ProfileCannotApply {
             get {
                 return ResourceManager.GetString("ProfileCannotApply", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to This Display Profile contains errors..
+        /// </summary>
         internal static string ProfileHasErrors {
             get {
                 return ResourceManager.GetString("ProfileHasErrors", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to ⚠ Your display profile may not apply as expected. ⚠.
+        /// </summary>
         internal static string ProfileMayNotApply {
             get {
                 return ResourceManager.GetString("ProfileMayNotApply", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The current Display configuration hasn&apos;t been saved as a Display Profile yet..
+        /// </summary>
         internal static string ProfileNotSaved {
             get {
                 return ResourceManager.GetString("ProfileNotSaved", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Display profile unavailable.
+        /// </summary>
         internal static string ProfileUnavailable {
             get {
                 return ResourceManager.GetString("ProfileUnavailable", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The display configuration will not be changed when this shortcut runs..
+        /// </summary>
         internal static string ProfileUnchanged {
             get {
                 return ResourceManager.GetString("ProfileUnchanged", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The release notes could not be displayed. You can use the changelog link below for more information..
+        /// </summary>
         internal static string ReleaseNotesDisplayFailed {
             get {
                 return ResourceManager.GetString("ReleaseNotesDisplayFailed", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Release notes for this update are not available locally. You can use the changelog link below for more information..
+        /// </summary>
         internal static string ReleaseNotesUnavailable {
             get {
                 return ResourceManager.GetString("ReleaseNotesUnavailable", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Rename Audio Profile.
+        /// </summary>
         internal static string RenameAudioProfile {
             get {
                 return ResourceManager.GetString("RenameAudioProfile", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Enter a new name for the Audio Profile:.
+        /// </summary>
         internal static string RenameAudioProfilePrompt {
             get {
                 return ResourceManager.GetString("RenameAudioProfilePrompt", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to &amp;Rename.
+        /// </summary>
         internal static string RenameButton {
             get {
                 return ResourceManager.GetString("RenameButton", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Rename To.
+        /// </summary>
         internal static string RenameTo {
             get {
                 return ResourceManager.GetString("RenameTo", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to rtf files (*.rtf)|*.rtf|All files (*.*)|*.*.
+        /// </summary>
         internal static string RtfFilter {
             get {
                 return ResourceManager.GetString("RtfFilter", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Save.
+        /// </summary>
         internal static string SaveButton {
             get {
                 return ResourceManager.GetString("SaveButton", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Save a DisplayMagician Support ZIP file.
+        /// </summary>
         internal static string SaveSupportZip {
             get {
                 return ResourceManager.GetString("SaveSupportZip", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Please select a game from the list below....
+        /// </summary>
         internal static string SelectGame {
             get {
                 return ResourceManager.GetString("SelectGame", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Select a message to view its content..
+        /// </summary>
         internal static string SelectMessage {
             get {
                 return ResourceManager.GetString("SelectMessage", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to ✖ Your shortcut cannot run. ✖.
+        /// </summary>
         internal static string ShortcutCannotRun {
             get {
                 return ResourceManager.GetString("ShortcutCannotRun", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to ⚠ Your shortcut may not run as expected. ⚠.
+        /// </summary>
         internal static string ShortcutMayNotRun {
             get {
                 return ResourceManager.GetString("ShortcutMayNotRun", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Starting update....
+        /// </summary>
         internal static string StartingUpdate {
             get {
                 return ResourceManager.GetString("StartingUpdate", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Executables (*.exe; *.com; *.ps1; *.bat; *.cmd)|*.exe; *.com; *.ps1; *.bat; *.cmd|All files (*.*)|*.*.
+        /// </summary>
         internal static string StopProgramFilter {
             get {
                 return ResourceManager.GetString("StopProgramFilter", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to &amp;Update Now.
+        /// </summary>
         internal static string UpdateNow {
             get {
                 return ResourceManager.GetString("UpdateNow", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No wallpaper saved.
+        /// </summary>
         internal static string WallpaperMissing {
             get {
                 return ResourceManager.GetString("WallpaperMissing", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Saved Pictures (unique per display).
+        /// </summary>
         internal static string WallpaperPictures {
             get {
                 return ResourceManager.GetString("WallpaperPictures", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Slideshow (same on all displays).
+        /// </summary>
         internal static string WallpaperSlideshow {
             get {
                 return ResourceManager.GetString("WallpaperSlideshow", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Solid Colour (same on all displays).
+        /// </summary>
         internal static string WallpaperSolid {
             get {
                 return ResourceManager.GetString("WallpaperSolid", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Windows Spotlight (same on all displays).
+        /// </summary>
         internal static string WallpaperSpotlight {
             get {
                 return ResourceManager.GetString("WallpaperSpotlight", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Unknown wallpaper type.
+        /// </summary>
         internal static string WallpaperUnknown {
             get {
                 return ResourceManager.GetString("WallpaperUnknown", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Zip Files(*.zip)| *.zip | All files(*.*) | *.*.
+        /// </summary>
         internal static string ZipFilter {
             get {
                 return ResourceManager.GetString("ZipFilter", resourceCulture);
