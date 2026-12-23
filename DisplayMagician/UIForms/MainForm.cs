@@ -73,6 +73,8 @@ namespace DisplayMagician.UIForms
             notifyIcon.Icon = Icon;
             btn_setup_display_profiles.Parent = splitContainer1.Panel1;
             btn_setup_game_shortcuts.Parent = splitContainer1.Panel2;
+            lbl_version.TextChanged += ResizeVersionLabel;
+            lbl_version.DpiChangedAfterParent += ResizeVersionLabel;
             lbl_version.Text = string.Format(lbl_version.Text, Program.AppVersion);
 
             // Update the message count on the Messages button to reflect any unread messages
@@ -176,6 +178,13 @@ namespace DisplayMagician.UIForms
                 Program.AppDonationSettings.LastDonationFormDate = DateTime.UtcNow;
                 Program.AppDonationSettings.SaveSettings();
             }
+        }
+
+        private void ResizeVersionLabel(object sender, EventArgs e)
+        {
+            // Keep AutoSize off during Designer layout and preserve the bottom-left corner.
+            Size size = lbl_version.GetPreferredSize(Size.Empty);
+            lbl_version.SetBounds(lbl_version.Left, lbl_version.Bottom - size.Height, size.Width, size.Height);
         }
 
         private void ResizeDonateLabel()
