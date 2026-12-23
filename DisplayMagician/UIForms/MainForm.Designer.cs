@@ -35,7 +35,6 @@ namespace DisplayMagician.UIForms
             btn_exit = new System.Windows.Forms.Button();
             pb_game_shortcut = new System.Windows.Forms.PictureBox();
             notifyIcon = new System.Windows.Forms.NotifyIcon(components);
-            displayChangeTimer = new System.Windows.Forms.Timer(components);
             mainContextMenuStrip = new System.Windows.Forms.ContextMenuStrip(components);
             toolStripMenuItemHeading = new System.Windows.Forms.ToolStripMenuItem();
             toolStripSeparator = new System.Windows.Forms.ToolStripSeparator();
@@ -48,6 +47,7 @@ namespace DisplayMagician.UIForms
             shortcutToolStripSeparator = new System.Windows.Forms.ToolStripSeparator();
             toolStripSeparator1 = new System.Windows.Forms.ToolStripSeparator();
             exitToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            displayChangeTimer = new System.Windows.Forms.Timer(components);
             ((System.ComponentModel.ISupportInitialize)splitContainer1).BeginInit();
             splitContainer1.Panel1.SuspendLayout();
             splitContainer1.Panel2.SuspendLayout();
@@ -303,21 +303,19 @@ namespace DisplayMagician.UIForms
             exitToolStripMenuItem.Name = "exitToolStripMenuItem";
             resources.ApplyResources(exitToolStripMenuItem, "exitToolStripMenuItem");
             exitToolStripMenuItem.Click += exitToolStripMenuItem_Click;
-            //
+            // 
             // displayChangeTimer
-            //
+            // 
             displayChangeTimer.Interval = 500;
             displayChangeTimer.Tick += displayChangeTimer_Tick;
             // 
             // MainForm
             // 
             resources.ApplyResources(this, "$this");
-            AutoSize = false;
             AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
             Controls.Add(splitContainer1);
             MaximizeBox = false;
             Name = "MainForm";
-            ShowIcon = true;
             SizeGripStyle = System.Windows.Forms.SizeGripStyle.Hide;
             Activated += MainForm_Activated;
             Load += MainForm_Load;
