@@ -158,10 +158,10 @@ namespace DisplayMagician
                 json => ProgramSettings.ReadSettings(json), preserveBackup: true);
 
             string summary = "Your settings were migrated and incompatible settings from the legacy configuration, such as hotkeys, were removed. A settings backup is in the DisplayMagician data folder.";
-            if (shortcutsMigrated)
-                summary += " Shortcuts were migrated to the latest version and their audio profile assignments were reset. Reassign any display profiles marked missing in the Game Shortcut Library and check your audio settings.";
             if (profilesRetired)
                 summary += " Your Display Profiles were removed as they are incompatible with this version of DisplayMagician and they will need to be recreated. Update your Game Shortcuts with the new Display Profiles once you have created them.";
+            if (shortcutsMigrated)
+                summary += " Shortcuts were migrated to the latest version and their audio profile assignments were reset. Edit the Game Shortcuts to make sure that they use valid Display Profiles and audio settings.";
             notices.Add(new MigrationNotice("Your DisplayMagician data was migrated", summary));
             return new MigrationResult(MigrationStatus.Success, notices: notices);
         }
