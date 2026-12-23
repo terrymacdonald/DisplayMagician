@@ -48,6 +48,10 @@ namespace DisplayMagicianShared.NVIDIA
                     SharedLogger.logger.Debug($"NVIDIA_MOSAIC_CONFIG/Equals: The IsMosaicEnabled fields don't match!");
                     return false;
                 }
+                // NVAPI can retain the previous Surround topology and bezel overlap after it is disabled.
+                if (!IsMosaicEnabled)
+                    return true;
+
                 if (!MosaicCurrentTopo.Equals(other.MosaicCurrentTopo))
                 {
                     SharedLogger.logger.Debug($"NVIDIA_MOSAIC_CONFIG/Equals: The MosaicCurrentTopo structs don't match!");
@@ -101,7 +105,9 @@ namespace DisplayMagicianShared.NVIDIA
 
         public override int GetHashCode()
         {
-            return (IsMosaicEnabled, MosaicCurrentTopo, MosaicGridTopologies).GetHashCode();
+            return IsMosaicEnabled
+                ? (IsMosaicEnabled, MosaicCurrentTopo, MosaicGridTopologies).GetHashCode()
+                : IsMosaicEnabled.GetHashCode();
         }
         public static bool operator ==(NVIDIA_MOSAIC_CONFIG lhs, NVIDIA_MOSAIC_CONFIG rhs) => lhs.Equals(rhs);
 

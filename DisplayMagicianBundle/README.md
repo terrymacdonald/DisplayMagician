@@ -4,7 +4,7 @@ This WiX Burn project creates the end-user `DisplayMagicianSetup` bootstrapper. 
 
 ## Set up a Windows development machine
 
-Install Visual Studio with the .NET desktop development workload and a Windows SDK. The build script locates Visual Studio MSBuild. Run the commands below from the repository root in PowerShell.
+Install Visual Studio with the .NET desktop development workload. Setup checks for the x64 Windows SDK packaging tools (MakeAppx, MakePri and SignTool) and offers to install the Windows 11 SDK via WinGet if needed. The build script locates Visual Studio MSBuild. Run the commands below from the repository root in PowerShell.
 
 On a new machine, open PowerShell as administrator and run the setup script. Setup prepares the local tooling and developer signing, downloads the Microsoft-signed .NET Desktop Runtime 10 installer, and writes the local runtime configuration for WiX.
 

@@ -4,7 +4,8 @@
     One-time developer setup for DisplayMagician code signing and tooling.
 
 .DESCRIPTION
-    This script:
+    This script checks the .NET and Windows SDKs and offers to install missing SDKs via WinGet.
+    It then:
       1. Installs WiX Toolset v7.0.0 dotnet global tool
       2. Installs ImageMagick portable into the repository-local .tools folder
       3. Restores WiX NuGet SDK packages into the local cache
@@ -37,7 +38,7 @@ Write-Host ""
 function Initialize-DotNetSdk {
     # Handle expected native exit codes ourselves in PowerShell 5.1 and 7.
     $PSNativeCommandUseErrorActionPreference = $false
-    $manualInstall = 'Install a compatible Windows SDK from https://dotnet.microsoft.com/download/dotnet/10.0, then open a new PowerShell window and rerun this script.'
+    $manualInstall = 'Install a compatible .NET SDK from https://dotnet.microsoft.com/download/dotnet/10.0, then open a new PowerShell window and rerun this script.'
 
     Push-Location -LiteralPath $PSScriptRoot
     try {
@@ -97,6 +98,47 @@ function Initialize-DotNetSdk {
 }
 
 Initialize-DotNetSdk
+
+function Initialize-WindowsSdk {
+    $PSNativeCommandUseErrorActionPreference = $false
+    $findSdk = Join-Path $PSScriptRoot 'BuildScripts\Find-WindowsSdkBin.ps1'
+    $tools = & $findSdk
+    if ($tools) { return $tools }
+
+    $manualInstall = 'Install or repair the Windows 11 SDK in Visual Studio Installer (Individual components), then rerun this script.'
+    Write-Warning 'No Windows SDK with x64 MakeAppx, MakePri and SignTool was found.'
+    $winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $winget) {
+        throw "WinGet is unavailable. $manualInstall"
+    }
+    try {
+        $consent = Read-Host 'Install the Windows 11 SDK (10.0.26100) using WinGet? [y/N]'
+    } catch {
+        throw "This session cannot prompt for Windows SDK installation. $manualInstall"
+    }
+    if ([string]::IsNullOrWhiteSpace($consent) -or $consent.Trim() -notmatch '^(y|yes)$') {
+        throw "Windows SDK installation skipped. $manualInstall"
+    }
+
+    # The SDK bootstrapper supplies x64 tools regardless of its own process architecture.
+    try {
+        & $winget.Path install --id Microsoft.WindowsSDK.10.0.26100 --exact --source winget | Out-Host
+    } catch {
+        throw "Could not run WinGet: $($_.Exception.Message) $manualInstall"
+    }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Windows SDK installation failed (WinGet exit code $LASTEXITCODE). $manualInstall"
+    }
+    $tools = & $findSdk
+    if (-not $tools) {
+        throw "WinGet finished but the x64 Windows SDK tools are still missing. $manualInstall"
+    }
+    return $tools
+}
+
+Write-Host 'Checking Windows SDK packaging tools...'
+$windowsSdkBin = Initialize-WindowsSdk
+Write-Host "  Using Windows SDK tools: $windowsSdkBin" -ForegroundColor Green
 
 # ---------------------------------------------------------------------------
 # 1. Install WiX Toolset v7.0.0 dotnet global tool
@@ -655,6 +697,7 @@ Write-Host "You can now build DisplayMagicianPackage or DisplayMagicianBundle in
 Write-Host "and the MSIX identity package will be packed and signed automatically."
 Write-Host ""
 Write-Host "Tools installed:" -ForegroundColor White
+Write-Host "  Windows SDK x64 packaging tools ($windowsSdkBin)"
 Write-Host "  WiX Toolset v$requiredWixVersion (dotnet global tool)"
 Write-Host "  ImageMagick $imageMagickVersion portable ($imageMagickToolDir)"
 Write-Host "  HeatWave VS extension (.wixproj support in Visual Studio)"

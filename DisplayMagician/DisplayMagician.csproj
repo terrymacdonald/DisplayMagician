@@ -22,10 +22,8 @@
     <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
 	<UseWindowsForms>true</UseWindowsForms>
     <UseWPF>true</UseWPF>
-	<GenerateResourceDesigner>true</GenerateResourceDesigner>
     <ImportWindowsDesktopTargets>true</ImportWindowsDesktopTargets>
 	  <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
-	  <GenerateResourceDesigner>true</GenerateResourceDesigner>
 	  <EnableWinFormsAnalyzers>true</EnableWinFormsAnalyzers>
 	  <UseWinForms>true</UseWinForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
@@ -83,11 +81,6 @@
   <ItemGroup>
     <Compile Update="HotkeySelector.cs">
       <SubType>Component</SubType>
-    </Compile>
-    <Compile Update="Properties\Resources.Designer.cs">
-      <DesignTime>True</DesignTime>
-      <AutoGen>True</AutoGen>
-      <DependentUpon>Resources.resx</DependentUpon>
     </Compile>
     <Compile Update="UIForms\AudioProfileNameForm.cs">
       <SubType>Form</SubType>
@@ -214,8 +207,10 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Properties\Resources.resx">
-      <Generator>ResXFileCodeGenerator</Generator>
-      <LastGenOutput>Resources.Designer.cs</LastGenOutput>
+      <StronglyTypedLanguage>C#</StronglyTypedLanguage>
+      <StronglyTypedClassName>Resources</StronglyTypedClassName>
+      <StronglyTypedNamespace>$(RootNamespace).Properties</StronglyTypedNamespace>
+      <StronglyTypedFileName>$(IntermediateOutputPath)Resources.Designer.cs</StronglyTypedFileName>
     </EmbeddedResource>
     <EmbeddedResource Include="UIForms\AudioAccessPermissionForm.resx" />
     <EmbeddedResource Include="UIForms\AudioApplyFailureForm.resx" />
@@ -314,4 +309,7 @@
 		</ItemGroup>
 	</Target>
 
+  <!-- Visual Studio's design-time Compile skips the normal resource generation step. -->
+  <Target Name="PrepareDesignTimeResources" BeforeTargets="CoreCompile"
+          Condition="'$(DesignTimeBuild)' == 'true'" DependsOnTargets="PrepareResources" />
 </Project>

@@ -7,7 +7,7 @@ Use this guide when progressing a change build from a local build to the stable 
 ## 1. Develop and package locally
 
 ### 1.1 Preparing the development environment
-Work in the DisplayMagician repository root on the release branch, e.g. `release-3.0.0`. Install Visual Studio with the .NET desktop development workload and Windows SDK. On a new machine, open PowerShell as administrator and run:
+Work in the DisplayMagician repository root on the release branch, e.g. `release-3.0.0`. Install Visual Studio with the .NET desktop development workload. Setup offers to install the Windows 11 SDK via WinGet if no complete x64 packaging toolset is available. On a new machine, open PowerShell as administrator and run:
 
 ```powershell
 .\prepare_displaymagician.ps1

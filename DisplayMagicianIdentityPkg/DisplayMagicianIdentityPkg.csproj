@@ -17,38 +17,24 @@
     <PackagesOutputDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\DisplayMagicianPackage\Packages'))</PackagesOutputDir>
     <IdentityMsixPath>$(PackagesOutputDir)\DisplayMagicianIdentityPkg.msix</IdentityMsixPath>
 
-    <!-- Locate the Windows SDK bin directory via registry (works on any machine) -->
-    <WindowsKitRoot>$([MSBuild]::GetRegistryValueFromView(
-        'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows Kits\Installed Roots',
-        'KitsRoot10',
-        null,
-        RegistryView.Registry32,
-        RegistryView.Default))</WindowsKitRoot>
-    <!-- WindowsKitBinDir and tool paths are resolved in the Build target after globbing SDK versions -->
   </PropertyGroup>
 
   <!-- ─────────────────────────────────────────────────────────────────────── -->
   <Target Name="BuildMsix" AfterTargets="Build">
 
-    <!-- Resolve highest installed Windows 10 SDK version via PowerShell -->
-    <Exec Command="powershell -NoProfile -Command &quot;(Get-ChildItem '$(WindowsKitRoot)bin' -Filter '10.*' -Directory | Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName)&quot;"
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\BuildScripts\Find-WindowsSdkBin.ps1&quot;"
           ConsoleToMsBuild="true">
-      <Output TaskParameter="ConsoleOutput" PropertyName="WindowsKitVersionDir" />
+      <Output TaskParameter="ConsoleOutput" PropertyName="WindowsKitBinDir" />
     </Exec>
+    <Error Condition="'$(WindowsKitBinDir)' == ''"
+           Text="No Windows SDK with x64 MakeAppx, MakePri and SignTool was found. Run prepare_displaymagician.ps1 to install the Windows 11 SDK." />
     <PropertyGroup>
-      <WindowsKitBinDir>$(WindowsKitVersionDir.Trim())\x64</WindowsKitBinDir>
       <MakeAppxExe>$(WindowsKitBinDir)\makeappx.exe</MakeAppxExe>
       <MakePriExe>$(WindowsKitBinDir)\makepri.exe</MakePriExe>
       <SignToolExe>$(WindowsKitBinDir)\signtool.exe</SignToolExe>
     </PropertyGroup>
 
     <MakeDir Directories="$(PackagesOutputDir)" />
-
-    <!-- Validate makeappx is reachable -->
-    <Error Condition="!Exists('$(MakeAppxExe)')"
-           Text="makeappx.exe not found at '$(MakeAppxExe)'. Install the Windows 10 SDK." />
-    <Error Condition="!Exists('$(MakePriExe)')"
-           Text="makepri.exe not found at '$(MakePriExe)'. Install the Windows 10 SDK." />
 
     <!-- Stage only the files that belong in the MSIX into a clean temp directory -->
     <PropertyGroup>
