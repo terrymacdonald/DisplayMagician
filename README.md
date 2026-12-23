@@ -19,7 +19,7 @@ The latest version of this application is available for download via the [releas
 
 <p align="center"><a href="https://github.com/terrymacdonald/DisplayMagician/releases/latest"><img src="READMEAssets/gh-download.png"/></a></p>
 
-> [!IMPORTANT]
+> **IMPORTANT:**
 > DisplayMagician v3.0.0 and later versions have completely brand new video libraries written from scratch. They can handle multiple video cards at once from different manufacturers and should be able to correctly detect and apply settings that didn't work in previous versions of DisplayMagician. If you had problems with previous versions I would advise you to try again with this new version of DisplayMagician.
 
 ## What it does
@@ -113,7 +113,7 @@ Otherwise, feel free to perform the steps shown below to get started:
 
 1. Download the latest [DisplayMagicianSetup_v.exe](https://github.com/terrymacdonald/DisplayMagician/releases/latest) from the list of DisplayMagician releases (expand the Assets section and download the exe file).
 1. Install 'DisplayMagician' by doubleclicking the exe file you just downloaded. Follow the instructions that you are shown.
-  * Important: If you are one of the first people to download a new version of DisplayMagician, you might see a Microsoft Defender Smart Screen warning when you run the installer. Please [read these instructions to install DisplayMagician](Docs/MS_DEFENDER_SMART_SCREEN.md).
+   * Important: If you are one of the first people to download a new version of DisplayMagician, you might see a Microsoft Defender Smart Screen warning when you run the installer. Please [read these instructions to proceed through the Smart Screen warning and  install DisplayMagician](Docs/MS_DEFENDER_SMART_SCREEN.md).
 1. DisplayMagician will start after the installer closes.
 1. The main DisplayMagician window will open.
 1. Click on the 'Display Profiles' button to open the Display Profiles window. The Display Profiles window will show the current display layout. 
