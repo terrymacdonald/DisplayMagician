@@ -99,9 +99,6 @@ namespace DisplayMagician.UIForms
                 cb_minimise_notification_area.Checked = true;
                 // Change the exit_button text to say 'Close'
                 btn_exit.Text = Properties.Resources.CloseButton;
-
-                if (Program.AppProgramSettings.ShowMinimiseMessageInActionCenter)
-                    Utils.ShowMinimisedNotification();
             }
             else
             {

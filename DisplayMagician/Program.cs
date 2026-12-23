@@ -713,6 +713,7 @@ namespace DisplayMagician {
             });
 
             logger.Trace($"Program/Main: Preparing the ChangeProfile command...");
+            bool preserveProfileNotification = false;
 
             // This is the ChangeProfile command
             app.Command(DisplayMagicianStartupAction.ChangeProfile.ToString(), (runProfileCmd) =>
@@ -761,6 +762,8 @@ namespace DisplayMagician {
                     {
                         logger.Trace($"Program/Main: Starting the RunProfile process with Profile UUID {argumentProfile.Value.ToString()}.");
                         ERRORLEVEL errLevel = RunProfile(argumentProfile.Value);
+                        // Both applied and already-active profiles report their result via a toast.
+                        preserveProfileNotification = errLevel == ERRORLEVEL.OK;
                         logger.Trace($"Program/Main: Deregistering DisplayMagician with Windows.");
                         DeRegisterDisplayMagicianWithWindows();
                         logger.Trace($"Program/Main: Returning errorlevel {errLevel} to the calling function.");
@@ -865,7 +868,7 @@ namespace DisplayMagician {
                 {
                     foreach (string myArg in app.RemainingArguments)
                     {
-                        if (myArg.Equals("-ToastActivated"))
+                        if (string.Equals(myArg, "-ToastActivated", StringComparison.OrdinalIgnoreCase))
                         {
                             logger.Debug($"Program/Main: We were started by the user clicking on a Windows Toast");
                             Program.AppToastActivated = true;
@@ -953,9 +956,11 @@ namespace DisplayMagician {
 
             if (!IsWindowsSessionEnding)
             {
-                logger.Trace($"Program/Main: Clearing all previous windows toast notifications as they aren't needed any longer");
-                // Remove all the notifications we have set as they don't matter now!
-                ToastNotificationManagerCompat.History.Clear();
+                if (!preserveProfileNotification)
+                {
+                    logger.Trace("Program/Main: Clearing DisplayMagician notifications on shutdown.");
+                    ToastNotificationManagerCompat.History.Clear();
+                }
 
                 try
                 {
@@ -1076,6 +1081,10 @@ namespace DisplayMagician {
                 // once the main window can receive focus. A minimized startup has no shown form.
                 if (AppProgramSettings.MinimiseOnStart && AppProgramSettings.ShowSplashScreen && AppSplashScreen != null && !AppSplashScreen.Disposing && !AppSplashScreen.IsDisposed)
                     AppSplashScreen.Invoke(new Action(() => AppSplashScreen.Close()));
+
+                // A notification click already has its own action to perform.
+                if (!AppToastActivated && AppProgramSettings.MinimiseOnStart && AppProgramSettings.ShowMinimiseMessageInActionCenter)
+                    Utils.ShowMinimisedNotification();
 
                 // Run the program with normal startup
                 Application.Run(AppMainForm);                

@@ -2288,9 +2288,6 @@ namespace DisplayMagician
                 ReleaseMonitoringResources();
             }
 
-            if (Program.AppProgramSettings.MinimiseOnStart && Program.AppProgramSettings.ShowStatusMessageInActionCenter)
-                Utils.ShowMinimisedNotification(suppressPopup: true);
-
             bool restored = FinishShortcut(gameFinished: true);
 
             // And finally run the stop program we have
