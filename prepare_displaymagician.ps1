@@ -12,7 +12,7 @@
       4. Installs the HeatWave VS extension (.wixproj support in Visual Studio)
       5. Creates a self-signed code-signing certificate (CN=LittleBitBig)
       6. Stores the PFX in a developer certificate folder outside the app data
-      7. Imports the certificate into LocalMachine\TrustedPeople so Windows
+      7. Imports only the public certificate into LocalMachine\TrustedPeople so Windows
          trusts the signed MSIX identity package on this machine
       8. Writes SigningConfig.props so MSBuild can sign the MSIX during build
 
@@ -22,8 +22,8 @@
 .NOTES
     Run once per developer machine, or whenever you need a new certificate.
     Re-running is safe - existing entries are detected and skipped.
-    Administrator rights are required to trust a self-signed certificate in
-    LocalMachine\TrustedPeople for MSIX registration.
+    Run as your normal user. Windows requests administrator approval only
+    if the signing certificate needs to be added to LocalMachine\TrustedPeople.
 #>
 
 
@@ -142,8 +142,8 @@ Write-Host ""
 # ---------------------------------------------------------------------------
 # 2. Install ImageMagick portable for deterministic branding asset generation
 # ---------------------------------------------------------------------------
-$imageMagickVersion = '7.1.2-31'
-$imageMagickArchiveUrl = "https://download.imagemagick.org/archive/binaries/ImageMagick-$imageMagickVersion-portable-Q8-x64.7z"
+$imageMagickVersion = '7.1.2-38'
+$imageMagickArchiveUrl = "https://github.com/ImageMagick/ImageMagick/releases/download/$imageMagickVersion/ImageMagick-$imageMagickVersion-portable-Q8-x64.7z"
 $imageMagickToolDir = Join-Path $PSScriptRoot '.tools\ImageMagick'
 $imageMagickExe = Join-Path $imageMagickToolDir 'magick.exe'
 $imageMagickVersionFile = Join-Path $imageMagickToolDir 'version.txt'
@@ -414,14 +414,12 @@ Write-Host ""
 # 5. Choose a secure password (typed hidden, confirmed)
 # ---------------------------------------------------------------------------
 if ($pfxExists) {
-    # We still need the password to import the existing PFX into the cert store
     Write-Host "Enter the password for the existing PFX file."
-    Write-Host "  (needed to import the certificate into the trust store)" -ForegroundColor Yellow
     Write-Host ""
     $password = Read-Host "  PFX password" -AsSecureString
 } else {
     Write-Host "Choose a password to protect the new PFX file."
-    Write-Host "  The password is never stored in plain text anywhere." -ForegroundColor Yellow
+    Write-Host "  The password will be stored in plain text in the local SigningConfig.props for MSBuild." -ForegroundColor Yellow
     Write-Host ""
     do {
         $password  = Read-Host "  Enter PFX password" -AsSecureString
@@ -514,17 +512,37 @@ Write-Host ""
 # ---------------------------------------------------------------------------
 # 8. Import certificate into LocalMachine\TrustedPeople
 # ---------------------------------------------------------------------------
-$alreadyTrusted = Get-ChildItem Cert:\LocalMachine\TrustedPeople -ErrorAction SilentlyContinue |
-    Where-Object { $_.Thumbprint -eq $cert.Thumbprint }
+$trustedCertPath = "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)"
 
-if ($alreadyTrusted) {
+if (Test-Path -LiteralPath $trustedCertPath) {
     Write-Host "Certificate already present in LocalMachine\TrustedPeople - skipping import." -ForegroundColor Green
 } else {
-    Write-Host "Importing certificate into LocalMachine\TrustedPeople so Windows trusts the signed MSIX..."
-    Import-PfxCertificate `
-        -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' `
-        -FilePath $pfxPath `
-        -Password $password | Out-Null
+    Write-Host "Approve the administrator prompt to trust the public signing certificate in LocalMachine\TrustedPeople."
+    # Pass only DER certificate bytes to the elevated process, never the PFX or password.
+    $publicCert = [Convert]::ToBase64String($cert.RawData)
+    $importCommand = @"
+`$ErrorActionPreference = 'Stop'
+`$certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String('$publicCert'))
+`$store = [System.Security.Cryptography.X509Certificates.X509Store]::new('TrustedPeople', 'LocalMachine')
+try {
+    `$store.Open('ReadWrite')
+    `$store.Add(`$certificate)
+} finally {
+    `$store.Close()
+    `$certificate.Dispose()
+}
+"@
+    $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($importCommand))
+    try {
+        $import = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
+            -ArgumentList '-NoProfile', '-NonInteractive', '-EncodedCommand', $encodedCommand `
+            -Verb RunAs -Wait -PassThru
+    } catch {
+        throw "Could not start certificate trust setup. Rerun the script and approve the administrator prompt. $($_.Exception.Message)"
+    }
+    if ($import.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $trustedCertPath)) {
+        throw "Could not trust certificate $($cert.Thumbprint) in LocalMachine\TrustedPeople (exit code $($import.ExitCode)). Check administrator permissions and certificate policy."
+    }
     Write-Host "  Imported." -ForegroundColor Green
 }
 Write-Host ""
