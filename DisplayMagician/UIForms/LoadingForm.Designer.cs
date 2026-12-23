@@ -36,11 +36,11 @@ namespace DisplayMagician.UIForms
             // 
             // lbl_title
             // 
-            lbl_title.Anchor = System.Windows.Forms.AnchorStyles.None;
             lbl_title.BackColor = System.Drawing.Color.Black;
+            lbl_title.Dock = System.Windows.Forms.DockStyle.Top;
             lbl_title.Font = new System.Drawing.Font("Microsoft Sans Serif", 12F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, 0);
             lbl_title.ForeColor = System.Drawing.Color.White;
-            lbl_title.Location = new System.Drawing.Point(40, 40);
+            lbl_title.Location = new System.Drawing.Point(33, 39);
             lbl_title.Margin = new System.Windows.Forms.Padding(55, 0, 55, 0);
             lbl_title.Name = "lbl_title";
             lbl_title.Size = new System.Drawing.Size(554, 60);
@@ -51,10 +51,10 @@ namespace DisplayMagician.UIForms
             // 
             // lbl_description
             // 
-            lbl_description.Anchor = System.Windows.Forms.AnchorStyles.None;
             lbl_description.BackColor = System.Drawing.Color.WhiteSmoke;
+            lbl_description.Dock = System.Windows.Forms.DockStyle.Top;
             lbl_description.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
-            lbl_description.Location = new System.Drawing.Point(40, 100);
+            lbl_description.Location = new System.Drawing.Point(33, 99);
             lbl_description.Margin = new System.Windows.Forms.Padding(55, 0, 55, 0);
             lbl_description.Name = "lbl_description";
             lbl_description.Size = new System.Drawing.Size(554, 75);
@@ -67,6 +67,7 @@ namespace DisplayMagician.UIForms
             // 
             AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
             AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
+            AutoSize = true;
             BackgroundImage = (System.Drawing.Image)resources.GetObject("$this.BackgroundImage");
             BackgroundImageLayout = System.Windows.Forms.ImageLayout.Stretch;
             ClientSize = new System.Drawing.Size(620, 213);
@@ -76,10 +77,9 @@ namespace DisplayMagician.UIForms
             FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedSingle;
             Margin = new System.Windows.Forms.Padding(55, 19, 55, 19);
             MaximizeBox = false;
-            MaximumSize = new System.Drawing.Size(804, 403);
             MinimizeBox = false;
-            MinimumSize = new System.Drawing.Size(598, 219);
             Name = "LoadingForm";
+            Padding = new System.Windows.Forms.Padding(33, 39, 33, 39);
             ShowIcon = true;
             ShowInTaskbar = false;
             StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
