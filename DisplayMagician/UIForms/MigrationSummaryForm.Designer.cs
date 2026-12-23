@@ -28,9 +28,10 @@ namespace DisplayMagician.UIForms
             // 
             // lbl_heading
             // 
+            lbl_heading.Anchor = System.Windows.Forms.AnchorStyles.Top;
             lbl_heading.AutoSize = true;
             lbl_heading.BackColor = System.Drawing.Color.Black;
-            lbl_heading.Font = new System.Drawing.Font("Microsoft Sans Serif", 6F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, 0);
+            lbl_heading.Font = new System.Drawing.Font("Microsoft Sans Serif", 12F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, 0);
             lbl_heading.ForeColor = System.Drawing.Color.White;
             lbl_heading.Location = new System.Drawing.Point(153, 18);
             lbl_heading.Name = "lbl_heading";
@@ -68,11 +69,10 @@ namespace DisplayMagician.UIForms
             btn_close.BackColor = System.Drawing.Color.Black;
             btn_close.DialogResult = System.Windows.Forms.DialogResult.OK;
             btn_close.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            btn_close.Font = new System.Drawing.Font("Microsoft Sans Serif", 4.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             btn_close.ForeColor = System.Drawing.Color.White;
-            btn_close.Location = new System.Drawing.Point(465, 412);
+            btn_close.Location = new System.Drawing.Point(465, 410);
             btn_close.Name = "btn_close";
-            btn_close.Size = new System.Drawing.Size(88, 27);
+            btn_close.Size = new System.Drawing.Size(88, 31);
             btn_close.TabIndex = 2;
             btn_close.Text = "&Close";
             btn_close.UseVisualStyleBackColor = false;
@@ -89,7 +89,7 @@ namespace DisplayMagician.UIForms
             Controls.Add(web_summary);
             Controls.Add(rtb_summary);
             Controls.Add(lbl_heading);
-            Font = new System.Drawing.Font("Microsoft Sans Serif", 4.5F);
+            Font = new System.Drawing.Font("Microsoft Sans Serif", 9F);
             MaximizeBox = false;
             MinimizeBox = false;
             MinimumSize = new System.Drawing.Size(425, 224);
