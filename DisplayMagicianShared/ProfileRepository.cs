@@ -1481,7 +1481,7 @@ namespace DisplayMagicianShared
             finally
             {
                 _userChangingProfiles = false;
-                // Even a cancelled or unverified apply can have changed the desktop.
+                // Even a cancelled or unverified apply can have changed the desktop. 
                 if (applyLayout)
                 {
                     try
