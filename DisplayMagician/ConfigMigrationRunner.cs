@@ -148,7 +148,7 @@ namespace DisplayMagician
             {
                 logger.Error(ex, $"ConfigMigrationRunner/MigrateLegacySettings: Could not migrate {shortcutsFileName}.");
                 notices.Add(new MigrationNotice("Some game shortcuts could not be migrated",
-                    "DisplayMagician kept the shortcut file. Restore a valid shortcut backup if the Game Shortcuts library cannot open."));
+                    "DisplayMagician was not able to migrate your Game Shortcuts. You may need to create a new Game Shortcut JSON file if the Game Shortcuts library does not open."));
             }
 
             bool profilesRetired = ProfileRepository.RetireLegacyDisplayProfiles();
@@ -157,11 +157,11 @@ namespace DisplayMagician
             AtomicFile.WriteAllText(settingsFileName, settingsFile.ToString(Formatting.None), AtomicFile.JsonEncoding,
                 json => ProgramSettings.ReadSettings(json), preserveBackup: true);
 
-            string summary = "Your settings were migrated and legacy hotkeys were removed. A settings backup is in the DisplayMagician data folder.";
+            string summary = "Your settings were migrated and incompatible settings from the legacy configuration, such as hotkeys, were removed. A settings backup is in the DisplayMagician data folder.";
             if (shortcutsMigrated)
-                summary += " Legacy shortcuts were migrated and their audio profile assignments were reset. Reassign any display profiles marked missing in the Game Shortcut Library.";
+                summary += " Shortcuts were migrated to the latest version and their audio profile assignments were reset. Reassign any display profiles marked missing in the Game Shortcut Library and check your audio settings.";
             if (profilesRetired)
-                summary += " Legacy display profiles were backed up and need to be recreated.";
+                summary += " Your Display Profiles were removed as they are incompatible with this version of DisplayMagician and they will need to be recreated. Update your Game Shortcuts with the new Display Profiles once you have created them.";
             notices.Add(new MigrationNotice("Your DisplayMagician data was migrated", summary));
             return new MigrationResult(MigrationStatus.Success, notices: notices);
         }
