@@ -2,8 +2,20 @@
 
 Massive thanks to the people who were generous enough to donate towards the DisplayMagician work. It takes a lot of work to operate DisplayMagician, and incredible people like this help me maintain enthusiasim!
 
-* Nigel-CY (Thanks for the monthly donation!)
-* zaneyard (Thanks for the monthly donation!)
+* corkyhat-stack (Thanks for the monthly donation!)
+* Dream2Drive (Thanks for the one-time donation!)
+* sync0394 (Thanks for the one-time donation!)
+* Rhonista (Thanks for the one-time donation!)
+* lchalaca (Thanks for the one-time donation!)
+* clestep-star (Thanks for the one-time donation!)
+* ValentinMelnikov (Thanks for the one-time donation!)
+* zonggen-source (Thanks for the one-time donation!)
+* BenJay84 (Thanks for the one-time donation!)
+* SAW27 (Thanks for the one-time donation!)
+* cbras1980 (Thanks for the one-time donation!)
+* MikyThatMona (Thanks for the one-time donation!)
+* nibeaos9 (Thanks for the one-time donation!)
+* zaneyard (Thanks for the one-time donation!)
 * weidercs (Thanks for the monthly donation!)
 * KristianLeRoyLNES (Thanks for the one-time donation!)
 * jonathanprl (Thanks for the monthly donation!)
