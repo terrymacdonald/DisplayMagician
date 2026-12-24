@@ -193,7 +193,7 @@ namespace DisplayMagician.UIForms
 
             return $"<!DOCTYPE html><html><head><meta charset='utf-8'>"
                 + $"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src https://{MediaHost}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
-                + "<style>body{font-family:'Segoe UI',sans-serif;padding:20px;line-height:1.45;color:#1a1a1a;}"
+                + "<style>html,body{background-color:#fff!important;}body{font-family:'Segoe UI',sans-serif;padding:20px;line-height:1.45;color:#1a1a1a;}"
                 + "pre{background:#f4f4f4;padding:10px;overflow:auto;} code{font-family:Consolas,monospace;}"
                 + "table{border-collapse:collapse;} th,td{border:1px solid #ddd;padding:6px 8px;} img{max-width:100%;}</style></head>"
                 + $"<body>{html}</body></html>";
