@@ -29,26 +29,45 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
 
-      - name: Verify the published release is from main
-        if: github.event_name == 'release'
+      - name: Check whether to update the catalogue
+        id: eligibility
         env:
+          EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          git fetch origin main --tags --force
-          git merge-base --is-ancestor "refs/tags/$RELEASE_TAG" origin/main
+          if [ "$EVENT_NAME" != "release" ]; then
+            echo "eligible=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git fetch origin main:refs/remotes/origin/main --tags --force
+          tag_commit="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
+          if git merge-base --is-ancestor "$tag_commit" refs/remotes/origin/main; then
+            echo "eligible=true" >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            if [ "$status" -ne 1 ]; then
+              exit "$status"
+            fi
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping catalogue update: release tag ${RELEASE_TAG} is not contained in main." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Generate catalogue and installer checksums
+        if: steps.eligibility.outputs.eligible == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           OUTPUT_PATH: ${{ runner.temp }}/release-catalogue.json
         run: node .github/scripts/generate-release-catalogue.mjs
 
       - name: Check out main for the generated catalogue PR
+        if: steps.eligibility.outputs.eligible == 'true'
         uses: actions/checkout@v6
         with:
           ref: main
 
       - name: Create or update the catalogue pull request branch
+        if: steps.eligibility.outputs.eligible == 'true'
         run: |
           mkdir -p .displaymagician
           cp "$RUNNER_TEMP/release-catalogue.json" .displaymagician/release-catalogue.json
@@ -66,6 +85,7 @@ jobs:
           git push --force origin HEAD:automation/release-catalogue
 
       - name: Create or update the catalogue pull request
+        if: steps.eligibility.outputs.eligible == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

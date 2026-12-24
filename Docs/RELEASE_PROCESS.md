@@ -94,6 +94,8 @@ Once the build has proven reliable with the small tester group, publish the offi
 3. Check the release has the pre-release flag, the asset is downloadable, and its SHA-256 equals the one tested. Edit the notes if needed and make sure they link to the **Code signing policy**. Complete these edits before refreshing the catalogue so users get the intended notes.
 4. Run **Update DM release catalogue** on GitHub. The promotion uses GitHub Actions? repository token, so run the catalogue workflow manually for this publication. Use the resulting catalogue PR as described below.
 
+Release events can start the catalogue workflow for any tag. For a non-tester tag whose commit is not in `main`, the workflow reports that it skipped the catalogue update rather than failing. The workflow definition must be present on the repository's default branch for automatic release events to use it.
+
 ## 6. Import the catalogue and deploy Prerelease
 
 This will make the changes to the DisplayMagicain Admin Server, which will tell the users that a new pre-release build is available for download. This needs to happen so that the DisplayMagician instances know that they need to offer the upgrade.
