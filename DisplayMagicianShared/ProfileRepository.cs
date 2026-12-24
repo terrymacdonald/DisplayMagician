@@ -711,6 +711,12 @@ namespace DisplayMagicianShared
                 _loadedProfileFileStamp = GetProfileFileStamp();
                 _allProfiles = loaded;
                 _profilesLoadFailed = false;
+                foreach (ProfileItem profile in loaded)
+                {
+                    if (!profile.HasUsableSavedConfiguration(out string configurationError))
+                        SharedLogger.logger.Warn($"ProfileRepository/LoadProfiles: Loaded profile '{profile.Name}' ({profile.UUID}) with an unusable saved configuration: {configurationError}");
+                }
+                SharedLogger.logger.Info($"ProfileRepository/LoadProfiles: Loaded {loaded.Count} display profiles from {_profileStorageJsonFullFileName}.");
                 return true;
             }
             catch (NotSupportedException ex)
@@ -1321,6 +1327,7 @@ namespace DisplayMagicianShared
                 mutex = new Mutex(false, @"Local\DisplayMagician.DisplayOperation");
                 if (mutex.WaitOne(0))
                     return new DisplayOperation(mutex);
+                SharedLogger.logger.Info("ProfileRepository/TryBeginDisplayOperation: Another process currently owns the display operation.");
             }
             catch (AbandonedMutexException)
             {
@@ -1365,8 +1372,16 @@ namespace DisplayMagicianShared
             using DisplayOperation operation = TryBeginDisplayOperation();
             if (operation == null)
                 return ApplyProfileResult.Busy;
-            if (profile == null || !profile.HasUsableSavedConfiguration(out _))
+            if (profile == null)
+            {
+                SharedLogger.logger.Error("ProfileRepository/ApplyProfile: The requested display profile is null.");
                 return ApplyProfileResult.Error;
+            }
+            if (!profile.HasUsableSavedConfiguration(out string configurationError))
+            {
+                SharedLogger.logger.Warn($"ProfileRepository/ApplyProfile: Cannot apply profile '{profile.Name}' ({profile.UUID}): {configurationError}");
+                return ApplyProfileResult.Error;
+            }
 
             if (cancellationToken.IsCancellationRequested)
                 return ApplyProfileResult.Cancelled;
@@ -1375,20 +1390,33 @@ namespace DisplayMagicianShared
             ProfileItem current = new ProfileItem();
             bool captured = current.CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback: true)
                 && current.HasUsableSavedConfiguration(out _);
+            if (!captured)
+                SharedLogger.logger.Warn($"ProfileRepository/ApplyProfile: Could not capture the current display configuration before applying '{profile.Name}'; continuing with the requested profile.");
             bool changeLayout = !captured || !profile.Equals(current);
             bool changeWallpaper = !captured || !Wallpaper.Matches(profile.WallpaperConfiguration, current.WallpaperConfiguration);
             if (cancellationToken.IsCancellationRequested)
                 return ApplyProfileResult.Cancelled;
             if (!changeLayout && !changeWallpaper)
+            {
+                SharedLogger.logger.Info($"ProfileRepository/ApplyProfile: Profile '{profile.Name}' is already active.");
                 return ApplyProfileResult.Successful;
+            }
 
             return operation.Apply(profile, cancellationToken, changeLayout);
         }
 
         private static ApplyProfileResult ApplyProfileCore(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout, bool applyWallpaper)
         {
-            if (profile == null || !profile.HasUsableSavedConfiguration(out _))
+            if (profile == null)
+            {
+                SharedLogger.logger.Error("ProfileRepository/ApplyProfileCore: The requested display profile is null.");
                 return ApplyProfileResult.Error;
+            }
+            if (!profile.HasUsableSavedConfiguration(out string configurationError))
+            {
+                SharedLogger.logger.Warn($"ProfileRepository/ApplyProfileCore: Cannot apply profile '{profile.Name}' ({profile.UUID}): {configurationError}");
+                return ApplyProfileResult.Error;
+            }
 
             bool usedAdapterFallback = false;
             if (applyLayout && !cancellationToken.IsCancellationRequested)
@@ -1432,19 +1460,34 @@ namespace DisplayMagicianShared
                         return ApplyProfileResult.Error;
 
                     bool verified = false;
+                    string verificationError = "The active display configuration could not be captured.";
                     for (int check = 0; check < 3 && !(verified && vendorVerified); check++)
                     {
                         if (check > 0 && cancellationToken.WaitHandle.WaitOne(250))
                             cancellationToken.ThrowIfCancellationRequested();
                         ProfileItem actual = new ProfileItem();
-                        verified = actual.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false, allowVendorFallback: true)
-                            && (usedAdapterFallback
-                                ? profile.MatchesRemappedLayout(actual, out vendorVerified)
-                                : profile.MatchesAppliedLayout(actual));
+                        if (!actual.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false, allowVendorFallback: true))
+                        {
+                            verified = false;
+                            continue;
+                        }
+
+                        if (usedAdapterFallback)
+                        {
+                            verified = profile.MatchesRemappedLayout(actual, out vendorVerified, out string currentValidationError);
+                            if (!verified)
+                                verificationError = currentValidationError;
+                        }
+                        else
+                        {
+                            verified = profile.MatchesAppliedLayout(actual, out string currentValidationError);
+                            if (!verified)
+                                verificationError = currentValidationError;
+                        }
                     }
                     if (!verified)
                     {
-                        SharedLogger.logger.Warn($"ProfileRepository/ApplyProfileCore: The active display layout could not be verified for {profile.Name}.");
+                        SharedLogger.logger.Error($"ProfileRepository/ApplyProfileCore: The active display layout could not be verified for '{profile.Name}': {verificationError}");
                         return ApplyProfileResult.Error;
                     }
 
@@ -1467,6 +1510,7 @@ namespace DisplayMagicianShared
                     SharedLogger.logger.Warn($"ProfileRepository/ApplyProfileCore: Some graphics driver settings could not be verified for {profile.Name} after remapping its display adapters.");
                     return wallpaperApplied ? ApplyProfileResult.VendorVerificationIncomplete : ApplyProfileResult.VendorVerificationIncompleteAndWallpaperUnavailable;
                 }
+                SharedLogger.logger.Info($"ProfileRepository/ApplyProfileCore: Completed applying profile '{profile.Name}' (layoutChanged={applyLayout}, wallpaperApplied={wallpaperApplied}).");
                 return wallpaperApplied ? ApplyProfileResult.Successful : ApplyProfileResult.WallpaperUnavailable;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

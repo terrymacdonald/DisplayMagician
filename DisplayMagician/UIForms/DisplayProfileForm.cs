@@ -103,6 +103,7 @@ namespace DisplayMagician.UIForms
 
             if (!requestedProfile.HasUsableSavedConfiguration(out string profileErrorMessage))
             {
+                logger.Warn($"DisplayProfileForm/Apply_Click: Cannot apply profile '{requestedProfile.Name}' ({requestedProfile.UUID}): {profileErrorMessage}");
                 MessageBox.Show(this, $"This display profile contains errors and cannot be applied. {profileErrorMessage}",
                     "Apply Profile",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -154,7 +155,10 @@ namespace DisplayMagician.UIForms
                         return;
                     }
 
-                    logger.Warn($"DisplayProfileForm/Apply_Click: Applying '{requestedProfile.Name}' returned {result}.");
+                    if (result == ApplyProfileResult.Error)
+                        logger.Error($"DisplayProfileForm/Apply_Click: Applying profile '{requestedProfile.Name}' ({requestedProfile.UUID}) failed.");
+                    else
+                        logger.Warn($"DisplayProfileForm/Apply_Click: Applying profile '{requestedProfile.Name}' ({requestedProfile.UUID}) returned {result}.");
                     using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(requestedProfile.Name, result))
                     {
                         if (failureForm.ShowDialog(this) != DialogResult.Retry || failureForm.SelectedAction != DisplayApplyFailureAction.Retry)

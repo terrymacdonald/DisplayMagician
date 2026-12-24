@@ -746,7 +746,10 @@ namespace DisplayMagicianShared
                 WinLibrary winLibrary = WinLibrary.GetLibrary();
 
                 if (!winLibrary.UpdateActiveConfig())
+                {
+                    SharedLogger.logger.Warn($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Could not refresh the active Windows display configuration while capturing profile '{Name}'.");
                     return false;
+                }
 
                 bool nvidiaCaptured = !nvidiaLibrary.IsInstalled || nvidiaLibrary.UpdateActiveConfig();
                 bool amdCaptured = !amdLibrary.IsInstalled || amdLibrary.UpdateActiveConfig();
@@ -1037,7 +1040,7 @@ namespace DisplayMagicianShared
                     }
                     else
                     {
-                        SharedLogger.logger.Trace($"ProfileItem/SetActive: The Intel display settings within {Name} were NOT applied successfully.");
+                        SharedLogger.logger.Warn($"ProfileItem/SetActive: The Intel display settings within {Name} were NOT applied successfully.");
                         errorApplyingSomething = true;
                     }
                 }
@@ -1056,7 +1059,8 @@ namespace DisplayMagicianShared
                                                 // if other changes were made, then ets update the screens so Windows knows whats happening
                                                 // NVIDIA and AMD make such large changes to the available screens in windows, we need to do this.
                     SharedLogger.logger.Trace($"ProfileItem/SetActive: NVIDIA, AMD or Intel display settings within {Name} were applied successfully, so updating Windows Active Config so it knows of the changes made.");
-                    winLibrary.UpdateActiveConfig();
+                    if (!winLibrary.UpdateActiveConfig())
+                        SharedLogger.logger.Warn($"ProfileItem/SetActive: Could not refresh the Windows display configuration after applying vendor settings in '{Name}'.");
                 }
 
                 // Then let's try to also apply the windows changes
@@ -1186,7 +1190,7 @@ namespace DisplayMagicianShared
                 }
                 else
                 {
-                    SharedLogger.logger.Info($"ProfileItem/SetActive: ProfileItem successfully applied your display profile contained within {Name}.");
+                    SharedLogger.logger.Debug($"ProfileItem/SetActive: Applied display settings for {Name}; final layout verification is still pending.");
                 }
             
                 return !errorApplyingSomething;
@@ -2411,40 +2415,56 @@ namespace DisplayMagicianShared
                     || WindowsDisplayConfig.MonitorTargetsMatch(other.WindowsDisplayConfig, requireExactDevicePaths: true));
         }
 
-        internal bool MatchesAppliedLayout(ProfileItem actual)
+        internal bool MatchesAppliedLayout(ProfileItem actual, out string validationError)
         {
+            validationError = null;
             if (Equals(actual))
                 return true;
             if (!WindowsDisplayConfig.MatchesVerifiedLayout(actual.WindowsDisplayConfig))
+            {
+                validationError = "The verified Windows display layout does not match the saved profile.";
                 return false;
+            }
 
             List<WindowsMonitorTarget> targets = WindowsDisplayConfig.GetMonitorTargets();
-            if (!VendorReadbackMatches(NVIDIADisplayConfig, actual.NVIDIADisplayConfig, targets.Count(target => target.IsOnVendor("VEN_10DE")))
-                || !VendorReadbackMatches(AMDDisplayConfig, actual.AMDDisplayConfig, targets.Count(target => target.IsOnVendor("VEN_1002")))
-                || !VendorReadbackMatches(IntelDisplayConfig, actual.IntelDisplayConfig, targets.Count(target => target.IsOnVendor("VEN_8086"))))
+            bool nvidiaMatched = VendorReadbackMatches(NVIDIADisplayConfig, actual.NVIDIADisplayConfig, targets.Count(target => target.IsOnVendor("VEN_10DE")));
+            bool amdMatched = VendorReadbackMatches(AMDDisplayConfig, actual.AMDDisplayConfig, targets.Count(target => target.IsOnVendor("VEN_1002")));
+            bool intelMatched = VendorReadbackMatches(IntelDisplayConfig, actual.IntelDisplayConfig, targets.Count(target => target.IsOnVendor("VEN_8086")));
+            if (!nvidiaMatched || !amdMatched || !intelMatched)
+            {
+                validationError = $"Graphics driver settings did not match the saved profile (NVIDIA={nvidiaMatched}, AMD={amdMatched}, Intel={intelMatched}).";
                 return false;
+            }
 
             SharedLogger.logger.Info($"ProfileItem/MatchesAppliedLayout: Verified {Name} using Windows targets for monitors with incomplete vendor readback.");
             return true;
         }
 
-        internal bool MatchesRemappedLayout(ProfileItem actual, out bool vendorVerified)
+        internal bool MatchesRemappedLayout(ProfileItem actual, out bool vendorVerified, out string validationError)
         {
             vendorVerified = false;
+            validationError = null;
             if (!WindowsDisplayConfig.MatchesRemappedLayout(actual.WindowsDisplayConfig))
+            {
+                validationError = "The remapped Windows display layout does not match the saved profile.";
                 return false;
+            }
 
             List<WindowsMonitorTarget> targets = WindowsDisplayConfig.GetMonitorTargets();
             bool nvidiaExpected = NVIDIADisplayConfig.IsInUse;
             bool amdExpected = AMDDisplayConfig.IsInUse;
             bool intelExpected = IntelDisplayConfig.IsInUse;
-            if ((nvidiaExpected && actual.NVIDIADisplayConfig.IsInUse
-                    && !VendorReadbackMatches(NVIDIADisplayConfig, actual.NVIDIADisplayConfig, targets.Count(target => target.IsOnVendor("VEN_10DE"))))
-                || (amdExpected && actual.AMDDisplayConfig.IsInUse
-                    && !VendorReadbackMatches(AMDDisplayConfig, actual.AMDDisplayConfig, targets.Count(target => target.IsOnVendor("VEN_1002"))))
-                || (intelExpected && actual.IntelDisplayConfig.IsInUse
-                    && !VendorReadbackMatches(IntelDisplayConfig, actual.IntelDisplayConfig, targets.Count(target => target.IsOnVendor("VEN_8086")))))
+            bool nvidiaMatched = !nvidiaExpected || !actual.NVIDIADisplayConfig.IsInUse
+                || VendorReadbackMatches(NVIDIADisplayConfig, actual.NVIDIADisplayConfig, targets.Count(target => target.IsOnVendor("VEN_10DE")));
+            bool amdMatched = !amdExpected || !actual.AMDDisplayConfig.IsInUse
+                || VendorReadbackMatches(AMDDisplayConfig, actual.AMDDisplayConfig, targets.Count(target => target.IsOnVendor("VEN_1002")));
+            bool intelMatched = !intelExpected || !actual.IntelDisplayConfig.IsInUse
+                || VendorReadbackMatches(IntelDisplayConfig, actual.IntelDisplayConfig, targets.Count(target => target.IsOnVendor("VEN_8086")));
+            if (!nvidiaMatched || !amdMatched || !intelMatched)
+            {
+                validationError = $"Remapped graphics driver settings did not match the saved profile (NVIDIA={nvidiaMatched}, AMD={amdMatched}, Intel={intelMatched}).";
                 return false;
+            }
 
             vendorVerified = (!nvidiaExpected || NVIDIADisplayConfig.Equals(actual.NVIDIADisplayConfig))
                 && (!amdExpected || AMDDisplayConfig.Equals(actual.AMDDisplayConfig))

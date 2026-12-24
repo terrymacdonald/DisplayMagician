@@ -610,6 +610,7 @@ namespace DisplayMagician.UIForms
 
         private void btn_create_support_package_Click(object sender, EventArgs e)
         {
+            string zipFilePath = null;
             try
             {
                 using (SaveFileDialog saveFileDialog = new SaveFileDialog())
@@ -625,21 +626,13 @@ namespace DisplayMagician.UIForms
                     if (saveFileDialog.ShowDialog() == DialogResult.OK)
                     {
                         //Get the path of specified file
-                        string zipFilePath = saveFileDialog.FileName;
+                        zipFilePath = saveFileDialog.FileName;
                         SharedLogger.logger.Trace($"SettingsForm/btn_create_support_package_Click: Creating support zip file at {zipFilePath}.");
 
                         if (File.Exists(zipFilePath))
                         {
                             File.Delete(zipFilePath);
                         }
-
-                        NLog.LogManager.SuspendLogging();
-
-                        ZipArchive archive = ZipFile.Open(zipFilePath, ZipArchiveMode.Create);
-
-                        // Look for log files
-                        List<string> listOfLogFiles = Directory.GetFiles(Program.AppLogPath, "DisplayMagician*.log").ToList();
-
 
                         // Get the list of files we want to look for to zip (they may or may not exist)
                         List<string> listOfFilesToArchive = new List<string> {
@@ -690,60 +683,94 @@ namespace DisplayMagician.UIForms
                             Path.Combine(Program.AppDataPath,"Settings.json.bak"),
                             Path.Combine(Program.AppDataPath,"DonationSettings.json.bak")
                         };
-                        // Also add the log files found (including the new date style formatted ones).
-                        listOfFilesToArchive.AddRange(listOfLogFiles);
-
-
-                        foreach (string filename in listOfFilesToArchive)
+                        List<(string FileName, Exception Exception)> failedFiles = new List<(string FileName, Exception Exception)>();
+                        List<string> listOfLogFiles;
+                        ZipArchive archive = null;
+                        bool loggingSuspended = false;
+                        NLog.LogManager.Flush();
+                        try
                         {
-                            try
+                            NLog.LogManager.SuspendLogging();
+                            loggingSuspended = true;
+                            archive = ZipFile.Open(zipFilePath, ZipArchiveMode.Create);
+
+                            // Include active and rotated log files; optional historical configs may be absent.
+                            listOfLogFiles = Directory.GetFiles(Program.AppLogPath, "DisplayMagician*.log*").ToList();
+                            HashSet<string> requiredLogFiles = new HashSet<string>(listOfLogFiles, StringComparer.OrdinalIgnoreCase);
+                            listOfFilesToArchive.AddRange(listOfLogFiles);
+
+                            foreach (string filename in listOfFilesToArchive)
                             {
-                                if (File.Exists(filename))
+                                if (!File.Exists(filename))
+                                {
+                                    if (requiredLogFiles.Contains(filename))
+                                        failedFiles.Add((filename, new FileNotFoundException("The log file disappeared before it could be added to the support ZIP.", filename)));
+                                    continue;
+                                }
+
+                                try
                                 {
                                     archive.CreateEntryFromFile(filename, Path.GetFileName(filename), CompressionLevel.Optimal);
                                 }
-                                else
+                                catch (Exception ex)
                                 {
-                                    SharedLogger.logger.Warn($"SettingsForm/btn_create_support_package_Click: Couldn't add {filename} to the support ZIP file {zipFilePath} as it doesn't exist.");
+                                    failedFiles.Add((filename, ex));
                                 }
-
                             }
-                            catch (ArgumentNullException ex)
+                        }
+                        finally
+                        {
+                            try
                             {
-                                SharedLogger.logger.Warn(ex, $"SettingsForm/btn_create_support_package_Click: Argument Null Exception while adding files to the support zip file.");
+                                archive?.Dispose();
                             }
-                            catch (System.Runtime.InteropServices.ExternalException ex)
+                            finally
                             {
-                                SharedLogger.logger.Warn(ex, $"SettingsForm/btn_create_support_package_Click: External InteropServices Exception while adding files to the support zip file.");
+                                if (loggingSuspended)
+                                    NLog.LogManager.ResumeLogging();
                             }
-                            catch (Exception ex)
-                            {
-                                SharedLogger.logger.Warn(ex, $"SettingsForm/btn_create_support_package_Click: Exception while while adding files to the support zip file.");
-                            }
-
-
                         }
 
-                        archive.Dispose();
+                        foreach ((string fileName, Exception exception) in failedFiles)
+                            SharedLogger.logger.Warn(exception, $"SettingsForm/btn_create_support_package_Click: Could not add '{fileName}' to the support ZIP '{zipFilePath}'.");
 
-                        NLog.LogManager.ResumeLogging();
+                        if (listOfLogFiles.Count == 0)
+                        {
+                            SharedLogger.logger.Warn($"SettingsForm/btn_create_support_package_Click: No DisplayMagician log files were found in '{Program.AppLogPath}'.");
+                            MessageBox.Show(this, "The support ZIP was created, but no DisplayMagician log files were found to include.",
+                                "Support ZIP Missing Logs", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+
+                        if (failedFiles.Count > 0)
+                        {
+                            MessageBox.Show(this, $"The support ZIP was created, but {failedFiles.Count} file(s) could not be included. The archive may be incomplete.",
+                                "Support ZIP Incomplete", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
 
                         SharedLogger.logger.Trace($"SettingsForm/btn_create_support_package_Click: Finished creating support zip file at {zipFilePath}.");
-                        MessageBox.Show($"Created DisplayMagician Support ZIP file {zipFilePath}. You can now attach this file to your GitHub issue using your Web Browser.");
+                        MessageBox.Show(this, $"Created DisplayMagician Support ZIP file {zipFilePath}. You can now attach this file to your GitHub issue using your Web Browser.");
                     }
                 }
             }
             catch (ArgumentNullException ex)
             {
-                SharedLogger.logger.Warn(ex, $"SettingsForm/btn_create_support_package_Click: Argument Null Exception while creating support zip file.");
+                SharedLogger.logger.Error(ex, $"SettingsForm/btn_create_support_package_Click: Failed to create support ZIP '{zipFilePath}'.");
+                MessageBox.Show(this, $"DisplayMagician could not create the support ZIP. {ex.Message}",
+                    "Support ZIP Creation Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch (System.Runtime.InteropServices.ExternalException ex)
             {
-                SharedLogger.logger.Warn(ex, $"SettingsForm/btn_create_support_package_Click: External InteropServices Exception while creating support zip file.");
+                SharedLogger.logger.Error(ex, $"SettingsForm/btn_create_support_package_Click: Failed to create support ZIP '{zipFilePath}'.");
+                MessageBox.Show(this, $"DisplayMagician could not create the support ZIP. {ex.Message}",
+                    "Support ZIP Creation Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch (Exception ex)
             {
-                SharedLogger.logger.Warn(ex, $"SettingsForm/btn_create_support_package_Click: Exception while while creating support zip file.");
+                SharedLogger.logger.Error(ex, $"SettingsForm/btn_create_support_package_Click: Failed to create support ZIP '{zipFilePath}'.");
+                MessageBox.Show(this, $"DisplayMagician could not create the support ZIP. {ex.Message}",
+                    "Support ZIP Creation Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
 
 
