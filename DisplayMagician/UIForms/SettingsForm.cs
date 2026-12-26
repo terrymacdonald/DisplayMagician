@@ -749,19 +749,19 @@ namespace DisplayMagician.UIForms
             }
             catch (ArgumentNullException ex)
             {
-                SharedLogger.logger.Error(ex, $"SettingsForm/btn_create_support_package_Click: Failed to create support ZIP '{zipFilePath}'.");
+                SharedLogger.logger.Error(ex, $"SettingsForm/btn_create_support_package_Click: Failed to create support ZIP '{zipFilePath}' due to null argument.");
                 MessageBox.Show(this, $"DisplayMagician could not create the support ZIP. {ex.Message}",
                     "Support ZIP Creation Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch (System.Runtime.InteropServices.ExternalException ex)
             {
-                SharedLogger.logger.Error(ex, $"SettingsForm/btn_create_support_package_Click: Failed to create support ZIP '{zipFilePath}'.");
+                SharedLogger.logger.Error(ex, $"SettingsForm/btn_create_support_package_Click: Failed to create support ZIP '{zipFilePath}' due to external runtime interop exception.");
                 MessageBox.Show(this, $"DisplayMagician could not create the support ZIP. {ex.Message}",
                     "Support ZIP Creation Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch (Exception ex)
             {
-                SharedLogger.logger.Error(ex, $"SettingsForm/btn_create_support_package_Click: Failed to create support ZIP '{zipFilePath}'.");
+                SharedLogger.logger.Error(ex, $"SettingsForm/btn_create_support_package_Click: Failed to create support ZIP '{zipFilePath}' due to an exception.");
                 MessageBox.Show(this, $"DisplayMagician could not create the support ZIP. {ex.Message}",
                     "Support ZIP Creation Failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
