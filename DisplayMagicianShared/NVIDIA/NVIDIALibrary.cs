@@ -902,9 +902,10 @@ namespace DisplayMagicianShared.NVIDIA
                     SharedLogger.logger.Debug($"NVIDIA_PER_ADAPTER_CONFIG/Equals: The VbiosVersionString fields don't match!");
                     return false;
                 }
-                if (!NvLinkStatus.Equals(other.NvLinkStatus))
+                // Only the link configuration (Version, LinkMask) is compared; LinkInfo is live telemetry that varies between readbacks
+                if (NvLinkStatus.Version != other.NvLinkStatus.Version || NvLinkStatus.LinkMask != other.NvLinkStatus.LinkMask)
                 {
-                    SharedLogger.logger.Debug($"NVIDIA_PER_ADAPTER_CONFIG/Equals: The NvLinkStatus structs don't match!");
+                    SharedLogger.logger.Debug($"NVIDIA_PER_ADAPTER_CONFIG/Equals: The NvLinkStatus Version or LinkMask fields don't match!");
                     return false;
                 }
                 // Broken needs fixing!
@@ -980,7 +981,8 @@ namespace DisplayMagicianShared.NVIDIA
             hash.Add(GpuInfo);
             hash.Add(EccConfigurationInfo);
             hash.Add(VbiosVersionString);
-            hash.Add(NvLinkStatus);
+            hash.Add(NvLinkStatus.Version);
+            hash.Add(NvLinkStatus.LinkMask);
             hash.Add(DisplayConfig);
             hash.Add(ArchInfo);
             hash.Add(BoardInfoForComparison());
