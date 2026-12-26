@@ -742,13 +742,6 @@ namespace DisplayMagician.UIForms
                             return;
                         }
 
-                        if (failedFiles.Count > 0)
-                        {
-                            MessageBox.Show(this, $"The support ZIP was created, but {failedFiles.Count} file(s) could not be included. The archive may be incomplete.",
-                                "Support ZIP Incomplete", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                            return;
-                        }
-
                         SharedLogger.logger.Trace($"SettingsForm/btn_create_support_package_Click: Finished creating support zip file at {zipFilePath}.");
                         MessageBox.Show(this, $"Created DisplayMagician Support ZIP file {zipFilePath}. You can now attach this file to your GitHub issue using your Web Browser.");
                     }
