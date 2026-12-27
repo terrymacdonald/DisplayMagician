@@ -48,6 +48,16 @@ namespace DisplayMagician.GameLibraries
 
         private EpicLibrary()
         {
+            RefreshInstallation();
+        }
+        #endregion
+
+        #region Installation Discovery
+        public override void RefreshInstallation()
+        {
+            _isEpicInstalled = false;
+            _epicExe = null;
+            _epicPath = null;
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string[] candidates =
             {
@@ -68,24 +78,24 @@ namespace DisplayMagician.GameLibraries
                     string executable = File.Exists(command) ? command : NativeMethods.CommandLineToArgvW(command)[0];
                     if (!File.Exists(executable))
                     {
-                        logger.Debug($"EpicLibrary/EpicLibrary: Launcher candidate does not exist: {executable}");
+                        logger.Debug($"EpicLibrary/RefreshInstallation: Launcher candidate does not exist: {executable}");
                         continue;
                     }
 
                     _epicExe = executable;
                     _epicPath = Path.GetDirectoryName(executable);
                     _isEpicInstalled = true;
-                    logger.Info($"EpicLibrary/EpicLibrary: Found Epic launcher {_epicExe} using candidate {candidate}");
+                    logger.Info($"EpicLibrary/RefreshInstallation: Found Epic launcher {_epicExe} using candidate {candidate}");
                     return;
                 }
                 catch (Exception ex) when (ex is ArgumentException || ex is IOException ||
                     ex is UnauthorizedAccessException || ex is SecurityException || ex is System.ComponentModel.Win32Exception)
                 {
-                    logger.Warn(ex, $"EpicLibrary/EpicLibrary: Could not inspect launcher candidate {candidate}");
+                    logger.Warn(ex, $"EpicLibrary/RefreshInstallation: Could not inspect launcher candidate {candidate}");
                 }
             }
 
-            logger.Info("EpicLibrary/EpicLibrary: Epic launcher was not found in registered or default locations.");
+            logger.Info("EpicLibrary/RefreshInstallation: Epic launcher was not found in registered or default locations.");
         }
         #endregion
 

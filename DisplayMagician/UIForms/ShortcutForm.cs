@@ -3165,7 +3165,7 @@ namespace DisplayMagician.UIForms
             // Change the mouse crusor so the user knows something is happening
             this.Cursor = Cursors.WaitCursor;
             // Load all the new games
-            GameLibraries.GameLibrary.LoadGamesInBackground();
+            GameLibraries.GameLibrary.LoadGamesInBackground(refreshLauncherDiscovery: true);
             // Load all the Games into the Games ListView            
             ImageListViewItem previouslySelectedItem = null;
             if (ilv_games.SelectedItems.Count > 0)
@@ -3198,8 +3198,9 @@ namespace DisplayMagician.UIForms
             this.Cursor = Cursors.Default;
             // Show we're done
             MessageBox.Show(
-                @"The list of available games has been updated.",
-                @"Games List Updated",
+                this,
+                @"Game launchers have been checked again and the list of available games has been updated.",
+                @"Launchers and Games Updated",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Exclamation);
         }

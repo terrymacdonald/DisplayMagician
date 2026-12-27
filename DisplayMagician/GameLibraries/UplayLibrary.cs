@@ -48,6 +48,16 @@ namespace DisplayMagician.GameLibraries
 
         private UplayLibrary()
         {
+            RefreshInstallation();
+        }
+        #endregion
+
+        #region Installation Discovery
+        public sealed override void RefreshInstallation()
+        {
+            _isUplayInstalled = false;
+            _uplayExe = null;
+            _uplayPath = null;
             List<string> candidates = new List<string>();
             try
             {
@@ -61,13 +71,13 @@ namespace DisplayMagician.GameLibraries
                     }
                     catch (System.ComponentModel.Win32Exception ex)
                     {
-                        logger.Warn(ex, "UplayLibrary/UplayLibrary: Could not parse the Ubisoft Connect protocol command.");
+                        logger.Warn(ex, "UplayLibrary/RefreshInstallation: Could not parse the Ubisoft Connect protocol command.");
                     }
                 }
             }
             catch (Exception ex) when (ex is SecurityException || ex is UnauthorizedAccessException || ex is IOException)
             {
-                logger.Warn(ex, "UplayLibrary/UplayLibrary: Could not read the Ubisoft Connect protocol registration.");
+                logger.Warn(ex, "UplayLibrary/RefreshInstallation: Could not read the Ubisoft Connect protocol registration.");
             }
 
             List<string> directories = new List<string>();
@@ -84,7 +94,7 @@ namespace DisplayMagician.GameLibraries
                     }
                     catch (Exception ex) when (ex is SecurityException || ex is UnauthorizedAccessException || ex is IOException)
                     {
-                        logger.Warn(ex, $"UplayLibrary/UplayLibrary: Could not read Ubisoft Connect installation in {hive}, {view}.");
+                        logger.Warn(ex, $"UplayLibrary/RefreshInstallation: Could not read Ubisoft Connect installation in {hive}, {view}.");
                     }
                 }
             }
@@ -104,11 +114,11 @@ namespace DisplayMagician.GameLibraries
                     _uplayExe = executable;
                     _uplayPath = Path.GetDirectoryName(executable);
                     _isUplayInstalled = true;
-                    logger.Info($"UplayLibrary/UplayLibrary: Found Ubisoft Connect at {executable}");
+                    logger.Info($"UplayLibrary/RefreshInstallation: Found Ubisoft Connect at {executable}");
                     return;
                 }
             }
-            logger.Info("UplayLibrary/UplayLibrary: Ubisoft Connect was not found in registered or default locations.");
+            logger.Info("UplayLibrary/RefreshInstallation: Ubisoft Connect was not found in registered or default locations.");
         }
         #endregion
 

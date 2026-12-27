@@ -49,22 +49,32 @@ namespace DisplayMagician.GameLibraries
 
         private GogLibrary()
         {
+            RefreshInstallation();
+        }
+        #endregion
+
+        #region Installation Discovery
+        public override void RefreshInstallation()
+        {
+            _isGogInstalled = false;
+            _gogExe = null;
+            _gogPath = null;
             try
             {
-                logger.Trace($"GogLibrary/GogLibrary: Gog Online Services registry key = HKLM\\{registryGogGalaxyClientKey}");
+                logger.Trace($"GogLibrary/RefreshInstallation: Gog Online Services registry key = HKLM\\{registryGogGalaxyClientKey}");
                 // Find the GogExe location, and the GogPath for later
-                RegistryKey GogGalaxyClientKey = Registry.LocalMachine.OpenSubKey(registryGogGalaxyClientKey, RegistryKeyPermissionCheck.ReadSubTree);
+                using RegistryKey GogGalaxyClientKey = Registry.LocalMachine.OpenSubKey(registryGogGalaxyClientKey, RegistryKeyPermissionCheck.ReadSubTree);
                 if (GogGalaxyClientKey == null)
                 {
-                    logger.Info($"GogLibrary/GogLibrary: GOG library is not installed!");
+                    logger.Info($"GogLibrary/RefreshInstallation: GOG library is not installed!");
                     return;
                 }
                 string gogClientExeFilename = GogGalaxyClientKey.GetValue("clientExecutable", @"GalaxyClient.exe").ToString();
 
-                RegistryKey GogGalaxyClientPathKey = Registry.LocalMachine.OpenSubKey(registryGogGalaxyClientPathKey, RegistryKeyPermissionCheck.ReadSubTree);
+                using RegistryKey GogGalaxyClientPathKey = Registry.LocalMachine.OpenSubKey(registryGogGalaxyClientPathKey, RegistryKeyPermissionCheck.ReadSubTree);
                 if (GogGalaxyClientPathKey == null)
                 {
-                    logger.Info($"GogLibrary/GogLibrary: GOG library paths registry key not found!");
+                    logger.Info($"GogLibrary/RefreshInstallation: GOG library paths registry key not found!");
                     return;
                 }
                 string gogClientPath = GogGalaxyClientPathKey.GetValue("client", @"C:\Program Files (x86)\GOG Galaxy")?.ToString()
@@ -73,30 +83,30 @@ namespace DisplayMagician.GameLibraries
                 _gogExe = Path.Combine(gogClientPath, gogClientExeFilename);                
                 if (File.Exists(_gogExe))
                 {
-                    logger.Info($"GogLibrary/GogLibrary: GOG library is installed in {_gogPath}. Found {_gogExe}");
+                    logger.Info($"GogLibrary/RefreshInstallation: GOG library is installed in {_gogPath}. Found {_gogExe}");
                     _isGogInstalled = true;
                 }
                 else
                 {
-                    logger.Info($"GogLibrary/GogLibrary: GOG library is not installed!");
+                    logger.Info($"GogLibrary/RefreshInstallation: GOG library is not installed!");
                 }
                    
             }
             catch (SecurityException ex)
             {
-                logger.Warn(ex, "GogLibrary/GogLibrary: The user does not have the permissions required to read the Gog Online Services registry key.");
+                logger.Warn(ex, "GogLibrary/RefreshInstallation: The user does not have the permissions required to read the Gog Online Services registry key.");
             }
             catch(ObjectDisposedException ex)
             {
-                logger.Warn(ex, "GogLibrary/GogLibrary: The Microsoft.Win32.RegistryKey is closed when trying to access the Gog Online Services registry key (closed keys cannot be accessed).");
+                logger.Warn(ex, "GogLibrary/RefreshInstallation: The Microsoft.Win32.RegistryKey is closed when trying to access the Gog Online Services registry key (closed keys cannot be accessed).");
             }
             catch (IOException ex)
             {
-                logger.Warn(ex, "GogLibrary/GogLibrary: The Gog Online Services registry key has been marked for deletion so we cannot access the value dueing the GogLibrary check.");
+                logger.Warn(ex, "GogLibrary/RefreshInstallation: The Gog Online Services registry key has been marked for deletion so we cannot access the value dueing the GogLibrary check.");
             }
             catch (UnauthorizedAccessException ex)
             {
-                logger.Warn(ex, "GogLibrary/GogLibrary: The user does not have the necessary registry rights to check whether Gog is installed.");
+                logger.Warn(ex, "GogLibrary/RefreshInstallation: The user does not have the necessary registry rights to check whether Gog is installed.");
             }
         }
         #endregion

@@ -50,18 +50,33 @@ namespace DisplayMagician.GameLibraries
 
         private OriginLibrary()
         {
+            RefreshInstallation();
+        }
+        #endregion
+
+        #region Installation Discovery
+        public override void RefreshInstallation()
+        {
+            _isOriginInstalled = false;
+            _originExe = null;
+            _originPath = null;
+            _originProcessList.Clear();
+            _originProcessList.Add("origin");
             _eaAppExe = FindEaAppExecutable();
             if (_eaAppExe != null)
+            {
                 _originProcessList.Add("EADesktop");
+                logger.Info($"OriginLibrary/RefreshInstallation: Found EA App launcher {_eaAppExe}");
+            }
 
             try
             {
-                logger.Trace($"OriginLibrary/OriginLibrary: Origin launcher registry key = HKLM\\{registryOriginLauncherKey}");
+                logger.Trace($"OriginLibrary/RefreshInstallation: Origin launcher registry key = HKLM\\{registryOriginLauncherKey}");
                 // Find the OriginExe location, and the OriginPath for later
                 using RegistryKey OriginInstallKey = Registry.LocalMachine.OpenSubKey(registryOriginLauncherKey, RegistryKeyPermissionCheck.ReadSubTree);
                 if (OriginInstallKey == null)
                 {
-                    logger.Info($"OriginLibrary/OriginLibrary: Origin library is not installed!");
+                    logger.Info($"OriginLibrary/RefreshInstallation: Legacy Origin library is not installed!");
                     return;
                 }
 
@@ -69,30 +84,30 @@ namespace DisplayMagician.GameLibraries
                 _originPath = Path.GetDirectoryName(_originExe);
                 if (File.Exists(_originExe))
                 {
-                    logger.Info($"OriginLibrary/OriginLibrary: Origin library is installed in {_originPath}. Found {_originExe}");
+                    logger.Info($"OriginLibrary/RefreshInstallation: Legacy Origin library is installed in {_originPath}. Found {_originExe}");
                     _isOriginInstalled = true;
                 }
                 else
                 {
-                    logger.Info($"OriginLibrary/OriginLibrary: Origin library is not installed!");
+                    logger.Info($"OriginLibrary/RefreshInstallation: Legacy Origin library is not installed!");
                 }
                    
             }
             catch (SecurityException ex)
             {
-                logger.Warn(ex, "OriginLibrary/OriginLibrary: The user does not have the permissions required to read the Origin ClientPath registry key.");
+                logger.Warn(ex, "OriginLibrary/RefreshInstallation: The user does not have the permissions required to read the Origin ClientPath registry key.");
             }
             catch(ObjectDisposedException ex)
             {
-                logger.Warn(ex, "OriginLibrary/OriginLibrary: The Microsoft.Win32.RegistryKey is closed when trying to access the Origin ClientPath registry key (closed keys cannot be accessed).");
+                logger.Warn(ex, "OriginLibrary/RefreshInstallation: The Microsoft.Win32.RegistryKey is closed when trying to access the Origin ClientPath registry key (closed keys cannot be accessed).");
             }
             catch (IOException ex)
             {
-                logger.Warn(ex, "OriginLibrary/OriginLibrary: The Origin ClientPath registry key has been marked for deletion so we cannot access the value dueing the OriginLibrary check.");
+                logger.Warn(ex, "OriginLibrary/RefreshInstallation: The Origin ClientPath registry key has been marked for deletion so we cannot access the value dueing the OriginLibrary check.");
             }
             catch (UnauthorizedAccessException ex)
             {
-                logger.Warn(ex, "OriginLibrary/OriginLibrary: The user does not have the necessary registry rights to check whether Origin is installed.");
+                logger.Warn(ex, "OriginLibrary/RefreshInstallation: The user does not have the necessary registry rights to check whether Origin is installed.");
             }
         }
         #endregion

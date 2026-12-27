@@ -53,15 +53,26 @@ namespace DisplayMagician.GameLibraries
 
         private SteamLibrary()
         {
+            RefreshInstallation();
+        }
+        #endregion
+
+        #region Installation Discovery
+        public override void RefreshInstallation()
+        {
+            _isSteamInstalled = false;
+            _steamExe = null;
+            _steamPath = null;
+            _steamConfigVdfFile = null;
             try
             {
-                logger.Trace($"SteamLibrary/SteamLibrary: Steam launcher registry key = HKLM\\{_registrySteamKey}");
+                logger.Trace($"SteamLibrary/RefreshInstallation: Steam launcher registry key = HKLM\\{_registrySteamKey}");
                 // Find the SteamExe location, and the SteamPath for later
                 using (var steamInstallKey = Registry.LocalMachine.OpenSubKey(_registrySteamKey, RegistryKeyPermissionCheck.ReadSubTree))
                 {
                     if (steamInstallKey == null)
                     {
-                        logger.Info($"SteamLibrary/SteamLibrary: Steam library is not installed!");
+                        logger.Info($"SteamLibrary/RefreshInstallation: Steam library is not installed!");
                         return;
                     }
                     _steamPath = steamInstallKey.GetValue("InstallPath", "C:\\Program Files (x86)\\Steam").ToString();
@@ -69,29 +80,29 @@ namespace DisplayMagician.GameLibraries
                 }                   
                 if (File.Exists(_steamExe))
                 {
-                    logger.Info($"SteamLibrary/SteamLibrary: Steam library is installed in {_steamPath}. Found {_steamExe}");
+                    logger.Info($"SteamLibrary/RefreshInstallation: Steam library is installed in {_steamPath}. Found {_steamExe}");
                        _isSteamInstalled = true;
                     }
                 else
                 {
-                    logger.Info($"SteamLibrary/SteamLibrary: Steam library is not installed!");
+                    logger.Info($"SteamLibrary/RefreshInstallation: Steam library is not installed!");
                 }
             }
             catch (SecurityException ex)
             {
-                logger.Warn(ex, "SteamLibrary/SteamLibrary: The user does not have the permissions required to read the Steam registry key.");
+                logger.Warn(ex, "SteamLibrary/RefreshInstallation: The user does not have the permissions required to read the Steam registry key.");
             }
             catch (ObjectDisposedException ex)
             {
-                logger.Warn(ex, "SteamLibrary/SteamLibrary: The Microsoft.Win32.RegistryKey is closed when trying to access the Steam registry key (closed keys cannot be accessed).");
+                logger.Warn(ex, "SteamLibrary/RefreshInstallation: The Microsoft.Win32.RegistryKey is closed when trying to access the Steam registry key (closed keys cannot be accessed).");
             }
             catch (IOException ex)
             {
-                logger.Warn(ex, "SteamLibrary/SteamLibrary: The Steam registry key has been marked for deletion so we cannot access the value during the SteamLibrary check.");
+                logger.Warn(ex, "SteamLibrary/RefreshInstallation: The Steam registry key has been marked for deletion so we cannot access the value during the SteamLibrary check.");
             }
             catch (UnauthorizedAccessException ex)
             {
-                logger.Warn(ex, "SteamLibrary/SteamLibrary: The user does not have the necessary registry rights to check whether Steam is installed.");
+                logger.Warn(ex, "SteamLibrary/RefreshInstallation: The user does not have the necessary registry rights to check whether Steam is installed.");
             }
         }
         #endregion

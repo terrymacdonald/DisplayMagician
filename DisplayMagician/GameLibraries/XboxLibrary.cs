@@ -41,6 +41,16 @@ namespace DisplayMagician.GameLibraries
 
         private XboxLibrary()
         {
+            RefreshInstallation();
+        }
+        #endregion
+
+        #region Installation Discovery
+        public override void RefreshInstallation()
+        {
+            _isXboxInstalled = false;
+            _xboxExe = null;
+            _xboxPath = null;
             try
             {
                 // Xbox Game Pass relies on Windows Gaming Services (XboxAppServices.exe).
@@ -49,21 +59,21 @@ namespace DisplayMagician.GameLibraries
                 _xboxPath = Path.GetDirectoryName(_xboxExe);
                 if (File.Exists(_xboxExe))
                 {
-                    logger.Info($"XboxLibrary/XboxLibrary: Xbox library is available. Found {_xboxExe}");
+                    logger.Info($"XboxLibrary/RefreshInstallation: Xbox library is available. Found {_xboxExe}");
                     _isXboxInstalled = true;
                 }
                 else
                 {
-                    logger.Info($"XboxLibrary/XboxLibrary: Xbox library is not available (XboxAppServices.exe not found).");
+                    logger.Info($"XboxLibrary/RefreshInstallation: Xbox library is not available (XboxAppServices.exe not found).");
                 }
             }
             catch (IOException ex)
             {
-                logger.Warn(ex, "XboxLibrary/XboxLibrary: IOException when checking for Xbox installation.");
+                logger.Warn(ex, "XboxLibrary/RefreshInstallation: IOException when checking for Xbox installation.");
             }
             catch (UnauthorizedAccessException ex)
             {
-                logger.Warn(ex, "XboxLibrary/XboxLibrary: UnauthorizedAccessException when checking for Xbox installation.");
+                logger.Warn(ex, "XboxLibrary/RefreshInstallation: UnauthorizedAccessException when checking for Xbox installation.");
             }
         }
         #endregion

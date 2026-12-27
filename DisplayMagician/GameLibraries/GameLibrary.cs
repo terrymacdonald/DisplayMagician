@@ -72,6 +72,11 @@ namespace DisplayMagician.GameLibraries
         #endregion
 
         #region Class Methods
+        public virtual void RefreshInstallation()
+        {
+            throw new NotSupportedException("Launcher installation discovery is not implemented for this library.");
+        }
+
         public static string GetLibraryDisplayName(SupportedGameLibraryType library)
         {
             return library switch
@@ -158,9 +163,24 @@ namespace DisplayMagician.GameLibraries
 
         public static bool LoadGamesInBackground()
         {
+            return LoadGamesInBackground(false);
+        }
+
+        public static bool LoadGamesInBackground(bool refreshLauncherDiscovery)
+        {
 
             logger.Trace($"Program/LoadGamesInBackground: Attempting to load games from detected game libraries.");
 
+            if (refreshLauncherDiscovery)
+            {
+                logger.Info("GameLibrary/LoadGamesInBackground: Retrying supported game launcher discovery.");
+                foreach (GameLibrary library in GetSupportedLibraries())
+                {
+                    library.RefreshInstallation();
+                    if (!library.IsGameLibraryInstalled)
+                        library.AllInstalledGames.Clear();
+                }
+            }
 
             // Clear the game libraries in case this is a refresh
             SteamLibrary steamLibrary = SteamLibrary.GetLibrary();
