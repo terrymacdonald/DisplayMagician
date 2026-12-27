@@ -16,6 +16,7 @@ namespace DisplayMagician.UIForms
         {
             System.Windows.Forms.DataGridViewCellStyle dataGridViewCellStyle3 = new System.Windows.Forms.DataGridViewCellStyle();
             System.Windows.Forms.DataGridViewCellStyle dataGridViewCellStyle4 = new System.Windows.Forms.DataGridViewCellStyle();
+            System.Windows.Forms.DataGridViewCellStyle dataGridViewCellStyle5 = new System.Windows.Forms.DataGridViewCellStyle();
             lbl_description = new System.Windows.Forms.Label();
             dgv_launchers = new System.Windows.Forms.DataGridView();
             col_launcher = new System.Windows.Forms.DataGridViewTextBoxColumn();
@@ -69,6 +70,11 @@ namespace DisplayMagician.UIForms
             dgv_launchers.Name = "dgv_launchers";
             dgv_launchers.ReadOnly = true;
             dgv_launchers.RowHeadersVisible = false;
+            dataGridViewCellStyle5.BackColor = System.Drawing.Color.White;
+            dataGridViewCellStyle5.ForeColor = System.Drawing.Color.Black;
+            dataGridViewCellStyle5.SelectionBackColor = System.Drawing.Color.White;
+            dataGridViewCellStyle5.SelectionForeColor = System.Drawing.Color.Black;
+            dgv_launchers.RowsDefaultCellStyle = dataGridViewCellStyle5;
             dgv_launchers.SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.FullRowSelect;
             dgv_launchers.Size = new System.Drawing.Size(628, 224);
             dgv_launchers.TabIndex = 0;

@@ -9,6 +9,8 @@ namespace DisplayMagician.UIForms
         public SupportedGameLaunchersForm()
         {
             InitializeComponent();
+            // Apply after Designer initialization to prevent inheriting the form's white foreground.
+            dgv_launchers.ForeColor = System.Drawing.Color.Black;
         }
 
         protected override void OnLoad(EventArgs e)
