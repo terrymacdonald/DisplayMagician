@@ -194,6 +194,23 @@ namespace DisplayMagician.AppLibraries
             }
         }
 
+        internal static ShortcutBitmap GetPreferredUWPBitmap(List<ShortcutBitmap> bitmaps)
+        {
+            ShortcutBitmap? preferred = null;
+            foreach (ShortcutBitmap bitmap in bitmaps)
+            {
+                if (bitmap.Image == null || bitmap.Image.Width != 256 || bitmap.Image.Height != 256 ||
+                    !System.Text.RegularExpressions.Regex.IsMatch(bitmap.Source ?? "",
+                        @"\.(?:targetsize-256(?:_altform-unplated)?|altform-unplated_targetsize-256)\.png$",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                    continue;
+                if (bitmap.Source.EndsWith(".targetsize-256.png", StringComparison.OrdinalIgnoreCase))
+                    return bitmap;
+                preferred ??= bitmap;
+            }
+            return preferred ?? ImageUtils.GetMeLargestAvailableBitmap(bitmaps);
+        }
+
         public static void RefreshAppBitmaps()
         {
             foreach (App app in AllInstalledAppsInAllLibraries)
@@ -234,7 +251,7 @@ namespace DisplayMagician.AppLibraries
                     bitmaps.Add(bm);
                 }
                 app.AvailableAppBitmaps = bitmaps;
-                app.AppBitmap = ImageUtils.GetMeLargestAvailableBitmap(bitmaps);
+                app.AppBitmap = isUwp ? GetPreferredUWPBitmap(bitmaps) : ImageUtils.GetMeLargestAvailableBitmap(bitmaps);
                 logger.Trace($"AppLibrary/RefreshAppBitmaps: Selected {app.AppBitmap.Size.Width}x{app.AppBitmap.Size.Height} artwork for {app.Name} from {bitmaps.Count} images.");
             }
             AppImagesLoaded = true;

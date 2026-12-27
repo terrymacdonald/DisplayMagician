@@ -2365,7 +2365,9 @@ namespace DisplayMagician.UIForms
             }
             if (_availableImages.Count > 0)
             {
-                _selectedImage = ImageUtils.GetMeLargestAvailableBitmap(_availableImages);
+                _selectedImage = selectedApp?.AppLibraryType == SupportedAppLibraryType.LocalUWPApp
+                    ? AppLibrary.GetPreferredUWPBitmap(_availableImages)
+                    : ImageUtils.GetMeLargestAvailableBitmap(_availableImages);
                 _shortcutToEdit.SelectedImage = _selectedImage;
             }
             else

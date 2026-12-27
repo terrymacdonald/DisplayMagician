@@ -586,7 +586,7 @@ namespace DisplayMagician.AppLibraries
                                 logger.Warn($"InstalledProgram/GetUWPApps: No usable logos found for {aumi} at {package.InstalledLocation.Path}; using the application placeholder.");
                                 allLogos.Add(ImageUtils.CreateShortcutBitmap(new Bitmap(Properties.Resources.exe), "Exe Icon", aumi, 0));
                             }
-                            ShortcutBitmap bitmap = ImageUtils.GetMeLargestAvailableBitmap(allLogos);
+                            ShortcutBitmap bitmap = AppLibrary.GetPreferredUWPBitmap(allLogos);
 
                             var app = new InstalledProgram()
                             {
