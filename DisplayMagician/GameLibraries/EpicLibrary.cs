@@ -11,6 +11,7 @@ using System.Xml.XPath;
 using System.Web;
 using System.Diagnostics;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using DisplayMagician.Processes;
 
 namespace DisplayMagician.GameLibraries
@@ -47,46 +48,44 @@ namespace DisplayMagician.GameLibraries
 
         private EpicLibrary()
         {
-            try
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string[] candidates =
             {
-                logger.Trace($"EpicLibrary/EpicLibrary: Epic Online Services registry key = HKCU\\{registryEpicOnlineServicesKey}");
-                // Find the EpicExe location, and the EpicPath for later
-                RegistryKey EpicOnlineServicesKey = Registry.CurrentUser.OpenSubKey(registryEpicOnlineServicesKey, RegistryKeyPermissionCheck.ReadSubTree);
-                if (EpicOnlineServicesKey == null)
+                ReadEpicRegistryValue(Registry.ClassesRoot, @"com.epicgames.launcher\shell\open\command", null),
+                ReadEpicRegistryValue(Registry.CurrentUser, registryEpicOnlineServicesKey, "ModSdkCommand"),
+                Path.Combine(_epicProgramFiles, "Launcher", "Portal", "Binaries", "Win64", "EpicGamesLauncher.exe"),
+                Path.Combine(localAppData, "Epic Games", "Launcher", "EpicGamesLauncher.exe")
+            };
+
+            foreach (string candidate in candidates)
+            {
+                if (string.IsNullOrWhiteSpace(candidate))
+                    continue;
+
+                try
                 {
-                    logger.Info($"EpicLibrary/EpicLibrary: Epic library is not installed!");
+                    string command = Environment.ExpandEnvironmentVariables(candidate.Trim());
+                    string executable = File.Exists(command) ? command : NativeMethods.CommandLineToArgvW(command)[0];
+                    if (!File.Exists(executable))
+                    {
+                        logger.Debug($"EpicLibrary/EpicLibrary: Launcher candidate does not exist: {executable}");
+                        continue;
+                    }
+
+                    _epicExe = executable;
+                    _epicPath = Path.GetDirectoryName(executable);
+                    _isEpicInstalled = true;
+                    logger.Info($"EpicLibrary/EpicLibrary: Found Epic launcher {_epicExe} using candidate {candidate}");
                     return;
                 }
-                    
-                _epicExe = EpicOnlineServicesKey.GetValue("ModSdkCommand", @"C:/Program Files (x86)/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe").ToString();
-                _epicPath = Path.GetDirectoryName(_epicExe);
-                if (File.Exists(_epicExe))
+                catch (Exception ex) when (ex is ArgumentException || ex is IOException ||
+                    ex is UnauthorizedAccessException || ex is SecurityException || ex is System.ComponentModel.Win32Exception)
                 {
-                    logger.Info($"EpicLibrary/EpicLibrary: Epic library is installed in {_epicPath}. Found {_epicExe}");
-                    _isEpicInstalled = true;
+                    logger.Warn(ex, $"EpicLibrary/EpicLibrary: Could not inspect launcher candidate {candidate}");
                 }
-                else
-                {
-                    logger.Info($"EpicLibrary/EpicLibrary: Epic library is not installed!");
-                }
-                   
             }
-            catch (SecurityException ex)
-            {
-                logger.Warn(ex, "EpicLibrary/EpicLibrary: The user does not have the permissions required to read the Epic Online Services registry key.");
-            }
-            catch(ObjectDisposedException ex)
-            {
-                logger.Warn(ex, "EpicLibrary/EpicLibrary: The Microsoft.Win32.RegistryKey is closed when trying to access the Epic Online Services registry key (closed keys cannot be accessed).");
-            }
-            catch (IOException ex)
-            {
-                logger.Warn(ex, "EpicLibrary/EpicLibrary: The Epic Online Services registry key has been marked for deletion so we cannot access the value dueing the EpicLibrary check.");
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                logger.Warn(ex, "EpicLibrary/EpicLibrary: The user does not have the necessary registry rights to check whether Epic is installed.");
-            }
+
+            logger.Info("EpicLibrary/EpicLibrary: Epic launcher was not found in registered or default locations.");
         }
         #endregion
 
@@ -207,6 +206,145 @@ namespace DisplayMagician.GameLibraries
         #endregion
 
         #region Class Methods
+        private string ReadEpicRegistryValue(RegistryKey root, string path, string name)
+        {
+            try
+            {
+                using RegistryKey key = root.OpenSubKey(path);
+                // Missing registry entries are expected across launcher generations.
+                return key?.GetValue(name) as string;
+            }
+            catch (Exception ex) when (ex is SecurityException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                logger.Warn(ex, $"EpicLibrary/ReadEpicRegistryValue: Could not read {root.Name}\\{path}, value {name ?? "(default)"}");
+                return null;
+            }
+        }
+
+        private bool LoadInstallationJournal(string path)
+        {
+            Dictionary<string, EpicInstallation> installations = new Dictionary<string, EpicInstallation>(StringComparer.Ordinal);
+            bool headerRead = false;
+            int lineNumber = 0;
+            foreach (string line in File.ReadLines(path))
+            {
+                lineNumber++;
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+
+                try
+                {
+                    JObject record = JObject.Parse(line);
+                    if (!headerRead)
+                    {
+                        if (record["version"]?.Type != JTokenType.Integer || record.Value<int>("version") != 1)
+                            throw new JsonSerializationException("Unsupported or missing installation journal version.");
+                        headerRead = true;
+                        continue;
+                    }
+
+                    EpicInstallation installation = record.ToObject<EpicInstallation>();
+                    if (string.IsNullOrWhiteSpace(installation?.InstallationId))
+                        throw new JsonSerializationException("Installation record has no installationId.");
+                    // The journal includes updates and deletion markers; only the last record is authoritative.
+                    installations[installation.InstallationId] = installation;
+                }
+                catch (JsonException ex)
+                {
+                    logger.Error(ex, $"EpicLibrary/LoadInstallationJournal: Invalid journal {path} at line {lineNumber}; retaining the previous game list.");
+                    return false;
+                }
+            }
+
+            if (!headerRead)
+            {
+                logger.Error($"EpicLibrary/LoadInstallationJournal: Journal {path} has no version header; retaining the previous game list.");
+                return false;
+            }
+
+            List<Game> games = new List<Game>();
+            foreach (EpicInstallation installation in installations.Values)
+            {
+                if (installation.Deleted || installation.Complete != true ||
+                    !string.IsNullOrWhiteSpace(installation.ParentInstallationId))
+                {
+                    logger.Debug($"EpicLibrary/LoadInstallationJournal: Skipping {installation.InstallationId}: deleted={installation.Deleted}, complete={installation.Complete}, parent={installation.ParentInstallationId}");
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(installation.Directory) || !Path.IsPathFullyQualified(installation.Directory) ||
+                    string.IsNullOrWhiteSpace(installation.LaunchExecutable) ||
+                    string.IsNullOrWhiteSpace(installation.Namespace) || string.IsNullOrWhiteSpace(installation.ItemId) ||
+                    string.IsNullOrWhiteSpace(installation.ArtifactId))
+                {
+                    logger.Warn($"EpicLibrary/LoadInstallationJournal: Skipping {installation.InstallationId} in {path}: missing or invalid game paths or catalog identifiers.");
+                    continue;
+                }
+
+                if ((!string.IsNullOrWhiteSpace(installation.Platform) &&
+                    !installation.Platform.Equals("Windows", StringComparison.OrdinalIgnoreCase)) ||
+                    installation.ArtifactId.StartsWith("UE_", StringComparison.Ordinal))
+                    continue;
+
+                string executable = Path.Combine(installation.Directory, installation.LaunchExecutable);
+                if (!File.Exists(executable))
+                {
+                    logger.Warn($"EpicLibrary/LoadInstallationJournal: Skipping {installation.InstallationId}: executable not found at {executable}");
+                    continue;
+                }
+
+                string name = null;
+                try
+                {
+                    name = FileVersionInfo.GetVersionInfo(executable).ProductName?.Trim();
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                    ex is System.ComponentModel.Win32Exception)
+                {
+                    logger.Warn(ex, $"EpicLibrary/LoadInstallationJournal: Could not read product name from {executable}; using its file name.");
+                }
+                if (string.IsNullOrWhiteSpace(name))
+                    name = Path.GetFileNameWithoutExtension(executable);
+                if (string.IsNullOrWhiteSpace(name))
+                    name = Path.GetFileName(Path.TrimEndingDirectorySeparator(installation.Directory));
+
+                string id = $"{Uri.EscapeDataString(installation.Namespace)}%3A{Uri.EscapeDataString(installation.ItemId)}%3A{Uri.EscapeDataString(installation.ArtifactId)}";
+                EpicGame game = new EpicGame(id, name, executable, executable);
+                game.Directory = installation.Directory;
+                game.Executable = installation.LaunchExecutable;
+                games.Add(game);
+            }
+
+            _allEpicGames.Clear();
+            _allEpicGames.AddRange(games);
+            logger.Info($"EpicLibrary/LoadInstallationJournal: Found {games.Count} installed Epic games in {path}");
+            return true;
+        }
+
+        private sealed class EpicInstallation
+        {
+            [JsonProperty("installationId")]
+            public string InstallationId { get; set; }
+            [JsonProperty("complete")]
+            public bool? Complete { get; set; }
+            [JsonProperty("deleted")]
+            public bool Deleted { get; set; }
+            [JsonProperty("parentInstallationId")]
+            public string ParentInstallationId { get; set; }
+            [JsonProperty("dir")]
+            public string Directory { get; set; }
+            [JsonProperty("launchExecutable")]
+            public string LaunchExecutable { get; set; }
+            [JsonProperty("namespace")]
+            public string Namespace { get; set; }
+            [JsonProperty("itemId")]
+            public string ItemId { get; set; }
+            [JsonProperty("artifactId")]
+            public string ArtifactId { get; set; }
+            [JsonProperty("platform")]
+            public string Platform { get; set; }
+        }
+
         public static EpicLibrary GetLibrary()
         {
             return _instance;
@@ -224,8 +362,8 @@ namespace DisplayMagician.GameLibraries
             {
                 logger.Debug($"EpicLibrary/AddEpicGame: Updating Epic game {epicGame.Name} in our Epic library");
                 // We update the existing Shortcut with the data over
-                EpicGame epicGameToUpdate = (EpicGame)GetGame(epicGame.Id.ToString());
-                epicGame.CopyTo(epicGameToUpdate);
+                EpicGame epicGameToUpdate = (EpicGame)GetGameById(epicGame.Id);
+                ((EpicGame)epicGame).CopyTo(epicGameToUpdate);
             }
             else
             {
@@ -301,7 +439,7 @@ namespace DisplayMagician.GameLibraries
 
             int numRemoved;
             Match match = Regex.Match(epicGameNameOrId, EpicAppIdRegex, RegexOptions.IgnoreCase);
-            if (match.Success)
+            if (match.Success || ContainsGameById(epicGameNameOrId))
                 numRemoved = _allEpicGames.RemoveAll(item => epicGameNameOrId.Equals(item.Id));
             else
                 numRemoved = _allEpicGames.RemoveAll(item => epicGameNameOrId.Equals(item.Name));
@@ -355,7 +493,7 @@ namespace DisplayMagician.GameLibraries
 
 
             Match match = Regex.Match(epicGameNameOrId, EpicAppIdRegex, RegexOptions.IgnoreCase);
-            if (match.Success)
+            if (match.Success || ContainsGameById(epicGameNameOrId))
             {
                 foreach (EpicGame testEpicGame in _allEpicGames)
                 {
@@ -385,7 +523,7 @@ namespace DisplayMagician.GameLibraries
                 return null;
 
             Match match = Regex.Match(epicGameNameOrId, EpicAppIdRegex, RegexOptions.IgnoreCase);
-            if (match.Success)
+            if (match.Success || ContainsGameById(epicGameNameOrId))
             {
                 foreach (EpicGame testEpicGame in _allEpicGames)
                 {
@@ -438,6 +576,49 @@ namespace DisplayMagician.GameLibraries
                     return false;
                 }
 
+                string appDataPath = ReadEpicRegistryValue(Registry.CurrentUser, @"Software\Epic Games\EpicGamesLauncher", "AppDataPath");
+                string[] journalDirectories =
+                {
+                    appDataPath,
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "com.epicgames.eglv2")
+                };
+                foreach (string directory in journalDirectories)
+                {
+                    if (string.IsNullOrWhiteSpace(directory))
+                        continue;
+                    string journal = Path.Combine(Environment.ExpandEnvironmentVariables(directory), "installations.jsonl");
+                    try
+                    {
+                        File.GetAttributes(journal);
+                    }
+                    catch (FileNotFoundException)
+                    {
+                        // New-format metadata is absent for legacy launchers.
+                        continue;
+                    }
+                    catch (DirectoryNotFoundException)
+                    {
+                        // New-format metadata is absent for legacy launchers.
+                        continue;
+                    }
+                    logger.Info($"EpicLibrary/LoadInstalledGames: Reading new launcher installation journal {journal}");
+                    return LoadInstallationJournal(journal);
+                }
+
+                return LoadLegacyInstalledGames();
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                ex is SecurityException || ex is ArgumentException || ex is JsonException)
+            {
+                logger.Error(ex, "EpicLibrary/LoadInstalledGames: Could not read Epic installation metadata; retaining the previous game list.");
+                return false;
+            }
+        }
+
+        private bool LoadLegacyInstalledGames()
+        {
+            try
+            {
                 var localInstalledGameListFile = Path.Combine(_epicLocalContent, "UnrealEngineLauncher", "LauncherInstalled.dat");
                 logger.Trace($"EpicLibrary/LoadInstalledGames: Looking for locally installed games file {localInstalledGameListFile}");
                 if (!File.Exists(localInstalledGameListFile))
@@ -497,8 +678,7 @@ namespace DisplayMagician.GameLibraries
                     return false;
                 }
 
-                // Clear existing collection to avoid duplication if re-scanned
-                _allEpicGames.Clear();
+                List<Game> games = new List<Game>();
 
                 foreach (LauncherInstalled.InstalledApp installedApp in epicLauncherInstalledDat.InstallationList)
                 {
@@ -567,9 +747,11 @@ namespace DisplayMagician.GameLibraries
                     // =========================================================================
 
                     // Add the Epic Game to the list of tracked Epic Games
-                    _allEpicGames.Add(epicGame);
+                    games.Add(epicGame);
                 }
 
+                _allEpicGames.Clear();
+                _allEpicGames.AddRange(games);
                 logger.Info($"EpicLibrary/LoadInstalledGames: Found {_allEpicGames.Count} installed Epic games");
             }
             catch (Exception ex)
