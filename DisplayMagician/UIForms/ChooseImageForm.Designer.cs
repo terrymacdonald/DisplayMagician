@@ -78,7 +78,7 @@ namespace DisplayMagician.UIForms
             pb_selected_icon.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             pb_selected_icon.Name = "pb_selected_icon";
             pb_selected_icon.Size = new System.Drawing.Size(233, 231);
-            pb_selected_icon.SizeMode = System.Windows.Forms.PictureBoxSizeMode.AutoSize;
+            pb_selected_icon.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom;
             pb_selected_icon.TabIndex = 1;
             pb_selected_icon.TabStop = false;
             // 
