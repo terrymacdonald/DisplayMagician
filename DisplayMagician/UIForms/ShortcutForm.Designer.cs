@@ -396,7 +396,6 @@ namespace DisplayMagician.UIForms
             nud_speaker_volume.Enabled = false;
             nud_speaker_volume.Location = new System.Drawing.Point(240, 507);
             nud_speaker_volume.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
-            nud_speaker_volume.Maximum = new decimal(new int[] { 100, 0, 0, 0 });
             nud_speaker_volume.Name = "nud_speaker_volume";
             nud_speaker_volume.Size = new System.Drawing.Size(50, 26);
             nud_speaker_volume.TabIndex = 9;
@@ -420,7 +419,6 @@ namespace DisplayMagician.UIForms
             nud_microphone_volume.Enabled = false;
             nud_microphone_volume.Location = new System.Drawing.Point(600, 507);
             nud_microphone_volume.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
-            nud_microphone_volume.Maximum = new decimal(new int[] { 100, 0, 0, 0 });
             nud_microphone_volume.Name = "nud_microphone_volume";
             nud_microphone_volume.Size = new System.Drawing.Size(50, 26);
             nud_microphone_volume.TabIndex = 11;
@@ -1100,7 +1098,7 @@ namespace DisplayMagician.UIForms
             lbl_no_game_libraries.Location = new System.Drawing.Point(243, 170);
             lbl_no_game_libraries.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             lbl_no_game_libraries.Name = "lbl_no_game_libraries";
-            lbl_no_game_libraries.Size = new System.Drawing.Size(657, 22);
+            lbl_no_game_libraries.Size = new System.Drawing.Size(584, 22);
             lbl_no_game_libraries.TabIndex = 0;
             lbl_no_game_libraries.Text = "No supported game launchers detected. See 'View supported launchers...' above.";
             lbl_no_game_libraries.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
@@ -1257,28 +1255,30 @@ namespace DisplayMagician.UIForms
             rb_launcher.Location = new System.Drawing.Point(18, 326);
             rb_launcher.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             rb_launcher.Name = "rb_launcher";
-            rb_launcher.Size = new System.Drawing.Size(574, 24);
+            rb_launcher.Size = new System.Drawing.Size(371, 24);
             rb_launcher.TabIndex = 31;
             rb_launcher.TabStop = true;
             rb_launcher.Text = "Launch a game from a supported game launcher";
             rb_launcher.UseVisualStyleBackColor = true;
             rb_launcher.CheckedChanged += rb_launcher_CheckedChanged;
             rb_launcher.Paint += radiobutton_Paint;
-            //
+            // 
             // lnk_supported_launchers
-            //
-            lnk_supported_launchers.AutoSize = true;
-            lnk_supported_launchers.LinkColor = System.Drawing.Color.LightSkyBlue;
+            // 
             lnk_supported_launchers.ActiveLinkColor = System.Drawing.Color.White;
-            lnk_supported_launchers.VisitedLinkColor = System.Drawing.Color.LightSkyBlue;
-            lnk_supported_launchers.LinkBehavior = System.Windows.Forms.LinkBehavior.AlwaysUnderline;
+            lnk_supported_launchers.Anchor = System.Windows.Forms.AnchorStyles.None;
+            lnk_supported_launchers.AutoSize = true;
             lnk_supported_launchers.Cursor = System.Windows.Forms.Cursors.Hand;
-            lnk_supported_launchers.Location = new System.Drawing.Point(600, 329);
+            lnk_supported_launchers.LinkBehavior = System.Windows.Forms.LinkBehavior.AlwaysUnderline;
+            lnk_supported_launchers.LinkColor = System.Drawing.Color.LightSkyBlue;
+            lnk_supported_launchers.Location = new System.Drawing.Point(993, 328);
             lnk_supported_launchers.Name = "lnk_supported_launchers";
-            lnk_supported_launchers.Size = new System.Drawing.Size(226, 20);
+            lnk_supported_launchers.Size = new System.Drawing.Size(248, 20);
             lnk_supported_launchers.TabIndex = 32;
             lnk_supported_launchers.TabStop = true;
-            lnk_supported_launchers.Text = "View supported launchers...";
+            lnk_supported_launchers.Text = "View supported game launchers...";
+            lnk_supported_launchers.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
+            lnk_supported_launchers.VisitedLinkColor = System.Drawing.Color.LightSkyBlue;
             lnk_supported_launchers.LinkClicked += lnk_supported_launchers_LinkClicked;
             // 
             // tabp_after

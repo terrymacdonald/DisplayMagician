@@ -625,7 +625,8 @@ namespace DisplayMagician.GameLibraries
                 string name = manifest.XPathSelectElement("/DiPManifest/gameTitles/gameTitle[@locale='en_US']")?.Value
                     ?? manifest.XPathSelectElement("/game/metadata/localeInfo[@locale='en_US']/title")?.Value
                     ?? displayName ?? Path.GetFileName(installDirectory);
-                return new OriginGame(offerIds[0], name, executable, executable, offerIds);
+                return new OriginGame(offerIds[0], name, executable,
+                    FindGameIcon(executable, installDirectory, displayIcon), offerIds);
             }
         }
 
@@ -842,7 +843,7 @@ namespace DisplayMagician.GameLibraries
                                 continue;
                             }
 
-                            originGame.GameIconPath = originGame.GameExePath;
+                            originGame.GameIconPath = FindGameIcon(originGame.GameExePath, originGame.GameInstallDir);
 
                             if (!_allOriginGames.OfType<OriginGame>().Any(game => game.MatchesOfferId(originGame.GameID)
                                 || string.Equals(game.Id, originGame.GameID, StringComparison.OrdinalIgnoreCase)))

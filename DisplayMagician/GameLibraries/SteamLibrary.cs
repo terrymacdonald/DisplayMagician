@@ -602,7 +602,7 @@ namespace DisplayMagician.GameLibraries
                             loadedAll = false;
                             continue;
                         }
-                        string icon = File.Exists(appInfo.GameIconPath) ? appInfo.GameIconPath : executable;
+                        string icon = FindGameIcon(executable, manifest.InstallPath, appInfo.GameIconPath);
                         AddGame(new SteamGame(manifest.Id, name, executable, icon));
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||

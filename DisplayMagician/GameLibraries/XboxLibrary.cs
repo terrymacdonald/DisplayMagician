@@ -542,7 +542,11 @@ namespace DisplayMagician.GameLibraries
                             continue;
                         }
 
-                        string iconPath = File.Exists(exePath) ? exePath : package.Logo?.LocalPath;
+                        XElement shellVisuals = gameElement.Element("ShellVisuals");
+                        string iconPath = FindGameIcon(exePath, installPath,
+                            shellVisuals?.Attribute("Square44x44Logo")?.Value,
+                            shellVisuals?.Attribute("Square150x150Logo")?.Value,
+                            package.Logo?.LocalPath);
 
                         var xboxGame = new XboxGame(titleId, gameName, exePath ?? "", iconPath, aumid ?? "");
                         if (ContainsGameById(xboxGame.Id))
@@ -624,8 +628,12 @@ namespace DisplayMagician.GameLibraries
                 if (String.IsNullOrWhiteSpace(gameName) || gameName.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase))
                     gameName = packageFamilyName;
 
+                XElement visualElements = application.Elements().FirstOrDefault(element => element.Name.LocalName == "VisualElements");
+                string iconPath = FindGameIcon(executablePath, installPath,
+                    visualElements?.Attribute("Square44x44Logo")?.Value,
+                    visualElements?.Attribute("Square150x150Logo")?.Value);
                 return new XboxGame(titleId.ToString(CultureInfo.InvariantCulture), gameName.NormaliseGameName(),
-                    executablePath, executablePath, aumid);
+                    executablePath, iconPath, aumid);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
                 ex is System.Security.SecurityException || ex is XmlException || ex is JsonException ||

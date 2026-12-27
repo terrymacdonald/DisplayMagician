@@ -319,7 +319,7 @@ namespace DisplayMagician.GameLibraries
                     name = Path.GetFileName(Path.TrimEndingDirectorySeparator(installation.Directory));
 
                 string id = $"{Uri.EscapeDataString(installation.Namespace)}%3A{Uri.EscapeDataString(installation.ItemId)}%3A{Uri.EscapeDataString(installation.ArtifactId)}";
-                EpicGame game = new EpicGame(id, name, executable, executable);
+                EpicGame game = new EpicGame(id, name, executable, FindGameIcon(executable, installation.Directory));
                 game.Directory = installation.Directory;
                 game.Executable = installation.LaunchExecutable;
                 games.Add(game);
@@ -734,7 +734,7 @@ namespace DisplayMagician.GameLibraries
                     epicGame.Directory = gameDirectory;
                     epicGame.Executable = installedAppManifest.LaunchExecutable;
                     epicGame.ExePath = Path.Combine(epicGame.Directory, installedAppManifest.LaunchExecutable);
-                    epicGame.IconPath = epicGame.ExePath;
+                    epicGame.IconPath = FindGameIcon(epicGame.ExePath, gameDirectory);
                     epicGame.ProcessName = Path.GetFileNameWithoutExtension(epicGame.ExePath);
 
                     // =========================================================================

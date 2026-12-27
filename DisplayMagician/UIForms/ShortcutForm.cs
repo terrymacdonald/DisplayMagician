@@ -1893,7 +1893,9 @@ namespace DisplayMagician.UIForms
                     _gameId = _selectedGame.Id;
                     _availableImages = new List<ShortcutBitmap>(_selectedGame.AvailableGameBitmaps);
                     _shortcutToEdit.AvailableImages = _availableImages;
-                    _selectedImage = _availableImages.Count > 0
+                    _selectedImage = _selectedGame.GameBitmap.Image != null
+                        ? _selectedGame.GameBitmap
+                        : _availableImages.Count > 0
                         ? ImageUtils.GetMeLargestAvailableBitmap(_availableImages)
                         : new ShortcutBitmap();
                     _shortcutToEdit.SelectedImage = _selectedImage;
@@ -3022,7 +3024,9 @@ namespace DisplayMagician.UIForms
                 _gameId = game.Id;
                 _availableImages = new List<ShortcutBitmap>(game.AvailableGameBitmaps);
                 _shortcutToEdit.AvailableImages = _availableImages;
-                _selectedImage = _availableImages.Count > 0
+                _selectedImage = game.GameBitmap.Image != null
+                    ? game.GameBitmap
+                    : _availableImages.Count > 0
                     ? ImageUtils.GetMeLargestAvailableBitmap(_availableImages)
                     : ImageUtils.CreateShortcutBitmap(Properties.Resources.exe, "Default", game.ExePath);
                 if (_selectedImage.Image == null)

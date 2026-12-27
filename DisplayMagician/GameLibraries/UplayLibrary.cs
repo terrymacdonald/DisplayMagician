@@ -639,10 +639,9 @@ namespace DisplayMagician.GameLibraries
                 }
                 if (string.IsNullOrWhiteSpace(name) || Regex.IsMatch(name, @"\Al\d+\z"))
                     name = !string.IsNullOrWhiteSpace(executable.shortcut_name) ? executable.shortcut_name : Path.GetFileNameWithoutExtension(path);
-                string icon = string.IsNullOrWhiteSpace(product.root.icon_image) ? path :
+                string icon = string.IsNullOrWhiteSpace(product.root.icon_image) ? null :
                     Path.Combine(_uplayPath, "data", "games", product.root.icon_image);
-                if (!File.Exists(icon))
-                    icon = path;
+                icon = FindGameIcon(path, installDirectory, icon);
                 game = new UplayGame(gameId.ToString(CultureInfo.InvariantCulture), name, path, icon);
                 game.Directory = installDirectory;
                 return true;
