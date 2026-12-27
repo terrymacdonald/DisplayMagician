@@ -499,7 +499,7 @@ namespace DisplayMagician.AppLibraries
                             ShortcutBitmap bitmap = new ShortcutBitmap();
                             try
                             {
-                                var logoStream = entry.DisplayInfo.GetLogo(new Windows.Foundation.Size(150, 150));
+                                var logoStream = entry.DisplayInfo.GetLogo(new Windows.Foundation.Size(256, 256));
                                 var bitmapImage = new BitmapImage();
                                 using (var randomAccessStream = logoStream.OpenReadAsync().GetResults())
                                 using (var stream = randomAccessStream.AsStream())
@@ -516,8 +516,11 @@ namespace DisplayMagician.AppLibraries
                                 bitmap.Size = new Size(bitmap.Image.Width, bitmap.Image.Height);
                                 bitmap.Order = 0;
                             }
-                            catch (Exception)
+                            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
+                                ex is NotSupportedException || ex is InvalidOperationException || ex is FormatException ||
+                                ex is System.Runtime.InteropServices.ExternalException)
                             {
+                                logger.Warn(ex, $"InstalledProgram/GetUWPApps: Could not read the 256x256 app logo for {aumi}; using the package logo.");
                                 bitmap.UUID = Guid.NewGuid().ToString("D");
                                 bitmap.Image = new Bitmap(package.Logo.LocalPath);
                                 bitmap.Source = package.Logo.LocalPath;

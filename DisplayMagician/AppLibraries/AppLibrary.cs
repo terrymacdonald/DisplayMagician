@@ -196,69 +196,46 @@ namespace DisplayMagician.AppLibraries
 
         public static void RefreshAppBitmaps()
         {
-            // Create App Bitmaps from the Apps so the rest of the program is faster later
-            // Get the bitmap out of the IconPath 
-            // IconPath can be an ICO, or an EXE
-            foreach (var App in AppLibrary.AllInstalledAppsInAllLibraries)
+            foreach (App app in AllInstalledAppsInAllLibraries)
             {
-                List<ShortcutBitmap> bmList = new List<ShortcutBitmap>();                
-
-                try
-                {
-
-                    /*ArrayList filesToSearchForIcon = new ArrayList();
-                    filesToSearchForIcon.Add(App.ExePath);
-                    if (App.IconPath != App.ExePath)
-                        filesToSearchForIcon.Add(App.IconPath);
-
-                    bm = ImageUtils.GetMeABitmapFromFile(filesToSearchForIcon);*/
-
-                    // We only want the icon location that the AppLibrary told us to use
-                    // Note: This may be an icon file, or an exe file.
-                    // This function tries to get a 256x256 Vista sized bitmap from the file
-                    logger.Trace($"Program/LoadAppsInBackground: Attempting to get App bitmaps from {App.Name}.");
-                    bmList.AddRange(ImageUtils.GetMeAllBitmapsFromFile(App.IconPath));
-                    /*if (App.ExePath != App.IconPath && !App.ExePath.Contains("explorer.exe"))
+                bool isUwp = app.AppLibraryType == SupportedAppLibraryType.LocalUWPApp;
+                List<ShortcutBitmap> bitmaps = new List<ShortcutBitmap>();
+                // UWP discovery supplies the actual app-entry logo; explorer.exe is only its launch host.
+                if (isUwp && app.AvailableAppBitmaps != null)
+                    bitmaps.AddRange(app.AvailableAppBitmaps);
+                if (File.Exists(app.IconPath))
+                    foreach (ShortcutBitmap bitmap in ImageUtils.GetMeAllBitmapsFromFile(app.IconPath))
                     {
-                        bmList.AddRange(ImageUtils.GetMeAllBitmapsFromFile(App.ExePath));
-                    }*/
-                    logger.Trace($"Program/LoadAppsInBackground: Got App bitmaps from {App.Name}.");
-
-                }
-                catch (Exception ex)
-                {
-                    logger.Error(ex, $"Program/LoadAppsInBackground: Exception building App bitmaps for {App.Name} during load");
-                }
-
-                // Only copy across the new bitmaps we've got (leaving the ones already there
-                foreach (var bm in bmList)
-                {
-                    if (!App.AvailableAppBitmaps.Contains(bm))
-                    {
-                        App.AvailableAppBitmaps.Add(bm);
+                        bool duplicate = isUwp && bitmaps.Exists(existing =>
+                            String.Equals(existing.Source, bitmap.Source, StringComparison.OrdinalIgnoreCase) &&
+                            existing.Size == bitmap.Size && existing.Image != null &&
+                            ImageUtils.ImagesAreEqual(existing.Image, bitmap.Image));
+                        if (duplicate)
+                            bitmap.Image.Dispose();
+                        else
+                            bitmaps.Add(bitmap);
                     }
-                }
+                if (!isUwp && File.Exists(app.ExePath) && !String.Equals(app.ExePath, app.IconPath, StringComparison.OrdinalIgnoreCase))
+                    bitmaps.AddRange(ImageUtils.GetMeAllBitmapsFromFile(app.ExePath));
+                if (bitmaps.Count == 0 && app.AvailableAppBitmaps != null)
+                    bitmaps.AddRange(app.AvailableAppBitmaps);
 
-                if (App.AvailableAppBitmaps.Count == 0)
+                if (bitmaps.Count == 0)
                 {
                     ShortcutBitmap bm = new ShortcutBitmap();
-                    if (App.AppLibraryType.Equals(SupportedAppLibraryType.LocalInstalledApp) || App.AppLibraryType.Equals(SupportedAppLibraryType.LocalUWPApp))
+                    if (app.AppLibraryType == SupportedAppLibraryType.LocalInstalledApp || isUwp)
                     {
-                        bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.exe, "Exe Icon", App.ExePath, 0);
+                        bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.exe, "Exe Icon", app.ExePath, 0);
                     }
                     else
                     {
-                        bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.displaymagician.ToBitmap(), "DisplayMagician Icon", App.ExePath, 0);
+                        bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.displaymagician.ToBitmap(), "DisplayMagician Icon", app.ExePath, 0);
                     }
-                    // Add the shortcutbitmap to the list
-                    App.AvailableAppBitmaps.Add(bm);
-                    App.AppBitmap = bm;
+                    bitmaps.Add(bm);
                 }
-                else
-                {
-                    App.AppBitmap = ImageUtils.GetMeLargestAvailableBitmap(bmList);
-                }
-                
+                app.AvailableAppBitmaps = bitmaps;
+                app.AppBitmap = ImageUtils.GetMeLargestAvailableBitmap(bitmaps);
+                logger.Trace($"AppLibrary/RefreshAppBitmaps: Selected {app.AppBitmap.Size.Width}x{app.AppBitmap.Size.Height} artwork for {app.Name} from {bitmaps.Count} images.");
             }
             AppImagesLoaded = true;
         }

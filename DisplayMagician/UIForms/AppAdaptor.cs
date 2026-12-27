@@ -79,7 +79,7 @@ namespace DisplayMagician.UIForms
             {
                 App app = (App)key;
 
-                return app.Name;
+                return $"{app.AppLibraryType}:{app.Id}:{app.AppBitmap.UUID}";
             }
             catch (Exception ex)
             {

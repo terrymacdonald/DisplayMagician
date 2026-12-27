@@ -427,6 +427,36 @@ namespace DisplayMagician.GameLibraries
                     candidates.Add(Path.Combine(installDirectory, Path.GetFileNameWithoutExtension(executable) + ".ico"));
             }
 
+            string bestPath = null;
+            long bestArea = 0;
+            bool bestUnplated = false;
+            HashSet<string> inspectedPaths = new(StringComparer.OrdinalIgnoreCase);
+            void Consider(string path)
+            {
+                if (!inspectedPaths.Add(path))
+                    return;
+                List<ShortcutBitmap> images = ImageUtils.GetMeAllBitmapsFromFile(path);
+                try
+                {
+                    foreach (ShortcutBitmap image in images)
+                    {
+                        long area = (long)image.Size.Width * image.Size.Height;
+                        bool unplated = path.EndsWith("_altform-unplated.png", StringComparison.OrdinalIgnoreCase);
+                        if (area > bestArea || (area == bestArea && unplated && !bestUnplated))
+                        {
+                            bestPath = path;
+                            bestArea = area;
+                            bestUnplated = unplated;
+                        }
+                    }
+                }
+                finally
+                {
+                    foreach (var image in images.Select(bitmap => bitmap.Image).Distinct())
+                        image?.Dispose();
+                }
+            }
+
             foreach (string candidate in candidates.Where(path => !String.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 try
@@ -439,40 +469,22 @@ namespace DisplayMagician.GameLibraries
                     if (String.Equals(path, executable, StringComparison.OrdinalIgnoreCase))
                         continue;
                     if (File.Exists(path))
-                        return path;
+                    {
+                        Consider(path);
+                        continue;
+                    }
 
                     // Packaged apps commonly supply a base logo name with only qualified PNG files on disk.
                     string directory = Path.GetDirectoryName(path);
                     if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase) || !Directory.Exists(directory))
                         continue;
-                    string bestPath = null;
-                    long bestArea = 0;
-                    bool bestUnplated = false;
                     foreach (string variant in Directory.EnumerateFiles(directory, Path.GetFileNameWithoutExtension(path) + ".*.png"))
                     {
                         if (!System.Text.RegularExpressions.Regex.IsMatch(variant,
                             @"\.(?:scale-[0-9]+|targetsize-[0-9]+(?:_altform-unplated)?)\.png$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                             continue;
-                        try
-                        {
-                            using System.Drawing.Bitmap image = new System.Drawing.Bitmap(variant);
-                            long area = (long)image.Width * image.Height;
-                            bool unplated = variant.EndsWith("_altform-unplated.png", StringComparison.OrdinalIgnoreCase);
-                            if (area > bestArea || (area == bestArea && unplated && !bestUnplated))
-                            {
-                                bestPath = variant;
-                                bestArea = area;
-                                bestUnplated = unplated;
-                            }
-                        }
-                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
-                            ex is ArgumentException || ex is System.Runtime.InteropServices.ExternalException || ex is OutOfMemoryException)
-                        {
-                            logger.Warn(ex, $"GameLibrary/FindGameIcon: Could not decode game logo {variant} for {executable}.");
-                        }
+                        Consider(variant);
                     }
-                    if (bestPath != null)
-                        return bestPath;
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
                     ex is NotSupportedException || ex is System.Security.SecurityException)
@@ -481,7 +493,7 @@ namespace DisplayMagician.GameLibraries
                 }
             }
             // Optional game-owned icon files may be absent; embedded executable icons remain the fallback.
-            return executable;
+            return bestPath ?? executable;
         }
 
         private static GameArtwork BuildGameArtwork(Game game)
@@ -507,7 +519,7 @@ namespace DisplayMagician.GameLibraries
                 bitmaps.Add(ImageUtils.CreateShortcutBitmap(image, name, game.ExePath));
             }
 
-            return new GameArtwork(ImageUtils.GetMeLargestAvailableBitmap(iconBitmaps.Count > 0 ? iconBitmaps : bitmaps), bitmaps.ToArray());
+            return new GameArtwork(ImageUtils.GetMeLargestAvailableBitmap(bitmaps), bitmaps.ToArray());
         }
 
         public static Game GetAnyGameById(string gameId) => GetGameById(SupportedGameLibraryType.Unknown, gameId);

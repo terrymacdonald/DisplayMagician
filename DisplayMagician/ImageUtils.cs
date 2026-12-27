@@ -198,7 +198,7 @@ namespace DisplayMagician
                 }
             }
 
-            // .ico files: use standard Icon, MultiIcon, and WindowsThumbnailProvider
+            // .ico files: decode the standard Icon and all MultiIcon frames.
             if (fileNameAndPath.ToLower().EndsWith(".ico"))
             {
 
@@ -261,18 +261,25 @@ namespace DisplayMagician
                     Icon[] allIcons = ie.GetAllIcons();
                     foreach (Icon myExtractedIcon in allIcons)
                     {
-                        using Icon largeIcon = new Icon(myExtractedIcon, 256, 256);
-                        ShortcutBitmap bm = CreateShortcutBitmap(largeIcon.ToBitmap(), fileNameOnly, fileNameAndPath, bmCount++);
-                        // Add the shortcutbitmap to the list
-                        if (!bmList.Contains(bm))
+                        using (myExtractedIcon)
+                        using (MemoryStream stream = new MemoryStream())
                         {
-                            logger.Trace($"ShortcutItem/GetMeABitmapFromFile: Added new bitmap from the PE file {fileNameAndPath} using TsudaKageyu.IconExtractor access method.");
-                            bmList.Add(bm);
+                            myExtractedIcon.Save(stream);
+                            stream.Position = 0;
+                            MultiIcon multiIcon = new MultiIcon();
+                            SingleIcon singleIcon = multiIcon.Add("Icon1");
+                            singleIcon.Load(stream);
+                            foreach (IconImage iconImage in singleIcon)
+                            {
+                                using Bitmap image = iconImage.Image;
+                                ShortcutBitmap bm = CreateShortcutBitmap(new Bitmap(image), fileNameOnly, fileNameAndPath, bmCount++);
+                                if (!bmList.Contains(bm))
+                                {
+                                    logger.Trace($"ShortcutItem/GetMeABitmapFromFile: Added {bm.Size.Width}x{bm.Size.Height} embedded icon from {fileNameAndPath}.");
+                                    bmList.Add(bm);
+                                }
+                            }
                         }
-                        else
-                        {
-                            logger.Trace($"ShortcutItem/GetMeABitmapFromFile: Skipped adding new bitmap from the PE file {fileNameAndPath} using TsudaKageyu.IconExtractor access method.");
-                        }                        
                     }
                 }
                 catch (Exception ex)
@@ -334,13 +341,18 @@ namespace DisplayMagician
             // Returns the first ShortcutBitmap with the largest size
 
             ShortcutBitmap scToReturn = new ShortcutBitmap();
+            long largestArea = 0;
 
             logger.Trace($"ShortcutItem/GetMeLargestAvailableBitmap: We have {shortcutBitmaps.Count} bitmaps to find the largest one within.");
             foreach (ShortcutBitmap sc in shortcutBitmaps)
             {
-                if (sc.Size.Width > scToReturn.Size.Width && sc.Size.Height > scToReturn.Size.Height)
+                if (sc.Image == null || sc.Size.Width <= 0 || sc.Size.Height <= 0)
+                    continue;
+                long area = (long)sc.Size.Width * sc.Size.Height;
+                if (area > largestArea)
                 {
                     scToReturn = sc;
+                    largestArea = area;
                 }
             }
 
