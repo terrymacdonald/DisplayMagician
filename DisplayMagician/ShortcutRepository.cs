@@ -62,7 +62,8 @@ namespace DisplayMagician
         //private static bool _cancelWait = false;
         // Other constants that are useful
         private static string AppShortcutStoragePath = Path.Combine(Program.AppDataPath, $"Shortcuts");
-        internal const string CurrentShortcutFileVersion = "4";
+        internal const string PreviousShortcutFileVersion = "4";
+        internal const string CurrentShortcutFileVersion = "5";
         private static string _shortcutFileVersion = CurrentShortcutFileVersion;
         private static string _shortcutStorageJsonFileName = "Shortcuts.json";
         private static string _shortcutStorageJsonFullFileName = Path.Combine(AppShortcutStoragePath, _shortcutStorageJsonFileName);
@@ -437,7 +438,7 @@ namespace DisplayMagician
                         Program.CloseSplashScreen();
                         return MessageBox.Show(Program.AppMainForm, $"The Game Shortcuts file could not be loaded. Restore the validated backup at\n\n{backup}?",
                             "Game Shortcuts Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
-                    }, out bool legacyAssignmentsReset);
+                    }, out bool legacyAssignmentsReset, out IReadOnlyList<ConfigMigrationRunner.MigrationNotice> migrationNotices);
 
                 foreach (ShortcutItem shortcut in shortcuts ?? Enumerable.Empty<ShortcutItem>())
                 {
@@ -451,6 +452,10 @@ namespace DisplayMagician
                 if (legacyAssignmentsReset)
                     MessageBox.Show(Program.AppMainForm, "Your legacy game shortcuts were migrated. Select new display and audio profiles for the shortcuts that need them.",
                         "Game Shortcuts Migrated", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (migrationNotices.Count > 0)
+                    MessageBox.Show(Program.AppMainForm, String.Join(Environment.NewLine + Environment.NewLine, migrationNotices.Take(10).Select(notice => notice.Message))
+                        + (migrationNotices.Count > 10 ? $"{Environment.NewLine}Additional migration details are in the log." : ""),
+                        "Game Shortcut Command Migration", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return true;
             }
             catch (Exception ex)
@@ -468,18 +473,23 @@ namespace DisplayMagician
             }
         }
 
-        private static List<ShortcutItem> LoadShortcutFile(string fileName, Func<string, bool> confirmRestore, out bool legacyAssignmentsReset)
+        private static List<ShortcutItem> LoadShortcutFile(string fileName, Func<string, bool> confirmRestore, out bool legacyAssignmentsReset,
+            out IReadOnlyList<ConfigMigrationRunner.MigrationNotice> migrationNotices)
         {
             List<ShortcutItem> shortcuts = AtomicFile.ReadWithBackup(fileName, AtomicFile.JsonEncoding, ReadShortcuts, confirmRestore);
-            legacyAssignmentsReset = shortcuts != null && ConfigMigrationRunner.MigrateLegacyShortcuts(fileName);
-            return legacyAssignmentsReset ? ReadShortcuts(File.ReadAllText(fileName, AtomicFile.JsonEncoding)) : shortcuts;
+            List<ConfigMigrationRunner.MigrationNotice> notices = new List<ConfigMigrationRunner.MigrationNotice>();
+            legacyAssignmentsReset = shortcuts != null && ConfigMigrationRunner.MigrateLegacyShortcuts(fileName, notices);
+            if (shortcuts != null)
+                notices.AddRange(ConfigMigrationRunner.MigrateExecutableCommands(fileName));
+            migrationNotices = notices;
+            return legacyAssignmentsReset || notices.Count > 0 ? ReadShortcuts(File.ReadAllText(fileName, AtomicFile.JsonEncoding)) : shortcuts;
         }
 
         private static List<ShortcutItem> ReadShortcuts(string json)
         {
             JObject file = JObject.Parse(json);
             string version = file["ShortcutFileVersion"]?.ToString();
-            if (version != ConfigMigrationRunner.LegacyFileVersion && version != CurrentShortcutFileVersion)
+            if (version != ConfigMigrationRunner.LegacyFileVersion && version != PreviousShortcutFileVersion && version != CurrentShortcutFileVersion)
                 throw new InvalidDataException($"Unsupported shortcut file version {version}.");
 
             JToken entries = file["Shortcuts"];
@@ -1315,6 +1325,8 @@ namespace DisplayMagician
                     if (item.IsStop)
                     {
                         StopProgram stopProgramEntry = item.StopProg;
+                        if (ProcessUtils.TryResolveExecutable(stopProgramEntry.Executable, out string stopExecutable))
+                            stopProgramEntry.Executable = stopExecutable;
                         bool stopSucceeded = false;
                         try
                         {
@@ -1353,6 +1365,8 @@ namespace DisplayMagician
                     else
                     {
                         StartProgram processToStart = item.StartProg;
+                        if (ProcessUtils.TryResolveExecutable(processToStart.Executable, out string startExecutable))
+                            processToStart.Executable = startExecutable;
                         if (!String.IsNullOrWhiteSpace(processToStart.ApplicationId))
                         {
                             LocalApp uwpApp = AppLibrary.GetAnyAppById(processToStart.ApplicationId) as LocalApp;
@@ -2301,8 +2315,9 @@ namespace DisplayMagician
                     if (!stopProg.Disabled)
                     {
                         // Check if the application we want to start is actually still there
-                        if (!String.IsNullOrWhiteSpace(stopProg.Executable) && File.Exists(stopProg.Executable))
+                        if (ProcessUtils.TryResolveExecutable(stopProg.Executable, out string afterExecutable))
                         {
+                            stopProg.Executable = afterExecutable;
                             // If required, check whether a process is started already
                             if (stopProg.DontStartIfAlreadyRunning)
                             {

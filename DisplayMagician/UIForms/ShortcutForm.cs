@@ -514,9 +514,7 @@ namespace DisplayMagician.UIForms
                 _isUnsaved = true;
             SuggestShortcutName();
 
-            // If the user has typed or pasted a valid exe path directly (rather than using the browse button),
-            // we still need to scan it for icons — otherwise ShortcutBitmap will be null and the renderer crashes.
-            // Restart the debounce timer so we only scan once the user stops typing.
+            // Refresh artwork after programmatic executable-path updates have settled.
             string typedPath = txt_executable.Text.Trim();
             if (File.Exists(typedPath) && ProcessUtils.IsExecutableFileType(typedPath))
             {
@@ -574,15 +572,10 @@ namespace DisplayMagician.UIForms
             {
                 if (_shortcutCategory == ShortcutCategory.Executable)
                 {
-                    if (!File.Exists(txt_executable.Text))
+                    if (!ProcessUtils.TryResolveExecutable(txt_executable.Text, out _))
                     {
-                        logger.Error($"ShortcutForm/AllowedToSave: The executable {txt_executable.Text} doesn't exist. Please check the file '{txt_executable.Text}' is still there, and that the file has the correct permissions.");
-                        errors.Add("The executable you have chosen does not exist! Please reselect the executable using the Choose button, verify the path entered is correct, or check that you have permissions to view it.");
-                    }
-                    else if (!ProcessUtils.IsExecutableFileType(txt_executable.Text))
-                    {
-                        logger.Error($"ShortcutForm/AllowedToSave: The file '{txt_executable.Text}' is not a supported executable type.");
-                        errors.Add($"The file {ShortcutErrorForm.InlineCode(Path.GetFileName(txt_executable.Text))} is not a supported executable type. Please choose an executable file (.exe, .com, .msi, .bat, .cmd, .ps1, .lnk, or .url).");
+                        logger.Error($"ShortcutForm/AllowedToSave: The executable '{txt_executable.Text}' could not be resolved as a supported program.");
+                        errors.Add("The executable could not be found or is not a supported program. Please reselect it using the Choose button and check that you have permissions to access it.");
                     }
 
 
@@ -1171,7 +1164,7 @@ namespace DisplayMagician.UIForms
                     rb_standalone.Checked = true;
 
                     // Check that the executable to run still exists
-                    if (!String.IsNullOrWhiteSpace(_shortcutToEdit.ExecutableNameAndPath) && !File.Exists(_shortcutToEdit.ExecutableNameAndPath))
+                    if (!String.IsNullOrWhiteSpace(_shortcutToEdit.ExecutableNameAndPath) && !ProcessUtils.TryResolveExecutable(_shortcutToEdit.ExecutableNameAndPath, out _))
                     {
                         MessageBox.Show(
                         $"The '{_shortcutToEdit.ExecutableNameAndPath}' application used by this Shortcut no longer exists. Your shortcut won't work unless you reinstall the missing application or choose a different one.",
@@ -1291,7 +1284,7 @@ namespace DisplayMagician.UIForms
                     rb_standalone.Checked = true;
 
                     // Check that the executable to run still exists
-                    if (!String.IsNullOrWhiteSpace(_shortcutToEdit.ExecutableNameAndPath) && !File.Exists(_shortcutToEdit.ExecutableNameAndPath))
+                    if (!String.IsNullOrWhiteSpace(_shortcutToEdit.ExecutableNameAndPath) && !ProcessUtils.TryResolveExecutable(_shortcutToEdit.ExecutableNameAndPath, out _))
                     {
                         MessageBox.Show(
                         $"The '{_shortcutToEdit.ExecutableNameAndPath}' application used by this Shortcut no longer exists. Your shortcut won't work unless you reinstall the missing application or choose a different one.",

@@ -15,6 +15,7 @@ using System.Text.RegularExpressions;
 using TsudaKageyu;
 using System.ComponentModel;
 using DisplayMagician.AppLibraries;
+using DisplayMagician.Processes;
 using DisplayMagicianShared.NVIDIA;
 using DisplayMagicianShared.Windows;
 
@@ -1551,7 +1552,7 @@ namespace DisplayMagician
             {
                 logger.Trace($"ShortcutItem/RefreshValidity: This shortcut is an Executable");
                 // We need to check if the Application still exists
-                if (!System.IO.File.Exists(ExecutableNameAndPath))
+                if (!ProcessUtils.TryResolveExecutable(ExecutableNameAndPath, out string executablePath))
                 {
                     logger.Warn($"ShortcutItem/RefreshValidity: The executable {ExecutableNameAndPath} DOES NOT exist");
                     ShortcutError error = new ShortcutError();
@@ -1564,6 +1565,8 @@ namespace DisplayMagician
                 }
                 else
                 {
+                    if (resolveForRun)
+                        ExecutableNameAndPath = executablePath;
                     logger.Trace($"ShortcutItem/RefreshValidity: The Executable {ExecutableNameAndPath} exists");
                 }
 
@@ -1667,7 +1670,7 @@ namespace DisplayMagician
                 }
                 else if (!string.IsNullOrWhiteSpace(sp.Executable))
                 {
-                    if (!System.IO.File.Exists(sp.Executable))
+                    if (!ProcessUtils.TryResolveExecutable(sp.Executable, out _))
                     {
                         logger.Warn($"ShortcutItem/RefreshValidity: The start program executable '{sp.Executable}' does not exist");
                         ShortcutError error = new ShortcutError();
@@ -1698,7 +1701,7 @@ namespace DisplayMagician
                         worstError = ShortcutValidity.Error;
                     }
 
-                    if (!System.IO.File.Exists(sp.Executable))
+                    if (!ProcessUtils.TryResolveExecutable(sp.Executable, out _))
                     {
                         logger.Warn($"ShortcutItem/RefreshValidity: The stop program executable '{sp.Executable}' does not exist");
                         ShortcutError error = new ShortcutError();
@@ -1716,7 +1719,7 @@ namespace DisplayMagician
             // but the user should know they will be skipped after it closes.
             foreach (AfterProgram ap in AfterPrograms)
             {
-                if (!ap.Disabled && !string.IsNullOrWhiteSpace(ap.Executable) && !System.IO.File.Exists(ap.Executable))
+                if (!ap.Disabled && !string.IsNullOrWhiteSpace(ap.Executable) && !ProcessUtils.TryResolveExecutable(ap.Executable, out _))
                 {
                     logger.Warn($"ShortcutItem/RefreshValidity: The after program executable '{ap.Executable}' does not exist");
                     ShortcutError error = new ShortcutError();

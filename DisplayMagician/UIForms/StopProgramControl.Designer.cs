@@ -93,6 +93,7 @@ namespace DisplayMagician.UIForms
             txt_stop_program.ForeColor = System.Drawing.Color.Black;
             txt_stop_program.Location = new System.Drawing.Point(275, 16);
             txt_stop_program.Name = "txt_stop_program";
+            txt_stop_program.ReadOnly = true;
             txt_stop_program.Size = new System.Drawing.Size(472, 26);
             txt_stop_program.TabIndex = 1;
             txt_stop_program.TextChanged += txt_stop_program_TextChanged;

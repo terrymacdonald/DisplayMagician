@@ -144,7 +144,7 @@ namespace DisplayMagician.UIForms
             {
                 _updatingSelectedProgram = false;
             }
-            txt_start_program.ReadOnly = !String.IsNullOrWhiteSpace(myStartProgram.ApplicationId);
+            txt_start_program.ReadOnly = true;
             cb_disable_start_program.Checked = myStartProgram.Disabled;
             cb_start_program_pass_args.Checked = myStartProgram.ExecutableArgumentsRequired;
             txt_start_program_args.Text = myStartProgram.Arguments;
@@ -228,7 +228,7 @@ namespace DisplayMagician.UIForms
                         myStartProgram.ApplicationName = String.Empty;
                         myStartProgram.Executable = installedApp.ExePath;
                         txt_start_program.Text = installedApp.ExePath;
-                        txt_start_program.ReadOnly = false;
+                        txt_start_program.ReadOnly = true;
                     }
                     else if (chooseExecutableForm.Mode == ChooseExecutableFormMode.ExeMode && !String.IsNullOrWhiteSpace(chooseExecutableForm.ExeToUse))
                     {
@@ -236,7 +236,7 @@ namespace DisplayMagician.UIForms
                         myStartProgram.ApplicationName = String.Empty;
                         myStartProgram.Executable = chooseExecutableForm.ExeToUse;
                         txt_start_program.Text = chooseExecutableForm.ExeToUse;
-                        txt_start_program.ReadOnly = false;
+                        txt_start_program.ReadOnly = true;
                     }
                     else
                     {

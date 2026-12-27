@@ -949,6 +949,7 @@ namespace DisplayMagician.UIForms
             txt_executable.Location = new System.Drawing.Point(200, 12);
             txt_executable.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             txt_executable.Name = "txt_executable";
+            txt_executable.ReadOnly = true;
             txt_executable.Size = new System.Drawing.Size(570, 26);
             txt_executable.TabIndex = 19;
             txt_executable.TextChanged += txt_executable_TextChanged;
@@ -1392,6 +1393,7 @@ namespace DisplayMagician.UIForms
             txt_run_cmd_afterwards.Location = new System.Drawing.Point(291, 42);
             txt_run_cmd_afterwards.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             txt_run_cmd_afterwards.Name = "txt_run_cmd_afterwards";
+            txt_run_cmd_afterwards.ReadOnly = true;
             txt_run_cmd_afterwards.Size = new System.Drawing.Size(453, 26);
             txt_run_cmd_afterwards.TabIndex = 47;
             // 

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using DisplayMagician.Processes;
 
 namespace DisplayMagician
 {
@@ -142,7 +143,7 @@ namespace DisplayMagician
             string shortcutsFileName = Path.Combine(Program.AppShortcutPath, "Shortcuts.json");
             try
             {
-                shortcutsMigrated = MigrateLegacyShortcuts(shortcutsFileName);
+                shortcutsMigrated = MigrateLegacyShortcuts(shortcutsFileName, notices);
             }
             catch (Exception ex)
             {
@@ -166,7 +167,7 @@ namespace DisplayMagician
             return new MigrationResult(MigrationStatus.Success, notices: notices);
         }
 
-        internal static bool MigrateLegacyShortcuts(string fileName)
+        internal static bool MigrateLegacyShortcuts(string fileName, List<MigrationNotice> notices = null)
         {
             if (!File.Exists(fileName))
                 return false;
@@ -191,12 +192,114 @@ namespace DisplayMagician
                     shortcut.Remove(field);
             }
 
+            MigrateShortcutCommandFields(file, notices ?? new List<MigrationNotice>());
             string backup = CreateLegacyBackup(fileName);
             logger.Info($"ConfigMigrationRunner/MigrateLegacyShortcuts: Backed up {fileName} at {backup}.");
             file["ShortcutFileVersion"] = ShortcutRepository.CurrentShortcutFileVersion;
             file["LastUpdated"] = DateTime.UtcNow;
             AtomicFile.WriteAllText(fileName, file.ToString(Formatting.None), AtomicFile.JsonEncoding, validate: null, preserveBackup: true);
             return true;
+        }
+
+        internal static IReadOnlyList<MigrationNotice> MigrateExecutableCommands(string fileName)
+        {
+            List<MigrationNotice> notices = new List<MigrationNotice>();
+            if (!File.Exists(fileName))
+                return notices;
+            JObject file = JObject.Parse(File.ReadAllText(fileName, AtomicFile.JsonEncoding));
+            string version = file["ShortcutFileVersion"]?.ToString();
+            if (version == ShortcutRepository.CurrentShortcutFileVersion)
+                return notices;
+            if (version != ShortcutRepository.PreviousShortcutFileVersion)
+                throw new InvalidDataException($"Cannot migrate executable commands from shortcut file version '{version}'.");
+
+            MigrateShortcutCommandFields(file, notices);
+            string backup = CreateLegacyBackup(fileName, version);
+            file["ShortcutFileVersion"] = ShortcutRepository.CurrentShortcutFileVersion;
+            file["LastUpdated"] = DateTime.UtcNow;
+            AtomicFile.WriteAllText(fileName, file.ToString(Formatting.None), AtomicFile.JsonEncoding,
+                json => JObject.Parse(json), preserveBackup: true);
+            logger.Info($"ConfigMigrationRunner/MigrateExecutableCommands: Migrated {fileName}; original data is backed up at {backup}.");
+            notices.Insert(0, new MigrationNotice("Game shortcut commands migrated",
+                $"Executable paths and embedded command-line arguments were checked and safely separated where possible. Your original shortcuts are backed up at {backup}."));
+            return notices;
+        }
+
+        private static void MigrateShortcutCommandFields(JObject file, List<MigrationNotice> notices)
+        {
+            JToken entries = file["Shortcuts"];
+            JArray shortcuts = entries as JArray ?? (entries as JObject)?["$values"] as JArray;
+            if (shortcuts == null || shortcuts.Any(item => item is not JObject))
+                throw new InvalidDataException("The shortcut file did not contain a valid shortcut collection.");
+            foreach (JObject shortcut in shortcuts.Cast<JObject>())
+            {
+                string name = shortcut["Name"]?.ToString() ?? shortcut["UUID"]?.ToString() ?? "Unnamed shortcut";
+                MigrateCommandFields(shortcut, "ExecutableNameAndPath", "ExecutableArguments", "ExecutableArgumentsRequired",
+                    $"{name}: executable to start", notices);
+                foreach (string field in new[] { "StartPrograms", "AfterPrograms", "StopPrograms" })
+                {
+                    JToken collection = shortcut[field];
+                    if (collection == null || collection.Type == JTokenType.Null)
+                        continue;
+                    JArray programs = collection as JArray ?? (collection as JObject)?["$values"] as JArray;
+                    if (programs == null || programs.Any(item => item is not JObject))
+                        throw new InvalidDataException($"Shortcut '{name}' has an invalid {field} collection.");
+                    foreach (JObject program in programs.Cast<JObject>())
+                    {
+                        string context = $"{name}: {field} #{program["Priority"]}";
+                        if (field != "StopPrograms")
+                        {
+                            if (!String.IsNullOrWhiteSpace(program["ApplicationId"]?.ToString()))
+                                continue;
+                            MigrateCommandFields(program, "Executable", "Arguments", "ExecutableArgumentsRequired", context, notices);
+                        }
+                        else
+                        {
+                            string executable = program["Executable"]?.ToString();
+                            if (String.IsNullOrWhiteSpace(executable))
+                                continue;
+                            if (ProcessUtils.TryResolveExecutable(executable, out string path))
+                                program["Executable"] = path;
+                            else
+                            {
+                                string message = $"{context}: '{executable}' was preserved because it could not be resolved. Stop Program selects a process to stop, not a command to execute. Use Choose to select the target program.";
+                                logger.Warn($"ConfigMigrationRunner/MigrateShortcutCommandFields: {message}");
+                                notices.Add(new MigrationNotice("A stop program needs attention", message));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void MigrateCommandFields(JObject entry, string executableField, string argumentsField, string enabledField,
+            string context, List<MigrationNotice> notices)
+        {
+            string command = entry[executableField]?.ToString();
+            if (String.IsNullOrWhiteSpace(command))
+                return;
+            if (Uri.TryCreate(command, UriKind.Absolute, out Uri target) && !target.IsFile)
+                return; // Existing shell activation targets are not executable command lines.
+            if (!ProcessUtils.TrySplitExecutableCommand(command, out string path, out string arguments, out string failure))
+            {
+                string message = $"{context}: '{command}' was preserved. {failure} Use Choose to select the executable and enter its arguments separately.";
+                logger.Warn($"ConfigMigrationRunner/MigrateCommandFields: {message}");
+                notices.Add(new MigrationNotice("A program command needs attention", message));
+                return;
+            }
+            if (arguments.Length > 0 && !String.IsNullOrWhiteSpace(entry[argumentsField]?.ToString()))
+            {
+                string message = $"{context}: '{command}' was preserved because the arguments field is already populated. Resolve the conflict before saving.";
+                logger.Warn($"ConfigMigrationRunner/MigrateCommandFields: {message}");
+                notices.Add(new MigrationNotice("A program command needs attention", message));
+                return;
+            }
+            entry[executableField] = path;
+            if (arguments.Length > 0)
+            {
+                entry[argumentsField] = arguments;
+                entry[enabledField] = true;
+            }
         }
 
         private static void SplitDonationSettings(JObject settings)
@@ -241,11 +344,11 @@ namespace DisplayMagician
                 json => DonationSettings.ReadSettingsDocument(json));
         }
 
-        private static string CreateLegacyBackup(string fileName)
+        private static string CreateLegacyBackup(string fileName, string version = LegacyFileVersion)
         {
-            string backup = $"{fileName}.v3-legacy.bak";
+            string backup = $"{fileName}.v{version}-legacy.bak";
             if (File.Exists(backup))
-                backup = $"{fileName}.v3-legacy.{Guid.NewGuid():N}.bak";
+                backup = $"{fileName}.v{version}-legacy.{Guid.NewGuid():N}.bak";
 
             File.Copy(fileName, backup);
             return backup;

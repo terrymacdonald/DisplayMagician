@@ -51,8 +51,116 @@ namespace DisplayMagician.Processes
 
         //private const int INFINITE = -1;
 
+        internal static bool TryResolveExecutable(string executable, out string fullPath)
+        {
+            fullPath = null;
+            // Missing candidates are expected while probing legacy commands; callers report final failures.
+            if (String.IsNullOrWhiteSpace(executable))
+                return false;
+            try
+            {
+                string candidate = Environment.ExpandEnvironmentVariables(executable.Trim());
+                if (candidate.StartsWith("\"") && candidate.EndsWith("\"") && candidate.Length > 1)
+                    candidate = candidate.Substring(1, candidate.Length - 2);
+                if (candidate.Contains('"'))
+                    return false;
+
+                List<string> extensions = new List<string> { "" };
+                if (!Path.HasExtension(candidate))
+                {
+                    string pathExtensions = Environment.GetEnvironmentVariable("PATHEXT");
+                    if (String.IsNullOrWhiteSpace(pathExtensions))
+                        pathExtensions = ".EXE;.COM;.BAT;.CMD";
+                    extensions.AddRange(pathExtensions.Split(';').Select(extension => extension.Trim())
+                        .Where(extension => extension.StartsWith(".") && IsExecutableFileType("program" + extension)));
+                }
+                List<string> directories = new List<string> { "" };
+                if (!Path.IsPathRooted(candidate) && candidate.IndexOfAny(new[] { '\\', '/' }) < 0)
+                {
+                    directories.Add(Environment.SystemDirectory);
+                    directories.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')
+                        .Where(directory => !String.IsNullOrWhiteSpace(directory))
+                        .Select(directory => Environment.ExpandEnvironmentVariables(directory.Trim().Trim('"'))));
+                }
+                foreach (string directory in directories.Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    foreach (string extension in extensions.Distinct(StringComparer.OrdinalIgnoreCase))
+                    {
+                        string path = Path.Combine(directory, candidate + extension);
+                        if (File.Exists(path) && IsExecutableFileType(path))
+                        {
+                            fullPath = Path.GetFullPath(path);
+                            return true;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
+                ex is NotSupportedException || ex is System.Security.SecurityException)
+            {
+                logger.Warn(ex, $"ProcessUtils/TryResolveExecutable: Could not resolve executable '{executable}'.");
+            }
+            return false;
+        }
+
+        internal static bool TrySplitExecutableCommand(string command, out string executable, out string arguments, out string failure)
+        {
+            executable = null;
+            arguments = "";
+            failure = "";
+            if (TryResolveExecutable(command, out executable))
+                return true;
+            if (String.IsNullOrWhiteSpace(command))
+            {
+                failure = "The command is empty.";
+                return false;
+            }
+
+            string text = command.TrimStart();
+            if (text.StartsWith("\""))
+            {
+                int closingQuote = text.IndexOf('"', 1);
+                if (closingQuote < 0 || (closingQuote + 1 < text.Length && !Char.IsWhiteSpace(text[closingQuote + 1])))
+                {
+                    failure = "The quoted executable path is incomplete or has no separator before its arguments.";
+                    return false;
+                }
+                if (TryResolveExecutable(text.Substring(1, closingQuote - 1), out executable))
+                {
+                    arguments = text.Substring(closingQuote + 1).TrimStart();
+                    return true;
+                }
+            }
+            else
+            {
+                List<(string Path, string Arguments)> matches = new List<(string Path, string Arguments)>();
+                for (int index = 0; index < text.Length; index++)
+                {
+                    if (!Char.IsWhiteSpace(text[index]) || (index > 0 && Char.IsWhiteSpace(text[index - 1])))
+                        continue;
+                    if (TryResolveExecutable(text.Substring(0, index), out string path))
+                        matches.Add((path, text.Substring(index).TrimStart()));
+                }
+                if (matches.Count == 1)
+                {
+                    executable = matches[0].Path;
+                    arguments = matches[0].Arguments;
+                    return true;
+                }
+                if (matches.Count > 1)
+                {
+                    failure = "More than one executable path matches the unquoted command. Choose the intended program.";
+                    return false;
+                }
+            }
+            failure = "The executable could not be identified or found on this PC.";
+            return false;
+        }
+
         public static List<Process> StartProcess(string executable, string arguments, ProcessPriority processPriority, int startTimeout = 1, bool runAsAdministrator = false)
         {
+            if (TryResolveExecutable(executable, out string resolvedExecutable))
+                executable = resolvedExecutable;
             List<Process> returnedProcesses = new List<Process>();
             ProcessPriorityClass wantedPriority = TranslatePriorityToClass(processPriority);
             Process processCreated = TryExecute(executable, arguments, runAsAdministrator, wantedPriority);
@@ -234,14 +342,14 @@ namespace DisplayMagician.Processes
         private static List<Process> GetRunningConfiguredProcesses(string executable, out bool verified)
         {
             List<Process> matches = new List<Process>();
-            verified = Path.IsPathFullyQualified(executable ?? string.Empty);
+            verified = TryResolveExecutable(executable, out string resolvedExecutable);
             if (!verified)
             {
-                logger.Warn($"ProcessUtils/GetRunningConfiguredProcesses: The configured path is not fully qualified: {executable}.");
+                logger.Warn($"ProcessUtils/GetRunningConfiguredProcesses: The configured executable could not be resolved: {executable}.");
                 return matches;
             }
 
-            string expectedPath = Path.GetFullPath(executable);
+            string expectedPath = resolvedExecutable;
             using Process current = Process.GetCurrentProcess();
             int sessionId = current.SessionId;
             foreach (Process candidate in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(expectedPath)))
@@ -472,6 +580,8 @@ namespace DisplayMagician.Processes
 
         private static Process TryExecute(string executable, string arguments, bool runAsAdministrator = false, ProcessPriorityClass priorityClass = ProcessPriorityClass.Normal)
         {
+            if (TryResolveExecutable(executable, out string resolvedExecutable))
+                executable = resolvedExecutable;
             ProcessStartInfo psi;
             if (File.Exists(executable) && IsExecutableFileType(executable))
             {

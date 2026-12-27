@@ -75,6 +75,7 @@ namespace DisplayMagician.UIForms
             txt_start_program.ForeColor = System.Drawing.Color.Black;
             txt_start_program.Location = new System.Drawing.Point(275, 16);
             txt_start_program.Name = "txt_start_program";
+            txt_start_program.ReadOnly = true;
             txt_start_program.Size = new System.Drawing.Size(472, 26);
             txt_start_program.TabIndex = 1;
             txt_start_program.TextChanged += txt_start_program_TextChanged;
