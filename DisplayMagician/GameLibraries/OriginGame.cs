@@ -217,7 +217,7 @@ namespace DisplayMagician.GameLibraries
             if (!string.IsNullOrWhiteSpace(gameArguments))
                 address += "&cmdParams=" + Uri.EscapeDataString(gameArguments);
 
-            logger.Info($"OriginGame/Start: Requesting Origin protocol launch for {Name}.");
+            logger.Info($"OriginGame/Start: Requesting EA App protocol launch for {Name}.");
             return ProcessUtils.TryDispatchLaunch(address);
         }
 

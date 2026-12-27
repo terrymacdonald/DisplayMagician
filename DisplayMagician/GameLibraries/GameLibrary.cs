@@ -78,7 +78,7 @@ namespace DisplayMagician.GameLibraries
             {
                 SupportedGameLibraryType.Steam => "Steam",
                 SupportedGameLibraryType.Uplay => "Ubisoft Connect",
-                SupportedGameLibraryType.Origin => "EA Origin (legacy)",
+                SupportedGameLibraryType.Origin => "EA App",
                 SupportedGameLibraryType.Epic => "Epic Games Launcher",
                 SupportedGameLibraryType.GOG => "GOG Galaxy",
                 SupportedGameLibraryType.Xbox => "Xbox",
@@ -228,17 +228,17 @@ namespace DisplayMagician.GameLibraries
                 if (originLibrary.IsGameLibraryInstalled)
                 {
                     // Load Origin library games
-                    logger.Info($"Program/LoadGamesInBackground: Loading Installed Origin Games");
+                    logger.Info($"Program/LoadGamesInBackground: Loading Installed EA App Games");
                     if (!originLibrary.LoadInstalledGames())
                     {
-                        logger.Info($"Program/LoadGamesInBackground: Cannot load installed Origin Games!");
+                        logger.Info($"Program/LoadGamesInBackground: Cannot load installed EA App Games!");
                     }
-                    logger.Info($"Program/LoadGamesInBackground: Loaded all Installed Origin Games (found {originLibrary.InstalledGameCount})");
+                    logger.Info($"Program/LoadGamesInBackground: Loaded all Installed EA App Games (found {originLibrary.InstalledGameCount})");
                 }
                 else
                 {
-                    logger.Info($"Program/LoadGamesInBackground: Origin not installed.");
-                    Console.WriteLine("Origin not installed.");
+                    logger.Info($"Program/LoadGamesInBackground: EA App not installed.");
+                    Console.WriteLine("EA App not installed.");
                 }
 
             });
@@ -411,7 +411,7 @@ namespace DisplayMagician.GameLibraries
                 {
                     SupportedGameLibraryType.Steam => (Properties.Resources.Steam, "Steam Icon"),
                     SupportedGameLibraryType.Uplay => (Properties.Resources.Uplay, "Ubisoft Connect Icon"),
-                    SupportedGameLibraryType.Origin => (Properties.Resources.Origin, "Origin Icon"),
+                    SupportedGameLibraryType.Origin => (Properties.Resources.Origin, "EA App Icon"),
                     SupportedGameLibraryType.Epic => (Properties.Resources.Epic, "Epic Icon"),
                     SupportedGameLibraryType.GOG => (Properties.Resources.GOG, "GOG Icon"),
                     _ => (Properties.Resources.displaymagician.ToBitmap(), "DisplayMagician Icon"),

@@ -1528,8 +1528,8 @@ namespace DisplayMagician.UIForms
                             }
                             else if (_shortcutToEdit.GameLibrary == SupportedGameLibraryType.Origin)
                             {
-                                logger.Trace($"ShortcutForm/ShortcutForm_Load: Using the Origin icon as the icon instead.");
-                                ShortcutBitmap bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.Origin, "Origin Icon", "", 0);
+                                logger.Trace($"ShortcutForm/ShortcutForm_Load: Using the EA App icon as the icon instead.");
+                                ShortcutBitmap bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.Origin, "EA App Icon", "", 0);
                                 _availableImages.Add(bm);
                             }
                             else if (_shortcutToEdit.GameLibrary == SupportedGameLibraryType.Epic)

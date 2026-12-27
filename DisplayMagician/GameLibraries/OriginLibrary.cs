@@ -123,7 +123,7 @@ namespace DisplayMagician.GameLibraries
         { 
             get 
             {
-                return _eaAppExe != null ? "EA app" : "Origin";
+                return GameLibrary.GetLibraryDisplayName(SupportedGameLibraryType.Origin);
             } 
         }
 
@@ -629,6 +629,8 @@ namespace DisplayMagician.GameLibraries
         {
             try
             {
+                // Clear once before both discovery passes, not between EA App and legacy Origin.
+                _allOriginGames.Clear();
                 if (_eaAppExe != null)
                     LoadEaAppGames();
                 if (!_isOriginInstalled)
@@ -654,9 +656,6 @@ namespace DisplayMagician.GameLibraries
                     logger.Trace("OriginLibrary/LoadInstalledGames: No legacy Origin manifests were found.");
                     return true;
                 }
-
-                // Fix: Clean list collection index beforehand to completely avoid catalog duplication leaks on re-scans
-                _allOriginGames.Clear();
 
                 foreach (string package in packages)
                 {

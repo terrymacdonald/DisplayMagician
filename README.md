@@ -49,7 +49,7 @@ DisplayMagician lets you set up the following information for each game or appli
 * Allows you to easily select games from the following Game Launchers:
   * Steam
   * Ubisoft Uplay
-  * Origin (Electronic Arts)
+  * EA App (Electronic Arts)
   * Epic Games 
   * GOG.com
 * Or select your Game from a list of installed Windows applications (including UWP apps).
