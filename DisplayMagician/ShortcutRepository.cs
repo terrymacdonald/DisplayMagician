@@ -92,6 +92,9 @@ namespace DisplayMagician
 
         #region Class Properties
 
+        internal static IReadOnlyList<ConfigMigrationRunner.MigrationNotice> MigrationNotices { get; private set; } =
+            Array.Empty<ConfigMigrationRunner.MigrationNotice>();
+
         public static List<ShortcutItem> AllShortcuts
         {
             get
@@ -438,7 +441,7 @@ namespace DisplayMagician
                         Program.CloseSplashScreen();
                         return MessageBox.Show(Program.AppMainForm, $"The Game Shortcuts file could not be loaded. Restore the validated backup at\n\n{backup}?",
                             "Game Shortcuts Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
-                    }, out bool legacyAssignmentsReset, out IReadOnlyList<ConfigMigrationRunner.MigrationNotice> migrationNotices);
+                    }, out IReadOnlyList<ConfigMigrationRunner.MigrationNotice> migrationNotices);
 
                 foreach (ShortcutItem shortcut in shortcuts ?? Enumerable.Empty<ShortcutItem>())
                 {
@@ -449,13 +452,7 @@ namespace DisplayMagician
                 _allShortcuts = shortcuts ?? new List<ShortcutItem>();
                 _allShortcuts.Sort();
                 _shortcutsLoadFailed = false;
-                if (legacyAssignmentsReset)
-                    MessageBox.Show(Program.AppMainForm, "Your legacy game shortcuts were migrated. Select new display and audio profiles for the shortcuts that need them.",
-                        "Game Shortcuts Migrated", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                if (migrationNotices.Count > 0)
-                    MessageBox.Show(Program.AppMainForm, String.Join(Environment.NewLine + Environment.NewLine, migrationNotices.Take(10).Select(notice => notice.Message))
-                        + (migrationNotices.Count > 10 ? $"{Environment.NewLine}Additional migration details are in the log." : ""),
-                        "Game Shortcut Command Migration", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MigrationNotices = migrationNotices;
                 return true;
             }
             catch (Exception ex)
@@ -473,12 +470,15 @@ namespace DisplayMagician
             }
         }
 
-        private static List<ShortcutItem> LoadShortcutFile(string fileName, Func<string, bool> confirmRestore, out bool legacyAssignmentsReset,
+        private static List<ShortcutItem> LoadShortcutFile(string fileName, Func<string, bool> confirmRestore,
             out IReadOnlyList<ConfigMigrationRunner.MigrationNotice> migrationNotices)
         {
             List<ShortcutItem> shortcuts = AtomicFile.ReadWithBackup(fileName, AtomicFile.JsonEncoding, ReadShortcuts, confirmRestore);
             List<ConfigMigrationRunner.MigrationNotice> notices = new List<ConfigMigrationRunner.MigrationNotice>();
-            legacyAssignmentsReset = shortcuts != null && ConfigMigrationRunner.MigrateLegacyShortcuts(fileName, notices);
+            bool legacyAssignmentsReset = shortcuts != null && ConfigMigrationRunner.MigrateLegacyShortcuts(fileName, notices);
+            if (legacyAssignmentsReset)
+                notices.Insert(0, new ConfigMigrationRunner.MigrationNotice("Game Shortcuts Migrated",
+                    "Your legacy game shortcuts were migrated. Select new display and audio profiles for the shortcuts that need them."));
             if (shortcuts != null)
                 notices.AddRange(ConfigMigrationRunner.MigrateExecutableCommands(fileName));
             migrationNotices = notices;

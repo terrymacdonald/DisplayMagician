@@ -627,7 +627,7 @@ namespace DisplayMagician {
             RequestAudioAccessBeforeFirstProfileCheck();
             AppMainForm = new MainForm();
 
-            ShowMigrationSummary(migrationResult.Notices);
+            ShowMigrationSummary(migrationResult.Notices.Concat(ShortcutRepository.MigrationNotices).ToList());
 
             StartDirectInputManager();
             SingleInstance.MarkReadyForCommands();
