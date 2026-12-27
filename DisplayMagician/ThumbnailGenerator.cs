@@ -153,7 +153,17 @@ namespace DisplayMagician
             if (Bitmap.GetPixelFormatSize(bmp.PixelFormat) < 32)
                 return bmp;
 
-            return CreateAlphaBitmap(bmp, PixelFormat.Format32bppArgb);
+            Bitmap result = null;
+            try
+            {
+                result = CreateAlphaBitmap(bmp, PixelFormat.Format32bppArgb);
+                return result;
+            }
+            finally
+            {
+                if (!ReferenceEquals(result, bmp))
+                    bmp.Dispose();
+            }
         }
 
         public static Bitmap CreateAlphaBitmap(Bitmap srcBitmap, PixelFormat targetPixelFormat)
@@ -162,40 +172,45 @@ namespace DisplayMagician
 
             Rectangle bmpBounds = new Rectangle(0, 0, srcBitmap.Width, srcBitmap.Height);
 
-            BitmapData srcData = srcBitmap.LockBits(bmpBounds, ImageLockMode.ReadOnly, srcBitmap.PixelFormat);
-
-            bool isAlplaBitmap = false;
+            bool hasAlpha = Image.IsAlphaPixelFormat(srcBitmap.PixelFormat);
+            bool keepResult = false;
 
             try
             {
-                for (int y = 0; y <= srcData.Height - 1; y++)
+                BitmapData srcData = srcBitmap.LockBits(bmpBounds, ImageLockMode.ReadOnly, srcBitmap.PixelFormat);
+                try
                 {
-                    for (int x = 0; x <= srcData.Width - 1; x++)
+                    for (int y = 0; y <= srcData.Height - 1; y++)
                     {
-                        Color pixelColor = Color.FromArgb(
-                            Marshal.ReadInt32(srcData.Scan0, (srcData.Stride * y) + (4 * x)));
-
-                        if (pixelColor.A > 0 & pixelColor.A < 255)
+                        for (int x = 0; x <= srcData.Width - 1; x++)
                         {
-                            isAlplaBitmap = true;
-                        }
+                            Color pixelColor = Color.FromArgb(
+                                Marshal.ReadInt32(srcData.Scan0, (srcData.Stride * y) + (4 * x)));
 
-                        result.SetPixel(x, y, pixelColor);
+                            if (pixelColor.A > 0)
+                                hasAlpha = true;
+
+                            result.SetPixel(x, y, pixelColor);
+                        }
                     }
                 }
+                finally
+                {
+                    srcBitmap.UnlockBits(srcData);
+                }
+
+                if (hasAlpha)
+                {
+                    keepResult = true;
+                    return result;
+                }
+                // RGB HBITMAPs with entirely zero reserved alpha bytes are ordinary opaque images.
+                return srcBitmap;
             }
             finally
             {
-                srcBitmap.UnlockBits(srcData);
-            }
-
-            if (isAlplaBitmap)
-            {
-                return result;
-            }
-            else
-            {
-                return srcBitmap;
+                if (!keepResult)
+                    result.Dispose();
             }
         }
 

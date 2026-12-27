@@ -233,7 +233,8 @@ namespace DisplayMagician
                     mySingleIcon.Load(fileNameAndPath);
                     foreach (IconImage myIconImage in mySingleIcon)
                     {
-                        ShortcutBitmap bm = CreateShortcutBitmap(myIconImage.Image, fileNameOnly, fileNameAndPath, bmCount++);
+                        using Bitmap image = myIconImage.Transparent;
+                        ShortcutBitmap bm = CreateShortcutBitmap(new Bitmap(image), fileNameOnly, fileNameAndPath, bmCount++);
                         // Add the shortcutbitmap to the list
                         if (!bmList.Contains(bm))
                         {
@@ -271,7 +272,7 @@ namespace DisplayMagician
                             singleIcon.Load(stream);
                             foreach (IconImage iconImage in singleIcon)
                             {
-                                using Bitmap image = iconImage.Image;
+                                using Bitmap image = iconImage.Transparent;
                                 ShortcutBitmap bm = CreateShortcutBitmap(new Bitmap(image), fileNameOnly, fileNameAndPath, bmCount++);
                                 if (!bmList.Contains(bm))
                                 {
@@ -510,10 +511,11 @@ namespace DisplayMagician
 
             using (MemoryStream outStream = new MemoryStream())
             {
-                BitmapEncoder enc = new BmpBitmapEncoder();
+                BitmapEncoder enc = new PngBitmapEncoder();
                 enc.Frames.Add(BitmapFrame.Create(bitmapImage));
                 enc.Save(outStream);
-                System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(outStream);
+                outStream.Position = 0;
+                using System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(outStream);
 
                 return new Bitmap(bitmap);
             }
