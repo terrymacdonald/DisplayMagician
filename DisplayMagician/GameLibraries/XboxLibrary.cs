@@ -29,7 +29,7 @@ namespace DisplayMagician.GameLibraries
         private string _xboxExe;
         private string _xboxPath;
         private bool _isXboxInstalled = false;
-        private List<string> _xboxProcessList = new List<string>(){ "XboxAppServices" };
+        private List<string> _xboxProcessList = new List<string>(){ "XboxPcApp", "XboxPcAppCE", "XboxApp", "XboxAppServices" };
         private readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
 
 
@@ -53,28 +53,53 @@ namespace DisplayMagician.GameLibraries
             _xboxPath = null;
             try
             {
-                // Xbox Game Pass relies on Windows Gaming Services (XboxAppServices.exe).
-                // Detect availability by checking for its presence in the Windows System32 folder.
-                _xboxExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "XboxAppServices.exe");
-                _xboxPath = Path.GetDirectoryName(_xboxExe);
-                if (File.Exists(_xboxExe))
+                using WindowsIdentity currentUser = WindowsIdentity.GetCurrent();
+                PackageManager manager = new PackageManager();
+                foreach (Package package in manager.FindPackagesForUser(currentUser.User.Value))
                 {
-                    logger.Info($"XboxLibrary/RefreshInstallation: Xbox library is available. Found {_xboxExe}");
-                    _isXboxInstalled = true;
+                    if (package.IsFramework || package.IsResourcePackage ||
+                        !String.Equals(package.Id.Name, "Microsoft.GamingApp", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string installPath = package.InstalledLocation?.Path;
+                    if (String.IsNullOrWhiteSpace(installPath))
+                    {
+                        logger.Warn($"XboxLibrary/RefreshInstallation: Xbox app package {package.Id.FullName} has no installation directory.");
+                        continue;
+                    }
+
+                    foreach (string processName in _xboxProcessList)
+                    {
+                        string executable = Path.Combine(installPath, processName + ".exe");
+                        if (!File.Exists(executable))
+                            continue;
+
+                        _xboxExe = executable;
+                        _xboxPath = installPath;
+                        _isXboxInstalled = true;
+                        logger.Info($"XboxLibrary/RefreshInstallation: Found Xbox app {_xboxExe} in package {package.Id.FullName}.");
+                        return;
+                    }
+                    logger.Warn($"XboxLibrary/RefreshInstallation: Xbox app package {package.Id.FullName} has no supported launcher executable in {installPath}.");
                 }
-                else
-                {
-                    logger.Info($"XboxLibrary/RefreshInstallation: Xbox library is not available (XboxAppServices.exe not found).");
-                }
             }
-            catch (IOException ex)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                ex is System.Security.SecurityException || ex is System.Runtime.InteropServices.COMException ||
+                ex is ArgumentException || ex is InvalidOperationException)
             {
-                logger.Warn(ex, "XboxLibrary/RefreshInstallation: IOException when checking for Xbox installation.");
+                logger.Warn(ex, "XboxLibrary/RefreshInstallation: Could not inspect installed Xbox app packages.");
             }
-            catch (UnauthorizedAccessException ex)
+
+            string legacyExecutable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "XboxAppServices.exe");
+            if (File.Exists(legacyExecutable))
             {
-                logger.Warn(ex, "XboxLibrary/RefreshInstallation: UnauthorizedAccessException when checking for Xbox installation.");
+                _xboxExe = legacyExecutable;
+                _xboxPath = Path.GetDirectoryName(legacyExecutable);
+                _isXboxInstalled = true;
+                logger.Info($"XboxLibrary/RefreshInstallation: Found legacy Xbox executable {_xboxExe}.");
+                return;
             }
+            logger.Info("XboxLibrary/RefreshInstallation: Xbox app was not found in installed packages or the legacy system location.");
         }
         #endregion
 

@@ -61,6 +61,7 @@ Game shortcuts have been substantially improved:
 - Ubisoft Connect discovery supports modern encrypted local caches as well as legacy caches, with improved executable-path handling. The shortcut editor uses current launcher branding and offers a separate supported-launchers window showing detection and discovered-game counts.
 - EA App games remain available when legacy Origin manifests are also present; refreshing rebuilds the combined game list without discarding either source.
 - Refresh Games List also retries detection of every supported launcher, so launchers installed after DisplayMagician starts can be discovered without restarting.
+- Xbox launcher detection recognises the installed Xbox Windows app package and its current executables, while retaining legacy detection and package-identity safeguards for game scanning.
 
 ### Display profiles are more robust
 
