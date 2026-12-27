@@ -8,6 +8,7 @@ using System.Security.Principal;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Xml;
+using System.Xml.Linq;
 using Windows.ApplicationModel;
 using Windows.Management.Deployment;
 using IWshRuntimeLibrary;
@@ -420,31 +421,87 @@ namespace DisplayMagician.AppLibraries
             return apps;
         }
 
-        private static string GetUWPGameIcon(string defPath)
+        private static List<ShortcutBitmap> GetUWPAppLogos(string installDirectory, string appUserModelId, string packageLogoPath)
         {
-            if (System.IO.File.Exists(defPath))
+            List<string> logoPaths = new List<string>();
+            try
             {
-                return defPath;
-            }
-
-            var folder = System.IO.Path.GetDirectoryName(defPath);
-            var fileMask = System.IO.Path.GetFileNameWithoutExtension(defPath) + ".scale*.png";
-            var files = Directory.GetFiles(folder, fileMask);
-
-            if (files == null || files.Count() == 0)
-            {
-                return string.Empty;
-            }
-            else
-            {
-                var icons = files.Where(a => Regex.IsMatch(a, @"\.scale-\d+\.png"));
-                if (icons.Any())
+                XDocument manifest = XDocument.Load(System.IO.Path.Combine(installDirectory, "AppxManifest.xml"));
+                string applicationId = appUserModelId.Substring(appUserModelId.LastIndexOf('!') + 1);
+                XElement applications = manifest.Root?.Elements().FirstOrDefault(element => element.Name.LocalName == "Applications");
+                XElement application = applications?.Elements().FirstOrDefault(element =>
+                    element.Name.LocalName == "Application" && element.Attribute("Id")?.Value == applicationId);
+                if (application == null)
+                    logger.Warn($"InstalledProgram/GetUWPAppLogos: No matching application in the manifest for {appUserModelId} at {installDirectory}.");
+                else
                 {
-                    return icons.OrderBy(a => a).Last();
+                    XElement visuals = application.Elements().FirstOrDefault(element => element.Name.LocalName == "VisualElements");
+                    if (visuals != null)
+                    {
+                        logoPaths.AddRange(visuals.Attributes().Where(attribute =>
+                            attribute.Name.LocalName == "Logo" || attribute.Name.LocalName == "SmallLogo" ||
+                            Regex.IsMatch(attribute.Name.LocalName, @"^Square\d+x\d+Logo$")).Select(attribute => attribute.Value));
+                        XElement tile = visuals.Elements().FirstOrDefault(element => element.Name.LocalName == "DefaultTile");
+                        if (tile != null)
+                            logoPaths.AddRange(tile.Attributes().Where(attribute =>
+                                Regex.IsMatch(attribute.Name.LocalName, @"^Square\d+x\d+Logo$")).Select(attribute => attribute.Value));
+                    }
                 }
-
-                return string.Empty;
             }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is XmlException ||
+                ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
+            {
+                logger.Warn(ex, $"InstalledProgram/GetUWPAppLogos: Could not read the manifest for {appUserModelId} at {installDirectory}; retaining other available logos.");
+            }
+            logoPaths.Add(packageLogoPath);
+
+            List<ShortcutBitmap> logos = new List<ShortcutBitmap>();
+            HashSet<string> inspectedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            const string qualifierPattern = @"\.(?:scale-\d+|targetsize-\d+(?:_altform-unplated)?|altform-unplated_targetsize-\d+)$";
+            foreach (string logoPath in logoPaths.Where(path => !String.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    string path = System.IO.Path.GetFullPath(System.IO.Path.Combine(installDirectory, logoPath));
+                    List<string> candidates = new List<string>();
+                    if (System.IO.File.Exists(path))
+                        candidates.Add(path);
+                    if (System.IO.Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string directory = System.IO.Path.GetDirectoryName(path);
+                        string baseName = Regex.Replace(System.IO.Path.GetFileNameWithoutExtension(path), qualifierPattern, "", RegexOptions.IgnoreCase);
+                        // A declared base logo can be absent when only size-qualified assets are installed.
+                        if (Directory.Exists(directory))
+                        {
+                            string basePath = System.IO.Path.Combine(directory, baseName + ".png");
+                            if (System.IO.File.Exists(basePath))
+                                candidates.Add(basePath);
+                            candidates.AddRange(Directory.EnumerateFiles(directory, baseName + ".*.png")
+                                .Where(candidate => Regex.IsMatch(System.IO.Path.GetFileNameWithoutExtension(candidate),
+                                    "^" + Regex.Escape(baseName) + qualifierPattern, RegexOptions.IgnoreCase))
+                                .OrderBy(candidate => candidate, StringComparer.OrdinalIgnoreCase));
+                        }
+                    }
+                    foreach (string candidate in candidates)
+                    {
+                        if (!inspectedPaths.Add(candidate))
+                            continue;
+                        foreach (ShortcutBitmap logo in ImageUtils.GetMeAllBitmapsFromFile(candidate))
+                        {
+                            if (logo.Image != null && logo.Size.Width > 1 && logo.Size.Width == logo.Size.Height)
+                                logos.Add(logo);
+                            else
+                                logo.Image?.Dispose();
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
+                    ex is NotSupportedException || ex is System.Security.SecurityException)
+                {
+                    logger.Warn(ex, $"InstalledProgram/GetUWPAppLogos: Could not inspect logo {logoPath} for {appUserModelId}.");
+                }
+            }
+            return logos;
         }
 
         public static List<InstalledProgram> GetUWPApps()
@@ -496,7 +553,7 @@ namespace DisplayMagician.AppLibraries
                         {
                             aumi = entry.AppUserModelId;
                             name = entry.DisplayInfo.DisplayName;
-                            ShortcutBitmap bitmap = new ShortcutBitmap();
+                            List<ShortcutBitmap> allLogos = GetUWPAppLogos(package.InstalledLocation.Path, aumi, package.Logo.LocalPath);
                             try
                             {
                                 var logoStream = entry.DisplayInfo.GetLogo(new Windows.Foundation.Size(256, 256));
@@ -509,29 +566,27 @@ namespace DisplayMagician.AppLibraries
                                     bitmapImage.StreamSource = stream;
                                     bitmapImage.EndInit();
                                 }
-                                bitmap.Image = ImageUtils.BitmapImage2Bitmap(bitmapImage);
-                                bitmap.UUID = Guid.NewGuid().ToString("D");
-                                bitmap.Source = package.Logo.LocalPath;
-                                bitmap.Name = System.IO.Path.GetFileName(package.Logo.LocalPath);
-                                bitmap.Size = new Size(bitmap.Image.Width, bitmap.Image.Height);
-                                bitmap.Order = 0;
+                                ShortcutBitmap entryLogo = ImageUtils.CreateShortcutBitmap(ImageUtils.BitmapImage2Bitmap(bitmapImage),
+                                    "Windows app logo", aumi, 0);
+                                if (allLogos.Exists(logo => logo.Size == entryLogo.Size && ImageUtils.ImagesAreEqual(logo.Image, entryLogo.Image)))
+                                    entryLogo.Image.Dispose();
+                                else
+                                    allLogos.Insert(0, entryLogo);
                             }
                             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
                                 ex is NotSupportedException || ex is InvalidOperationException || ex is FormatException ||
                                 ex is System.Runtime.InteropServices.ExternalException)
                             {
-                                logger.Warn(ex, $"InstalledProgram/GetUWPApps: Could not read the 256x256 app logo for {aumi}; using the package logo.");
-                                bitmap.UUID = Guid.NewGuid().ToString("D");
-                                bitmap.Image = new Bitmap(package.Logo.LocalPath);
-                                bitmap.Source = package.Logo.LocalPath;
-                                bitmap.Name = System.IO.Path.GetFileName(package.Logo.LocalPath);
-                                bitmap.Size = new Size(bitmap.Image.Width, bitmap.Image.Height);
-                                bitmap.Order = 0;
+                                logger.Warn(ex, $"InstalledProgram/GetUWPApps: Could not read the 256x256 app logo for {aumi}; using available package artwork.");
                             }
                             var windowsDirectoryPath = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Windows);
 
-                            List<ShortcutBitmap> allLogos = new List<ShortcutBitmap>();
-                            allLogos.Add(bitmap);
+                            if (allLogos.Count == 0)
+                            {
+                                logger.Warn($"InstalledProgram/GetUWPApps: No usable logos found for {aumi} at {package.InstalledLocation.Path}; using the application placeholder.");
+                                allLogos.Add(ImageUtils.CreateShortcutBitmap(new Bitmap(Properties.Resources.exe), "Exe Icon", aumi, 0));
+                            }
+                            ShortcutBitmap bitmap = ImageUtils.GetMeLargestAvailableBitmap(allLogos);
 
                             var app = new InstalledProgram()
                             {
@@ -539,7 +594,7 @@ namespace DisplayMagician.AppLibraries
                                 WorkDir = package.InstalledLocation.Path,
                                 Path = $"{windowsDirectoryPath}\\explorer.exe",
                                 Arguments = $"shell:AppsFolder\\{aumi}",
-                                IconPath = package.Logo.LocalPath,
+                                IconPath = System.IO.File.Exists(bitmap.Source) ? bitmap.Source : package.Logo.LocalPath,
                                 Logo = bitmap,
                                 AllLogos = allLogos,
                                 FamilyName = package.Id.FamilyName,
@@ -553,8 +608,11 @@ namespace DisplayMagician.AppLibraries
                         }
                         
                     }
-                    catch (Exception)
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
+                        ex is NotSupportedException || ex is InvalidOperationException || ex is FormatException ||
+                        ex is System.Runtime.InteropServices.ExternalException)
                     {
+                        logger.Warn(ex, $"InstalledProgram/GetUWPApps: Could not enumerate apps for package {package.Id.FamilyName}.");
                     }
 
                     
