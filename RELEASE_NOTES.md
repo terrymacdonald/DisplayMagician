@@ -62,6 +62,7 @@ Game shortcuts have been substantially improved:
 - EA App games remain available when legacy Origin manifests are also present; refreshing rebuilds the combined game list without discarding either source.
 - Refresh Games List also retries detection of every supported launcher, so launchers installed after DisplayMagician starts can be discovered without restarting.
 - Xbox launcher detection recognises the installed Xbox Windows app package and its current executables, while retaining legacy detection and package-identity safeguards for game scanning.
+- Xbox game discovery also supports legacy Xbox Live UWP titles with valid service metadata and a registered Xbox Live game protocol, including Microsoft Solitaire Collection. Games can remain available separately in the installed Windows apps list.
 
 ### Display profiles are more robust
 

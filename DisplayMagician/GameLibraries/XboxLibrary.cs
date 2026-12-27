@@ -5,7 +5,11 @@ using System.Text.RegularExpressions;
 using System.IO;
 using System.Diagnostics;
 using System.Security.Principal;
+using System.Globalization;
+using System.Xml;
 using System.Xml.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Core;
 using Windows.Management.Deployment;
@@ -469,22 +473,13 @@ namespace DisplayMagician.GameLibraries
                         continue;
                     }
 
-                    // Xbox Game Pass games always have a MicrosoftGame.Config in their install directory;
-                    // regular Store apps do not, so this is the definitive Xbox game filter.
                     string gameConfigPath = Path.Combine(installPath, "MicrosoftGame.Config");
-                    if (!File.Exists(gameConfigPath))
+                    bool hasGameConfig = File.Exists(gameConfigPath);
+                    if (!hasGameConfig && !File.Exists(Path.Combine(installPath, "xboxservices.config")))
                         continue;
 
                     try
                     {
-                        var gameConfig = XDocument.Load(gameConfigPath);
-                        var gameElement = gameConfig.Root;
-                        if (gameElement == null)
-                        {
-                            logger.Warn($"XboxLibrary/LoadInstalledGames: MicrosoftGame.Config in {installPath} has no root element, skipping.");
-                            continue;
-                        }
-
                         string aumid = null;
                         string entryDisplayName = null;
                         try
@@ -496,6 +491,26 @@ namespace DisplayMagician.GameLibraries
                         catch (Exception ex)
                         {
                             logger.Debug(ex, $"XboxLibrary/LoadInstalledGames: Could not get AppListEntry for {package.Id.FamilyName}");
+                        }
+
+                        if (!hasGameConfig)
+                        {
+                            XboxGame legacyGame = ReadLegacyXboxGame(installPath, package.Id.FamilyName,
+                                entryDisplayName, aumid);
+                            if (legacyGame != null && !ContainsGameById(legacyGame.Id))
+                            {
+                                _allXboxGames.Add(legacyGame);
+                                logger.Debug($"XboxLibrary/LoadInstalledGames: Found legacy Xbox Live game '{legacyGame.Name}' (TitleId={legacyGame.Id}, AUMID={legacyGame.AUMID})");
+                            }
+                            continue;
+                        }
+
+                        var gameConfig = XDocument.Load(gameConfigPath);
+                        var gameElement = gameConfig.Root;
+                        if (gameElement == null)
+                        {
+                            logger.Warn($"XboxLibrary/LoadInstalledGames: MicrosoftGame.Config in {installPath} has no root element, skipping.");
+                            continue;
                         }
 
                         string gameName = gameElement.Element("ShellVisuals")?.Attribute("DefaultDisplayName")?.Value;
@@ -530,6 +545,11 @@ namespace DisplayMagician.GameLibraries
                         string iconPath = File.Exists(exePath) ? exePath : package.Logo?.LocalPath;
 
                         var xboxGame = new XboxGame(titleId, gameName, exePath ?? "", iconPath, aumid ?? "");
+                        if (ContainsGameById(xboxGame.Id))
+                        {
+                            logger.Debug($"XboxLibrary/LoadInstalledGames: Xbox game '{gameName}' (TitleId={titleId}) is already indexed, skipping duplicate package.");
+                            continue;
+                        }
                         _allXboxGames.Add(xboxGame);
                         logger.Debug($"XboxLibrary/LoadInstalledGames: Found Xbox game '{gameName}' (TitleId={titleId}, AUMID={aumid})");
                     }
@@ -539,7 +559,7 @@ namespace DisplayMagician.GameLibraries
                     }
                 }
 
-                logger.Info($"XboxLibrary/LoadInstalledGames: Found {_allXboxGames.Count} installed Xbox Game Pass games");
+                logger.Info($"XboxLibrary/LoadInstalledGames: Found {_allXboxGames.Count} installed Xbox games");
             }
             catch (Exception ex)
             {
@@ -548,6 +568,72 @@ namespace DisplayMagician.GameLibraries
             }
 
             return true;
+        }
+
+        private XboxGame ReadLegacyXboxGame(string installPath, string packageFamilyName,
+            string entryDisplayName, string entryAumid)
+        {
+            try
+            {
+                JObject servicesConfig = JObject.Parse(File.ReadAllText(Path.Combine(installPath, "xboxservices.config")));
+                JToken titleToken = servicesConfig["TitleId"];
+                if (titleToken?.Type != JTokenType.Integer ||
+                    !UInt32.TryParse(titleToken.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out uint titleId) ||
+                    titleId == 0 || !Guid.TryParse(servicesConfig["PrimaryServiceConfigId"]?.Value<string>(), out Guid serviceId) ||
+                    serviceId == Guid.Empty)
+                {
+                    logger.Warn($"XboxLibrary/ReadLegacyXboxGame: Invalid Xbox Live title or service configuration in {installPath}.");
+                    return null;
+                }
+
+                XDocument manifest = XDocument.Load(Path.Combine(installPath, "AppxManifest.xml"));
+                XNamespace manifestNamespace = manifest.Root?.Name.Namespace ?? XNamespace.None;
+                XElement application = manifest.Root?.Element(manifestNamespace + "Applications")
+                    ?.Elements(manifestNamespace + "Application").FirstOrDefault(app => app.Descendants().Any(element =>
+                        element.Name.LocalName == "Protocol" &&
+                        Regex.IsMatch(element.Attribute("Name")?.Value ?? String.Empty,
+                            @"^xboxliveapp-[0-9]+$", RegexOptions.IgnoreCase)));
+                if (application == null)
+                {
+                    logger.Debug($"XboxLibrary/ReadLegacyXboxGame: Package {packageFamilyName} does not declare an Xbox Live game protocol, skipping.");
+                    return null;
+                }
+
+                string applicationId = application.Attribute("Id")?.Value;
+                string executableName = application.Attribute("Executable")?.Value;
+                if (String.IsNullOrWhiteSpace(applicationId) || String.IsNullOrWhiteSpace(executableName))
+                {
+                    logger.Warn($"XboxLibrary/ReadLegacyXboxGame: Xbox Live application in {installPath} has no application ID or executable.");
+                    return null;
+                }
+
+                string executablePath = Path.Combine(installPath, executableName);
+                if (!File.Exists(executablePath))
+                {
+                    logger.Warn($"XboxLibrary/ReadLegacyXboxGame: Xbox Live game executable does not exist at {executablePath}, skipping.");
+                    return null;
+                }
+
+                string aumid = packageFamilyName + "!" + applicationId;
+                string gameName = String.Equals(entryAumid, aumid, StringComparison.OrdinalIgnoreCase) ? entryDisplayName : null;
+                if (String.IsNullOrWhiteSpace(gameName) || gameName.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase))
+                {
+                    gameName = application.Elements().FirstOrDefault(element => element.Name.LocalName == "VisualElements")
+                        ?.Attribute("DisplayName")?.Value;
+                }
+                if (String.IsNullOrWhiteSpace(gameName) || gameName.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase))
+                    gameName = packageFamilyName;
+
+                return new XboxGame(titleId.ToString(CultureInfo.InvariantCulture), gameName.NormaliseGameName(),
+                    executablePath, executablePath, aumid);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                ex is System.Security.SecurityException || ex is XmlException || ex is JsonException ||
+                ex is ArgumentException || ex is NotSupportedException)
+            {
+                logger.Warn(ex, $"XboxLibrary/ReadLegacyXboxGame: Could not read Xbox Live game metadata in {installPath}.");
+                return null;
+            }
         }
 
 
