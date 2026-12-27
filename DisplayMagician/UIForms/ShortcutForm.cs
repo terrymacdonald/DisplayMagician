@@ -1572,7 +1572,10 @@ namespace DisplayMagician.UIForms
 
                         if (!matchedImage)
                         {
-                            _selectedImage = ImageUtils.GetMeLargestAvailableBitmap(_availableImages);
+                            _selectedImage = _selectedGame != null && _selectedGame.GameBitmap.Image != null &&
+                                _selectedGame.GameBitmap.Size.Width > 1 && _selectedGame.GameBitmap.Size.Height > 1
+                                ? _selectedGame.GameBitmap
+                                : ImageUtils.GetMeLargestAvailableBitmap(_availableImages);
                             pb_game_icon.Image = _selectedImage.Image;
                         }
 
@@ -1893,7 +1896,8 @@ namespace DisplayMagician.UIForms
                     _gameId = _selectedGame.Id;
                     _availableImages = new List<ShortcutBitmap>(_selectedGame.AvailableGameBitmaps);
                     _shortcutToEdit.AvailableImages = _availableImages;
-                    _selectedImage = _selectedGame.GameBitmap.Image != null
+                    _selectedImage = _selectedGame.GameBitmap.Image != null &&
+                        _selectedGame.GameBitmap.Size.Width > 1 && _selectedGame.GameBitmap.Size.Height > 1
                         ? _selectedGame.GameBitmap
                         : _availableImages.Count > 0
                         ? ImageUtils.GetMeLargestAvailableBitmap(_availableImages)
@@ -3024,7 +3028,7 @@ namespace DisplayMagician.UIForms
                 _gameId = game.Id;
                 _availableImages = new List<ShortcutBitmap>(game.AvailableGameBitmaps);
                 _shortcutToEdit.AvailableImages = _availableImages;
-                _selectedImage = game.GameBitmap.Image != null
+                _selectedImage = game.GameBitmap.Image != null && game.GameBitmap.Size.Width > 1 && game.GameBitmap.Size.Height > 1
                     ? game.GameBitmap
                     : _availableImages.Count > 0
                     ? ImageUtils.GetMeLargestAvailableBitmap(_availableImages)

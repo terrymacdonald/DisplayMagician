@@ -78,7 +78,7 @@ namespace DisplayMagician.UIForms
             {
                 Game game = (Game)key;
 
-                return game.Name;
+                return $"{game.GameLibraryType}:{game.Id}:{game.GameBitmap.UUID}";
             }
             catch (Exception ex)
             {

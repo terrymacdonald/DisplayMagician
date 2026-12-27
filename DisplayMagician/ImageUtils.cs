@@ -261,7 +261,8 @@ namespace DisplayMagician
                     Icon[] allIcons = ie.GetAllIcons();
                     foreach (Icon myExtractedIcon in allIcons)
                     {
-                        ShortcutBitmap bm = CreateShortcutBitmap(myExtractedIcon.ToBitmap(), fileNameOnly, fileNameAndPath, bmCount++);
+                        using Icon largeIcon = new Icon(myExtractedIcon, 256, 256);
+                        ShortcutBitmap bm = CreateShortcutBitmap(largeIcon.ToBitmap(), fileNameOnly, fileNameAndPath, bmCount++);
                         // Add the shortcutbitmap to the list
                         if (!bmList.Contains(bm))
                         {
@@ -280,9 +281,8 @@ namespace DisplayMagician
                 }
             }
 
-            // All executable types (.exe, .com, .msi, .bat, .cmd, .ps1, .lnk, .url) and .ico:
-            // ask Windows Shell for its thumbnail / associated icon via WindowsThumbnailProvider.
-            if (ProcessUtils.IsExecutableFileType(fileNameAndPath) || fileNameAndPath.ToLower().EndsWith(".ico"))
+            // Use the shell only as a fallback; a generic thumbnail must not replace decoded game icons.
+            if (bmList.Count == 0 && ProcessUtils.IsExecutableFileType(fileNameAndPath))
             {
                 try
                 {
