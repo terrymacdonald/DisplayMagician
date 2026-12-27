@@ -21,5 +21,10 @@ namespace DisplayMagician.UIForms
                     GameLibrary.GamesLoaded ? library.InstalledGameCount.ToString(CultureInfo.CurrentCulture) : "Not scanned");
             }
         }
+
+        private void dgv_launchers_SelectionChanged(object sender, EventArgs e)
+        {
+            dgv_launchers.ClearSelection();
+        }
     }
 }

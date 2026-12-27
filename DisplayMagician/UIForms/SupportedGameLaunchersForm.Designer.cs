@@ -14,8 +14,8 @@ namespace DisplayMagician.UIForms
         #region Windows Form Designer generated code
         private void InitializeComponent()
         {
-            System.Windows.Forms.DataGridViewCellStyle dataGridViewCellStyle1 = new System.Windows.Forms.DataGridViewCellStyle();
-            System.Windows.Forms.DataGridViewCellStyle dataGridViewCellStyle2 = new System.Windows.Forms.DataGridViewCellStyle();
+            System.Windows.Forms.DataGridViewCellStyle dataGridViewCellStyle3 = new System.Windows.Forms.DataGridViewCellStyle();
+            System.Windows.Forms.DataGridViewCellStyle dataGridViewCellStyle4 = new System.Windows.Forms.DataGridViewCellStyle();
             lbl_description = new System.Windows.Forms.Label();
             dgv_launchers = new System.Windows.Forms.DataGridView();
             col_launcher = new System.Windows.Forms.DataGridViewTextBoxColumn();
@@ -29,11 +29,12 @@ namespace DisplayMagician.UIForms
             // lbl_description
             // 
             lbl_description.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-            lbl_description.Location = new System.Drawing.Point(16, 16);
+            lbl_description.Font = new System.Drawing.Font("Microsoft Sans Serif", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
+            lbl_description.Location = new System.Drawing.Point(16, 36);
             lbl_description.Name = "lbl_description";
-            lbl_description.Size = new System.Drawing.Size(628, 44);
+            lbl_description.Size = new System.Drawing.Size(628, 24);
             lbl_description.TabIndex = 0;
-            lbl_description.Text = "DisplayMagician supports the launchers below. Detection and game counts reflect the current discovery results; opening this window does not rescan games.";
+            lbl_description.Text = "DisplayMagician supports the game launchers shown below:";
             // 
             // dgv_launchers
             // 
@@ -44,24 +45,24 @@ namespace DisplayMagician.UIForms
             dgv_launchers.AutoSizeColumnsMode = System.Windows.Forms.DataGridViewAutoSizeColumnsMode.Fill;
             dgv_launchers.AutoSizeRowsMode = System.Windows.Forms.DataGridViewAutoSizeRowsMode.AllCells;
             dgv_launchers.BackgroundColor = System.Drawing.Color.White;
-            dataGridViewCellStyle1.Alignment = System.Windows.Forms.DataGridViewContentAlignment.MiddleLeft;
-            dataGridViewCellStyle1.BackColor = System.Drawing.Color.Gainsboro;
-            dataGridViewCellStyle1.Font = new System.Drawing.Font("Microsoft Sans Serif", 9F);
-            dataGridViewCellStyle1.ForeColor = System.Drawing.Color.Black;
-            dataGridViewCellStyle1.SelectionBackColor = System.Drawing.SystemColors.Highlight;
-            dataGridViewCellStyle1.SelectionForeColor = System.Drawing.SystemColors.HighlightText;
-            dataGridViewCellStyle1.WrapMode = System.Windows.Forms.DataGridViewTriState.True;
-            dgv_launchers.ColumnHeadersDefaultCellStyle = dataGridViewCellStyle1;
+            dataGridViewCellStyle3.Alignment = System.Windows.Forms.DataGridViewContentAlignment.MiddleLeft;
+            dataGridViewCellStyle3.BackColor = System.Drawing.Color.Gainsboro;
+            dataGridViewCellStyle3.Font = new System.Drawing.Font("Microsoft Sans Serif", 9F);
+            dataGridViewCellStyle3.ForeColor = System.Drawing.Color.Black;
+            dataGridViewCellStyle3.SelectionBackColor = System.Drawing.Color.Gainsboro;
+            dataGridViewCellStyle3.SelectionForeColor = System.Drawing.Color.Black;
+            dataGridViewCellStyle3.WrapMode = System.Windows.Forms.DataGridViewTriState.True;
+            dgv_launchers.ColumnHeadersDefaultCellStyle = dataGridViewCellStyle3;
             dgv_launchers.ColumnHeadersHeightSizeMode = System.Windows.Forms.DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             dgv_launchers.Columns.AddRange(new System.Windows.Forms.DataGridViewColumn[] { col_launcher, col_detection, col_games });
-            dataGridViewCellStyle2.Alignment = System.Windows.Forms.DataGridViewContentAlignment.MiddleLeft;
-            dataGridViewCellStyle2.BackColor = System.Drawing.Color.White;
-            dataGridViewCellStyle2.Font = new System.Drawing.Font("Microsoft Sans Serif", 9F);
-            dataGridViewCellStyle2.ForeColor = System.Drawing.Color.Black;
-            dataGridViewCellStyle2.SelectionBackColor = System.Drawing.SystemColors.Highlight;
-            dataGridViewCellStyle2.SelectionForeColor = System.Drawing.SystemColors.HighlightText;
-            dataGridViewCellStyle2.WrapMode = System.Windows.Forms.DataGridViewTriState.False;
-            dgv_launchers.DefaultCellStyle = dataGridViewCellStyle2;
+            dataGridViewCellStyle4.Alignment = System.Windows.Forms.DataGridViewContentAlignment.MiddleLeft;
+            dataGridViewCellStyle4.BackColor = System.Drawing.Color.White;
+            dataGridViewCellStyle4.Font = new System.Drawing.Font("Microsoft Sans Serif", 9F);
+            dataGridViewCellStyle4.ForeColor = System.Drawing.Color.Black;
+            dataGridViewCellStyle4.SelectionBackColor = System.Drawing.Color.White;
+            dataGridViewCellStyle4.SelectionForeColor = System.Drawing.Color.Black;
+            dataGridViewCellStyle4.WrapMode = System.Windows.Forms.DataGridViewTriState.False;
+            dgv_launchers.DefaultCellStyle = dataGridViewCellStyle4;
             dgv_launchers.EnableHeadersVisualStyles = false;
             dgv_launchers.Location = new System.Drawing.Point(16, 68);
             dgv_launchers.MultiSelect = false;
@@ -71,6 +72,8 @@ namespace DisplayMagician.UIForms
             dgv_launchers.SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.FullRowSelect;
             dgv_launchers.Size = new System.Drawing.Size(628, 224);
             dgv_launchers.TabIndex = 0;
+            dgv_launchers.TabStop = false;
+            dgv_launchers.SelectionChanged += dgv_launchers_SelectionChanged;
             // 
             // col_launcher
             // 
@@ -103,7 +106,7 @@ namespace DisplayMagician.UIForms
             lbl_note.Name = "lbl_note";
             lbl_note.Size = new System.Drawing.Size(628, 48);
             lbl_note.TabIndex = 1;
-            lbl_note.Text = "Not detected does not mean unsupported. A count of zero does not prove no games are installed. Use Refresh Games List in the shortcut editor to scan again. Other games can be added as executables.";
+            lbl_note.Text = "Note: Use Refresh Games List in the shortcut editor to rescan games again. Undetected games can be added as executables rather than via a game launcher.";
             // 
             // btn_close
             // 
