@@ -6,6 +6,8 @@ using ValveKeyValue;
 using DisplayMagician.GameLibraries.SteamAppInfoParser;
 using Microsoft.Win32;
 using System.IO;
+using System.Linq;
+using System.Globalization;
 using System.Security;
 using System.Diagnostics;
 using DisplayMagician.Processes;
@@ -22,6 +24,7 @@ namespace DisplayMagician.GameLibraries
         {
             public string GameID;
             public string GameName;
+            public string AppType;
             public List<string> GameExes;
             public string GameInstallDir;
             public string GameIconPath;
@@ -35,7 +38,6 @@ namespace DisplayMagician.GameLibraries
 
         // Common items to the class
         private List<Game> _allSteamGames = new List<Game>();
-        private string steamAppIdRegex = @"^[0-9A-F]{1,10}$";
         private string _steamExe;
         private string _steamPath;
         private string _steamConfigVdfFile;
@@ -247,7 +249,7 @@ namespace DisplayMagician.GameLibraries
 
         public override bool AddGame(Game steamGame)
         {
-            if (!(steamGame is SteamGame))
+            if (steamGame is not SteamGame gameToAdd)
                 return false;
 
             // Doublecheck if it already exists
@@ -256,8 +258,8 @@ namespace DisplayMagician.GameLibraries
             {
                 logger.Debug($"SteamLibrary/AddSteamGame: Updating Steam game {steamGame.Name} in our Steam library");
                 // We update the existing Shortcut with the data over
-                SteamGame steamGameToUpdate = (SteamGame)GetGameById(steamGame.Id.ToString());
-                steamGame.CopyTo(steamGameToUpdate);
+                SteamGame steamGameToUpdate = (SteamGame)GetGameById(gameToAdd.Id);
+                return gameToAdd.CopyTo(steamGameToUpdate);
             }
             else
             {
@@ -302,7 +304,7 @@ namespace DisplayMagician.GameLibraries
 
         public override bool RemoveGameById(string steamGameId)
         {
-            if (steamGameId.Equals("0"))
+            if (String.IsNullOrWhiteSpace(steamGameId) || steamGameId == "0")
                 return false;
 
             logger.Debug($"SteamLibrary/RemoveSteamGame2: Removing Steam game with ID {steamGameId} from the Steam library");
@@ -332,25 +334,8 @@ namespace DisplayMagician.GameLibraries
 
             logger.Debug($"SteamLibrary/RemoveSteamGame3: Removing Steam game with Name or UUID {steamGameNameOrId} from the Steam library");
 
-            int numRemoved;
-            Match match = Regex.Match(steamGameNameOrId, steamAppIdRegex, RegexOptions.IgnoreCase);
-            if (match.Success)
-                numRemoved = _allSteamGames.RemoveAll(item => steamGameNameOrId.Equals(item.Id));
-            else
-                numRemoved = _allSteamGames.RemoveAll(item => steamGameNameOrId.Equals(item.Name));
-
-            if (numRemoved == 1)
-            {
-                logger.Debug($"SteamLibrary/RemoveSteamGame3: Removed Steam game with Name or UUID {steamGameNameOrId} ");
-                return true;
-            }
-            else if (numRemoved == 0)
-            {
-                logger.Debug($"SteamLibrary/RemoveSteamGame3: Didn't remove Steam game with Name or UUID {steamGameNameOrId} from the Steam Library");
-                return false;
-            }
-            else
-                throw new SteamLibraryException();
+            Game game = GetGame(steamGameNameOrId);
+            return game != null && RemoveGame(game);
 
         }
 
@@ -370,31 +355,7 @@ namespace DisplayMagician.GameLibraries
 
         public override bool ContainsGame(string steamGameNameOrUuid)
         {
-            if (String.IsNullOrWhiteSpace(steamGameNameOrUuid))
-                return false;
-
-
-            Match match = Regex.Match(steamGameNameOrUuid, steamAppIdRegex, RegexOptions.IgnoreCase);
-            if (match.Success)
-            {
-                foreach (SteamGame testSteamGame in _allSteamGames)
-                {
-                    if (steamGameNameOrUuid.Equals(testSteamGame.Id))
-                        return true;
-                }
-
-            }
-            else
-            {
-                foreach (SteamGame testSteamGame in _allSteamGames)
-                {
-                    if (steamGameNameOrUuid.Equals(testSteamGame.Name))
-                        return true;
-                }
-
-            }
-
-            return false;
+            return GetGame(steamGameNameOrUuid) != null;
 
         }
 
@@ -417,27 +378,8 @@ namespace DisplayMagician.GameLibraries
             if (String.IsNullOrWhiteSpace(steamGameNameOrUuid))
                 return null;
 
-            Match match = Regex.Match(steamGameNameOrUuid, steamAppIdRegex, RegexOptions.IgnoreCase);
-            if (match.Success)
-            {
-                foreach (SteamGame testSteamGame in _allSteamGames)
-                {
-                    if (steamGameNameOrUuid.Equals(testSteamGame.Id))
-                        return testSteamGame;
-                }
-
-            }
-            else
-            {
-                foreach (SteamGame testSteamGame in _allSteamGames)
-                {
-                    if (steamGameNameOrUuid.Equals(testSteamGame.Name))
-                        return testSteamGame;
-                }
-
-            }
-
-            return null;
+            return GetGameById(steamGameNameOrUuid) ??
+                _allSteamGames.FirstOrDefault(game => steamGameNameOrUuid.Equals(game.Name));
 
         }
 
@@ -465,57 +407,88 @@ namespace DisplayMagician.GameLibraries
             bool loadedSteamGames = LoadSteamGames();
             bool loadedShortcuts = LoadNonSteamShortcuts();
             logger.Info($"SteamLibrary/LoadInstalledGames: Found {_allSteamGames.Count} installed Steam titles and shortcuts.");
-            bool loaded = (loadedSteamGames && loadedShortcuts) || _allSteamGames.Count > 0;
             _allSteamGames.Add(new SteamGame(SteamBigPicture.GameId, "Steam Big Picture", _steamExe, _steamExe));
-            return loaded;
+            return loadedSteamGames && loadedShortcuts;
         }
 
         private bool LoadSteamGames()
         {
             try
             {
-                logger.Trace($"SteamLibrary/LoadSteamGames: Steam Base Registry Key = HKLM\\{_registrySteamKey}");
-                logger.Trace($"SteamLibrary/LoadSteamGames: Steam Apps Registry Key = HKCU\\{_registryAppsKey}");
-
-                HashSet<string> steamAppIdsInstalled = new HashSet<string>();
-                using (RegistryKey steamAppsKey = Registry.CurrentUser.OpenSubKey(_registryAppsKey, RegistryKeyPermissionCheck.ReadSubTree))
+                List<string> libraryPaths = GetSteamLibraryPaths(out bool loadedAll);
+                List<(string Id, string Name, string InstallPath, string ManifestPath)> manifests =
+                    new List<(string Id, string Name, string InstallPath, string ManifestPath)>();
+                HashSet<string> installedIds = new HashSet<string>();
+                foreach (string libraryPath in libraryPaths)
                 {
-                    if (steamAppsKey != null)
+                    string steamAppsPath = Path.Combine(libraryPath, "steamapps");
+                    if (!Directory.Exists(steamAppsPath))
                     {
-                        foreach (string steamAppId in steamAppsKey.GetSubKeyNames())
+                        // Steam may not have created this directory before the first download.
+                        logger.Info($"SteamLibrary/LoadSteamGames: No steamapps directory at {steamAppsPath}.");
+                        continue;
+                    }
+                    try
+                    {
+                        foreach (string manifestPath in Directory.GetFiles(steamAppsPath, "appmanifest_*.acf"))
                         {
-                            logger.Trace($"SteamLibrary/LoadSteamGames: Found SteamGameKeyName = {steamAppId}");
-                            if (!String.IsNullOrWhiteSpace(steamAppId))
+                            try
                             {
-                                string steamGameKeyFullName = $"{_registryAppsKey}\\{steamAppId}";
-                                using (RegistryKey steamGameKey = Registry.CurrentUser.OpenSubKey(steamGameKeyFullName, RegistryKeyPermissionCheck.ReadSubTree))
+                                using var stream = new FileStream(manifestPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                                KVObject state = KVSerializer.Create(KVSerializationFormat.KeyValues1Text)
+                                    .Deserialize(stream, new KVSerializerOptions { HasEscapeSequences = true });
+                                if (!state.IsCollection || !state.TryGetValue("appid", out KVObject idValue) ||
+                                    !UInt32.TryParse((string)idValue, NumberStyles.None, CultureInfo.InvariantCulture, out uint appId) || appId == 0 ||
+                                    !state.TryGetValue("StateFlags", out KVObject flagsValue) ||
+                                    !UInt32.TryParse((string)flagsValue, NumberStyles.None, CultureInfo.InvariantCulture, out uint stateFlags) ||
+                                    !state.TryGetValue("installdir", out KVObject directoryValue) || String.IsNullOrWhiteSpace((string)directoryValue))
                                 {
-                                    if (steamGameKey == null)
-                                        continue;
-                                    if ((int)steamGameKey.GetValue(@"Installed", 0) == 1)
-                                    {
-                                        logger.Trace($"SteamLibrary/LoadSteamGames: {steamGameKeyFullName} is an installed Steam App.");
-                                        steamAppIdsInstalled.Add(steamAppId);
-                                    }
+                                    logger.Warn($"SteamLibrary/LoadSteamGames: Invalid installed-game metadata in {manifestPath}.");
+                                    loadedAll = false;
+                                    continue;
                                 }
+                                if ((stateFlags & 4) == 0)
+                                {
+                                    logger.Info($"SteamLibrary/LoadSteamGames: App {appId} in {manifestPath} is not fully installed, skipping.");
+                                    continue;
+                                }
+                                string commonPath = Path.GetFullPath(Path.Combine(steamAppsPath, "common")) + Path.DirectorySeparatorChar;
+                                string installPath = Path.GetFullPath(Path.Combine(commonPath, (string)directoryValue));
+                                if (!installPath.StartsWith(commonPath, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(installPath))
+                                {
+                                    logger.Warn($"SteamLibrary/LoadSteamGames: Invalid or missing install directory {installPath} in {manifestPath}.");
+                                    loadedAll = false;
+                                    continue;
+                                }
+                                string id = appId.ToString(CultureInfo.InvariantCulture);
+                                string name = state.TryGetValue("name", out KVObject nameValue) ? (string)nameValue : null;
+                                if (!installedIds.Add(id))
+                                {
+                                    logger.Debug($"SteamLibrary/LoadSteamGames: Duplicate manifest for app {id} at {manifestPath}; keeping it until an executable is verified.");
+                                }
+                                manifests.Add((id, name, installPath, manifestPath));
+                            }
+                            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                                ex is SecurityException || ex is KeyValueException || ex is ArgumentException ||
+                                ex is InvalidCastException || ex is InvalidDataException)
+                            {
+                                logger.Warn(ex, $"SteamLibrary/LoadSteamGames: Could not read installed-game manifest {manifestPath}.");
+                                loadedAll = false;
                             }
                         }
-
-                        if (steamAppIdsInstalled.Count == 0)
-                        {
-                            logger.Trace("SteamLibrary/LoadSteamGames: No native Steam games are marked as installed.");
-                            return true;
-                        }
                     }
-                    else
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SecurityException)
                     {
-                        logger.Trace($"SteamLibrary/LoadSteamGames: The Steam apps registry key HKCU\\{_registryAppsKey} is absent.");
-                        return true;
+                        logger.Warn(ex, $"SteamLibrary/LoadSteamGames: Could not enumerate manifests in {steamAppsPath}.");
+                        loadedAll = false;
                     }
                 }
 
-                if (!TryReadSteamAppInfo(steamAppIdsInstalled, out List<App> installedApps))
-                    return false;
+                if (manifests.Count == 0)
+                    return loadedAll;
+
+                if (!TryReadSteamAppInfo(installedIds, out List<App> installedApps))
+                    logger.Warn("SteamLibrary/LoadSteamGames: App-info cache is unavailable; using installed manifests and verified executable metadata.");
 
                 Dictionary<string, SteamAppInfo> steamAppInfo = new Dictionary<string, SteamAppInfo>();
                 foreach (App app in installedApps)
@@ -534,12 +507,14 @@ namespace DisplayMagician.GameLibraries
                             GameID = detectedAppID,
                             GameExes = new List<string>()
                         };
-                        string steamAppType = "";
-
+                        if (!app.Data.IsCollection)
+                            throw new InvalidDataException("Steam app-info is not a collection.");
                         foreach (var (dataKey, data) in app.Data)
                         {
                             if (dataKey == "common")
                             {
+                                if (!data.IsCollection)
+                                    throw new InvalidDataException("Steam common metadata is not a collection.");
                                 foreach (var (commonKey, common) in data)
                                 {
                                     if (commonKey == "name")
@@ -552,12 +527,14 @@ namespace DisplayMagician.GameLibraries
                                     }
                                     else if (commonKey == "type")
                                     {
-                                        steamAppType = (string)common;
+                                        steamGameAppInfo.AppType = (string)common;
                                     }
                                 }
                             }
                             else if (dataKey == "config")
                             {
+                                if (!data.IsCollection)
+                                    throw new InvalidDataException("Steam configuration is not a collection.");
                                 foreach (var (configKey, config) in data)
                                 {
                                     if (configKey == "installdir")
@@ -566,168 +543,234 @@ namespace DisplayMagician.GameLibraries
                                     }
                                     else if (configKey == "launch")
                                     {
+                                        if (!config.IsCollection)
+                                            throw new InvalidDataException("Steam launch configuration is not a collection.");
                                         foreach (var (launchKey, launch) in config)
                                         {
+                                            if (!launch.IsCollection)
+                                                throw new InvalidDataException("Steam launch entry is not a collection.");
+                                            string executable = null;
+                                            string operatingSystems = null;
                                             foreach (var (launchNumKey, launch_num) in launch)
                                             {
                                                 if (launchNumKey == "executable")
-                                                {
-                                                    string executable = (string)launch_num;
-                                                    if (!string.IsNullOrWhiteSpace(executable))
-                                                        steamGameAppInfo.GameExes.Add(executable);
-                                                }
+                                                    executable = (string)launch_num;
+                                                else if (launchNumKey == "config" && launch_num.IsCollection &&
+                                                    launch_num.TryGetValue("oslist", out KVObject osValue))
+                                                    operatingSystems = (string)osValue;
                                             }
+                                            if (!String.IsNullOrWhiteSpace(executable) &&
+                                                (String.IsNullOrWhiteSpace(operatingSystems) ||
+                                                operatingSystems.Split(',').Any(os => os.Trim().Equals("windows", StringComparison.OrdinalIgnoreCase))))
+                                                steamGameAppInfo.GameExes.Add(executable);
                                         }
                                     }
                                 }
                             }
                         }
-                        if (string.Equals(steamAppType, "Game", StringComparison.OrdinalIgnoreCase))
-                        {
-                            steamAppInfo.TryAdd(detectedAppID, steamGameAppInfo);
-                        }
+                        steamAppInfo.TryAdd(detectedAppID, steamGameAppInfo);
                     }
-                    catch (ArgumentException ex)
+                    catch (Exception ex) when (ex is ArgumentException || ex is KeyValueException ||
+                        ex is InvalidCastException || ex is InvalidDataException)
                     {
                         logger.Warn(ex, $"SteamLibrary/LoadSteamGames: Could not process Steam app-info for app {detectedAppID}.");
                     }
                 }
 
-                List<string> steamLibrariesPaths = new List<string> { _steamPath };
-
-                string _steamLibraryFoldersVdfFile = Path.Combine(_steamPath, "steamapps", "libraryfolders.vdf");
-                if (File.Exists(_steamLibraryFoldersVdfFile))
+                foreach (var manifest in manifests)
                 {
-                    string steamLibraryFoldersText = File.ReadAllText(_steamLibraryFoldersVdfFile, Encoding.UTF8);
-                    Regex steamLibrariesRegex = new Regex(@"\t""path""\t\t""(.*?)""\n", RegexOptions.IgnoreCase);
-                    MatchCollection steamLibrariesMatches = steamLibrariesRegex.Matches(steamLibraryFoldersText);
-                    foreach (Match steamLibraryMatch in steamLibrariesMatches)
-                    {
-                        if (steamLibraryMatch.Success)
-                        {
-                            string steamLibraryPath = Regex.Unescape(steamLibraryMatch.Groups[1].Value);
-                            if (!steamLibraryPath.Equals(_steamPath) && Directory.Exists(steamLibraryPath))
-                            {
-                                if (!steamLibrariesPaths.Contains(steamLibraryPath))
-                                {
-                                    steamLibrariesPaths.Add(steamLibraryPath);
-                                }
-                            }
-                        }
-                    }
-                }
-
-                _steamConfigVdfFile = Path.Combine(_steamPath, "config", "config.vdf");
-                if (File.Exists(_steamConfigVdfFile))
-                {
-                    string steamConfigVdfText = File.ReadAllText(_steamConfigVdfFile, Encoding.UTF8);
-                    Regex steamLibrariesRegex = new Regex(@"""BaseInstallFolder_\d+""\s+""(.*)""", RegexOptions.IgnoreCase);
-                    MatchCollection steamLibrariesMatches = steamLibrariesRegex.Matches(steamConfigVdfText);
-                    foreach (Match steamLibraryMatch in steamLibrariesMatches)
-                    {
-                        if (steamLibraryMatch.Success)
-                        {
-                            string steamLibraryPath = Regex.Unescape(steamLibraryMatch.Groups[1].Value);
-                            if (!steamLibraryPath.Equals(_steamPath) && Directory.Exists(steamLibraryPath))
-                            {
-                                if (!steamLibrariesPaths.Contains(steamLibraryPath))
-                                {
-                                    steamLibrariesPaths.Add(steamLibraryPath);
-                                }
-                            }
-                        }
-                    }
-                }
-
-                foreach (string steamLibraryPath in steamLibrariesPaths)
-                {
-                    string steamLibraryAppManifestPath = Path.Combine(steamLibraryPath, @"steamapps");
+                    if (ContainsGameById(manifest.Id))
+                        continue;
                     try
                     {
-                        string[] steamLibraryAppManifestFilenames = Directory.GetFiles(steamLibraryAppManifestPath, "appmanifest_*.acf");
-                        foreach (string steamLibraryAppManifestFilename in steamLibraryAppManifestFilenames)
+                        bool hasAppInfo = steamAppInfo.TryGetValue(manifest.Id, out SteamAppInfo appInfo);
+                        if (hasAppInfo && !String.IsNullOrWhiteSpace(appInfo.AppType) &&
+                            !appInfo.AppType.Equals("Game", StringComparison.OrdinalIgnoreCase))
                         {
-                            string steamLibraryAppManifestText = File.ReadAllText(steamLibraryAppManifestFilename);
-                            Regex appidRegex = new Regex(@"""appid""\s+""(\d+)""", RegexOptions.IgnoreCase);
-                            Match appidMatches = appidRegex.Match(steamLibraryAppManifestText);
-                            if (appidMatches.Success && !String.IsNullOrWhiteSpace(appidMatches.Groups[1].Value))
-                            {
-                                string steamGameId = appidMatches.Groups[1].Value;
-                                if (steamAppInfo.ContainsKey(steamGameId))
-                                {
-                                    string steamGameExe = "";
-                                    SteamAppInfo appInfo = steamAppInfo[steamGameId];
-                                    string installFolder = appInfo.GameInstallDir;
-                                    if (string.IsNullOrWhiteSpace(installFolder))
-                                    {
-                                        Match installFolderMatch = Regex.Match(steamLibraryAppManifestText, @"""installdir""\s+""([^""]+)""", RegexOptions.IgnoreCase);
-                                        installFolder = installFolderMatch.Groups[1].Value;
-                                        if (string.IsNullOrWhiteSpace(installFolder))
-                                        {
-                                            logger.Warn($"SteamLibrary/LoadSteamGames: No install directory for app {steamGameId} in {steamLibraryAppManifestFilename} or app-info.");
-                                            continue;
-                                        }
-                                    }
-
-                                    string steamGameName = string.IsNullOrWhiteSpace(appInfo.GameName) ? steamGameId : appInfo.GameName;
-                                    string steamGameInstallDir = Path.Combine(steamLibraryPath, @"steamapps", @"common", installFolder);
-
-                                    if (steamAppInfo[steamGameId].GameExes.Count > 0)
-                                    {
-                                        foreach (string gameExe in steamAppInfo[steamGameId].GameExes)
-                                        {
-                                            steamGameExe = Path.Combine(steamGameInstallDir, gameExe);
-                                            if (File.Exists(steamGameExe))
-                                                break;
-                                        }
-                                    }
-
-                                    string steamGameIconPath = "";
-                                    if (File.Exists(steamAppInfo[steamGameId].GameIconPath) && steamAppInfo[steamGameId].GameIconPath.EndsWith(".ico"))
-                                    {
-                                        steamGameIconPath = steamAppInfo[steamGameId].GameIconPath;
-                                    }
-                                    else if (!String.IsNullOrEmpty(steamGameExe))
-                                    {
-                                        steamGameIconPath = steamGameExe;
-                                    }
-                                    else
-                                    {
-                                        steamGameIconPath = _steamPath;
-                                    }
-
-                                    SteamGame gameToAdd = new SteamGame(steamGameId, steamGameName, steamGameExe, steamGameIconPath);
-                                    _allSteamGames.Add(gameToAdd);
-                                }
-                            }
+                            logger.Debug($"SteamLibrary/LoadSteamGames: Skipping non-game app {manifest.Id} ({appInfo.AppType}).");
+                            continue;
                         }
+                        string name = !String.IsNullOrWhiteSpace(appInfo.GameName) ? appInfo.GameName : manifest.Name;
+                        if (String.IsNullOrWhiteSpace(name))
+                            name = manifest.Id;
+                        if (!hasAppInfo)
+                            logger.Warn($"SteamLibrary/LoadSteamGames: No app-info record for {name} ({manifest.Id}); using manifest {manifest.ManifestPath}.");
+                        string executable = FindSteamGameExecutable(manifest.InstallPath, name, appInfo.GameExes);
+                        if (executable == null)
+                        {
+                            logger.Warn($"SteamLibrary/LoadSteamGames: Hiding {name} ({manifest.Id}); no unambiguous, verified executable in {manifest.InstallPath}.");
+                            loadedAll = false;
+                            continue;
+                        }
+                        string icon = File.Exists(appInfo.GameIconPath) ? appInfo.GameIconPath : executable;
+                        AddGame(new SteamGame(manifest.Id, name, executable, icon));
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                        ex is SecurityException || ex is ArgumentException)
                     {
-                        logger.Warn(ex, $"SteamLibrary/LoadSteamGames: Operational hiccup scanning storage directory path: {steamLibraryPath}.");
+                        logger.Warn(ex, $"SteamLibrary/LoadSteamGames: Could not resolve game {manifest.Id} in {manifest.InstallPath}.");
+                        loadedAll = false;
                     }
                 }
 
-                return true;
+                return loadedAll;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                ex is SecurityException || ex is ArgumentException || ex is KeyValueException || ex is InvalidDataException)
             {
                 logger.Warn(ex, $"SteamLibrary/LoadSteamGames: Could not finish reading native Steam games in {_steamPath}.");
                 return false;
             }
         }
 
+        private List<string> GetSteamLibraryPaths(out bool loadedAllPaths)
+        {
+            List<string> paths = new List<string>();
+            bool loaded = true;
+            void AddPath(string candidate)
+            {
+                if (String.IsNullOrWhiteSpace(candidate))
+                    throw new InvalidDataException("Steam library path is empty.");
+                string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate));
+                if (!Directory.Exists(path))
+                {
+                    logger.Warn($"SteamLibrary/GetSteamLibraryPaths: Steam library directory does not exist at {path}.");
+                    loaded = false;
+                }
+                else if (!paths.Contains(path, StringComparer.OrdinalIgnoreCase))
+                    paths.Add(path);
+            }
+            AddPath(_steamPath);
+            string foldersFile = Path.Combine(_steamPath, "steamapps", "libraryfolders.vdf");
+            if (File.Exists(foldersFile))
+            {
+                try
+                {
+                    using var stream = new FileStream(foldersFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    var folders = KVSerializer.Create(KVSerializationFormat.KeyValues1Text)
+                        .Deserialize(stream, new KVSerializerOptions { HasEscapeSequences = true });
+                    if (!folders.Root.IsCollection)
+                        throw new InvalidDataException("Steam library metadata is not a collection.");
+                    foreach (var (key, folder) in folders.Root)
+                    {
+                        if (!UInt32.TryParse(key, out _))
+                            continue;
+                        try
+                        {
+                            if (folder.IsCollection)
+                            {
+                                string path = null;
+                                foreach (var (field, value) in folder)
+                                    if (field.Equals("path", StringComparison.OrdinalIgnoreCase))
+                                        path = (string)value;
+                                AddPath(path);
+                            }
+                            else
+                                AddPath((string)folder);
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                            ex is SecurityException || ex is ArgumentException || ex is KeyValueException ||
+                            ex is InvalidCastException || ex is InvalidDataException)
+                        {
+                            logger.Warn(ex, $"SteamLibrary/GetSteamLibraryPaths: Invalid library entry {key} in {foldersFile}.");
+                            loaded = false;
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                    ex is SecurityException || ex is ArgumentException || ex is KeyValueException ||
+                    ex is InvalidCastException || ex is InvalidDataException)
+                {
+                    logger.Warn(ex, $"SteamLibrary/GetSteamLibraryPaths: Could not read Steam libraries from {foldersFile}.");
+                    loaded = false;
+                }
+            }
+            _steamConfigVdfFile = Path.Combine(_steamPath, "config", "config.vdf");
+            if (File.Exists(_steamConfigVdfFile))
+            {
+                try
+                {
+                    string config = File.ReadAllText(_steamConfigVdfFile, Encoding.UTF8);
+                    foreach (Match match in Regex.Matches(config, @"""BaseInstallFolder_\d+""\s+""((?:\\.|[^""\\])*)""", RegexOptions.IgnoreCase))
+                        AddPath(Regex.Unescape(match.Groups[1].Value));
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                    ex is SecurityException || ex is ArgumentException || ex is InvalidDataException)
+                {
+                    logger.Warn(ex, $"SteamLibrary/GetSteamLibraryPaths: Could not read legacy Steam libraries from {_steamConfigVdfFile}.");
+                    loaded = false;
+                }
+            }
+            loadedAllPaths = loaded;
+            return paths;
+        }
+
+        private string FindSteamGameExecutable(string installPath, string gameName, List<string> cachedExecutables)
+        {
+            if (cachedExecutables != null)
+                foreach (string relativePath in cachedExecutables)
+                {
+                    string executable = Path.Combine(installPath, relativePath);
+                    if (File.Exists(executable))
+                        return executable;
+                }
+
+            string NameKey(string name) => String.Concat((name ?? "").Where(Char.IsLetterOrDigit)).ToUpperInvariant();
+            HashSet<string> names = new HashSet<string> { NameKey(gameName), NameKey(Path.GetFileName(installPath)) };
+            names.Remove("");
+            List<string> matches = new List<string>();
+            bool inspectedAll = true;
+            try
+            {
+                var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+                foreach (string executable in Directory.EnumerateFiles(installPath, "*.exe", options))
+                {
+                    try
+                    {
+                        if (names.Contains(NameKey(Path.GetFileNameWithoutExtension(executable))) ||
+                            names.Contains(NameKey(FileVersionInfo.GetVersionInfo(executable).ProductName)))
+                            matches.Add(executable);
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                        ex is SecurityException || ex is System.ComponentModel.Win32Exception)
+                    {
+                        logger.Warn(ex, $"SteamLibrary/FindSteamGameExecutable: Could not inspect executable metadata at {executable}.");
+                        inspectedAll = false;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SecurityException)
+            {
+                logger.Warn(ex, $"SteamLibrary/FindSteamGameExecutable: Could not enumerate executables in {installPath}.");
+                return null;
+            }
+            if (inspectedAll && matches.Count == 1 && File.Exists(matches[0]))
+                return matches[0];
+            if (matches.Count > 1)
+                logger.Warn($"SteamLibrary/FindSteamGameExecutable: Multiple executables match {gameName} in {installPath}; a cached launch entry is required.");
+            return null;
+        }
+
         private bool TryReadSteamAppInfo(HashSet<string> installedAppIds, out List<App> installedApps)
         {
+            installedApps = new List<App>();
             string cachePath = Path.Combine(_steamPath, "appcache");
             string shardPath = Path.Combine(cachePath, "appinfo");
-            string[] cacheFiles = Directory.Exists(shardPath) ? Directory.GetFiles(shardPath, "appinfo_*.vdf") : [];
+            string[] cacheFiles;
+            try
+            {
+                cacheFiles = Directory.Exists(shardPath) ? Directory.GetFiles(shardPath, "appinfo_*.vdf") : [];
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SecurityException)
+            {
+                logger.Warn(ex, $"SteamLibrary/TryReadSteamAppInfo: Could not enumerate Steam app-info cache at {shardPath}.");
+                return false;
+            }
             if (cacheFiles.Length == 0)
                 cacheFiles = [Path.Combine(cachePath, "appinfo.vdf")];
             else
                 Array.Sort(cacheFiles, StringComparer.OrdinalIgnoreCase);
 
-            installedApps = new List<App>();
             bool readCache = false;
             foreach (string cacheFile in cacheFiles)
             {
@@ -736,7 +779,9 @@ namespace DisplayMagician.GameLibraries
                 {
                     appInfo.Read(cacheFile);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                    ex is SecurityException || ex is KeyValueException || ex is ArgumentException ||
+                    ex is InvalidCastException || ex is InvalidDataException)
                 {
                     logger.Warn(ex, $"SteamLibrary/TryReadSteamAppInfo: Could not read Steam app-info cache file {cacheFile}.");
                     continue;
@@ -774,41 +819,63 @@ namespace DisplayMagician.GameLibraries
                         using var stream = new FileStream(shortcutsFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                         var deserializer = KVSerializer.Create(KVSerializationFormat.KeyValues1Binary);
                         var shortcuts = deserializer.Deserialize(stream);
+                        if (!shortcuts.Root.IsCollection)
+                            throw new InvalidDataException("Steam shortcuts are not a collection.");
                         foreach (var (_, shortcut) in shortcuts.Root)
                         {
-                            string id = "";
-                            string name = "";
-                            string executable = "";
-                            string iconPath = "";
-
-                            foreach (var (key, value) in shortcut)
+                            try
                             {
-                                switch (key.ToUpperInvariant())
-                                {
-                                    case "APPID":
-                                        var appId = unchecked((ulong)(int)value);
-                                        id = ((appId << 32) | 0x02000000).ToString();
-                                        break;
-                                    case "APPNAME":
-                                        name = $"{(string)value} (via Steam)";
-                                        break;
-                                    case "EXE":
-                                        string path = (string)value;
-                                        executable = path.StartsWith("\"") && path.EndsWith("\"") ? path[1..^1] : path;
-                                        if (File.Exists(executable))
-                                            iconPath = executable;
-                                        break;
-                                    case "ICON":
-                                        if (File.Exists((string)value))
-                                            iconPath = (string)value;
-                                        break;
-                                }
-                            }
+                                if (!shortcut.IsCollection)
+                                    throw new InvalidDataException("Steam shortcut is not a collection.");
+                                string id = "";
+                                string name = "";
+                                string executable = "";
+                                string iconPath = "";
 
-                            _allSteamGames.Add(new SteamGame(id, name, executable, iconPath));
+                                foreach (var (key, value) in shortcut)
+                                {
+                                    switch (key.ToUpperInvariant())
+                                    {
+                                        case "APPID":
+                                            var appId = unchecked((ulong)(int)value);
+                                            id = ((appId << 32) | 0x02000000).ToString();
+                                            break;
+                                        case "APPNAME":
+                                            string appName = (string)value;
+                                            name = String.IsNullOrWhiteSpace(appName) ? null : $"{appName} (via Steam)";
+                                            break;
+                                        case "EXE":
+                                            string path = (string)value;
+                                            executable = path != null && path.StartsWith("\"") && path.EndsWith("\"") ? path[1..^1] : path;
+                                            if (File.Exists(executable))
+                                                iconPath = executable;
+                                            break;
+                                        case "ICON":
+                                            if (File.Exists((string)value))
+                                                iconPath = (string)value;
+                                            break;
+                                    }
+                                }
+
+                                if (String.IsNullOrWhiteSpace(id) || String.IsNullOrWhiteSpace(name) || !File.Exists(executable))
+                                {
+                                    logger.Warn($"SteamLibrary/LoadNonSteamShortcuts: Hiding {name} ({id}) in {shortcutsFile}; invalid shortcut metadata or missing executable {executable}.");
+                                    allLoaded = false;
+                                    continue;
+                                }
+                                AddGame(new SteamGame(id, name, executable, iconPath));
+                            }
+                            catch (Exception ex) when (ex is KeyValueException || ex is InvalidCastException ||
+                                ex is ArgumentException || ex is InvalidDataException || ex is FormatException || ex is OverflowException)
+                            {
+                                logger.Warn(ex, $"SteamLibrary/LoadNonSteamShortcuts: Invalid shortcut entry in {shortcutsFile}.");
+                                allLoaded = false;
+                            }
                         }
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                        ex is SecurityException || ex is KeyValueException || ex is ArgumentException ||
+                        ex is InvalidCastException || ex is InvalidDataException)
                     {
                         allLoaded = false;
                         logger.Warn(ex, $"SteamLibrary/LoadNonSteamShortcuts: Could not read the Steam shortcuts in {shortcutsFile}.");
@@ -816,7 +883,7 @@ namespace DisplayMagician.GameLibraries
                 }
                 return allLoaded;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SecurityException)
             {
                 logger.Warn(ex, $"SteamLibrary/LoadNonSteamShortcuts: Could not read the Steam user list at HKCU\\{_registryUsersKey}.");
                 return false;
