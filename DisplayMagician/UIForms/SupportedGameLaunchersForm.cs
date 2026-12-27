@@ -1,0 +1,25 @@
+using System;
+using System.Globalization;
+using DisplayMagician.GameLibraries;
+
+namespace DisplayMagician.UIForms
+{
+    public partial class SupportedGameLaunchersForm : DisplayMagicianForm
+    {
+        public SupportedGameLaunchersForm()
+        {
+            InitializeComponent();
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            foreach (GameLibrary library in GameLibrary.GetSupportedLibraries())
+            {
+                dgv_launchers.Rows.Add(GameLibrary.GetLibraryDisplayName(library.GameLibraryType),
+                    library.IsGameLibraryInstalled ? "Detected" : "Not detected",
+                    GameLibrary.GamesLoaded ? library.InstalledGameCount.ToString(CultureInfo.CurrentCulture) : "Not scanned");
+            }
+        }
+    }
+}

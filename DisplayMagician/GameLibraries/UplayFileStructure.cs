@@ -137,7 +137,7 @@ namespace DisplayMagician.GameLibraries
 
         public string version;
         public Product root;
-        public Dictionary<string,Localization> localizations;
+        public Dictionary<string, Dictionary<string, string>> localizations;
         public uint uplay_id;
         public uint install_id;
     }

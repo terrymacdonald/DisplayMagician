@@ -58,6 +58,7 @@ Game shortcuts have been substantially improved:
 - Rollback profiles are only applied after a successful display-profile change, and stalled shortcuts can be restarted manually instead of leaving the user blocked.
 - Steam, Epic, GOG, EA/Origin, Ubisoft Connect, Xbox, installed Windows apps, UWP apps, and direct executables received compatibility and launch-argument improvements.
 - Epic game discovery supports both the legacy launcher and the new per-user launcher, including its installation journal, completed downloads, and removal records. Games without catalogue display names use executable metadata or a local filename.
+- Ubisoft Connect discovery supports modern encrypted local caches as well as legacy caches, with improved executable-path handling. The shortcut editor uses current launcher branding and offers a separate supported-launchers window showing detection and discovered-game counts.
 
 ### Display profiles are more robust
 

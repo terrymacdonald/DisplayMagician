@@ -99,6 +99,7 @@ namespace DisplayMagician.UIForms
             nud_timeout_game = new System.Windows.Forms.NumericUpDown();
             lbl_game_library = new System.Windows.Forms.Label();
             rb_launcher = new System.Windows.Forms.RadioButton();
+            lnk_supported_launchers = new System.Windows.Forms.LinkLabel();
             tabp_after = new System.Windows.Forms.TabPage();
             groupBox3 = new System.Windows.Forms.GroupBox();
             cb_run_cmd_afterwards_run_as_administrator = new System.Windows.Forms.CheckBox();
@@ -737,6 +738,7 @@ namespace DisplayMagician.UIForms
             p_gametostart.Controls.Add(rb_no_game);
             p_gametostart.Controls.Add(p_game);
             p_gametostart.Controls.Add(rb_launcher);
+            p_gametostart.Controls.Add(lnk_supported_launchers);
             p_gametostart.Dock = System.Windows.Forms.DockStyle.Top;
             p_gametostart.Location = new System.Drawing.Point(4, 3);
             p_gametostart.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
@@ -1100,7 +1102,7 @@ namespace DisplayMagician.UIForms
             lbl_no_game_libraries.Name = "lbl_no_game_libraries";
             lbl_no_game_libraries.Size = new System.Drawing.Size(657, 22);
             lbl_no_game_libraries.TabIndex = 0;
-            lbl_no_game_libraries.Text = "No supported game libraries detected! (Steam, Origin, Uplay, Epic, GOG or Xbox supported)";
+            lbl_no_game_libraries.Text = "No supported game launchers detected. See 'View supported launchers...' above.";
             lbl_no_game_libraries.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             lbl_no_game_libraries.Visible = false;
             // 
@@ -1239,10 +1241,10 @@ namespace DisplayMagician.UIForms
             lbl_game_library.Anchor = System.Windows.Forms.AnchorStyles.None;
             lbl_game_library.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             lbl_game_library.ForeColor = System.Drawing.Color.White;
-            lbl_game_library.Location = new System.Drawing.Point(476, 42);
+            lbl_game_library.Location = new System.Drawing.Point(175, 42);
             lbl_game_library.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             lbl_game_library.Name = "lbl_game_library";
-            lbl_game_library.Size = new System.Drawing.Size(148, 25);
+            lbl_game_library.Size = new System.Drawing.Size(448, 25);
             lbl_game_library.TabIndex = 0;
             lbl_game_library.Text = "Game Library:";
             lbl_game_library.TextAlign = System.Drawing.ContentAlignment.TopRight;
@@ -1258,10 +1260,26 @@ namespace DisplayMagician.UIForms
             rb_launcher.Size = new System.Drawing.Size(574, 24);
             rb_launcher.TabIndex = 31;
             rb_launcher.TabStop = true;
-            rb_launcher.Text = "Launch a Game installed in Steam, Origin, Uplay, Epic, GOG or Xbox Libraries";
+            rb_launcher.Text = "Launch a game from a supported game launcher";
             rb_launcher.UseVisualStyleBackColor = true;
             rb_launcher.CheckedChanged += rb_launcher_CheckedChanged;
             rb_launcher.Paint += radiobutton_Paint;
+            //
+            // lnk_supported_launchers
+            //
+            lnk_supported_launchers.AutoSize = true;
+            lnk_supported_launchers.LinkColor = System.Drawing.Color.LightSkyBlue;
+            lnk_supported_launchers.ActiveLinkColor = System.Drawing.Color.White;
+            lnk_supported_launchers.VisitedLinkColor = System.Drawing.Color.LightSkyBlue;
+            lnk_supported_launchers.LinkBehavior = System.Windows.Forms.LinkBehavior.AlwaysUnderline;
+            lnk_supported_launchers.Cursor = System.Windows.Forms.Cursors.Hand;
+            lnk_supported_launchers.Location = new System.Drawing.Point(600, 329);
+            lnk_supported_launchers.Name = "lnk_supported_launchers";
+            lnk_supported_launchers.Size = new System.Drawing.Size(226, 20);
+            lnk_supported_launchers.TabIndex = 32;
+            lnk_supported_launchers.TabStop = true;
+            lnk_supported_launchers.Text = "View supported launchers...";
+            lnk_supported_launchers.LinkClicked += lnk_supported_launchers_LinkClicked;
             // 
             // tabp_after
             // 
@@ -1738,6 +1756,7 @@ namespace DisplayMagician.UIForms
         private System.Windows.Forms.NumericUpDown nud_timeout_game;
         private System.Windows.Forms.Label lbl_game_library;
         private System.Windows.Forms.RadioButton rb_launcher;
+        private System.Windows.Forms.LinkLabel lnk_supported_launchers;
         private System.Windows.Forms.Panel p_profiles;
         private System.Windows.Forms.Panel p_game_list;
         private Manina.Windows.Forms.ImageListView ilv_games;

@@ -100,6 +100,9 @@
     <Compile Update="UIForms\StartProgramControl.cs">
       <SubType>UserControl</SubType>
     </Compile>
+    <Compile Update="UIForms\SupportedGameLaunchersForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Autoupdater.NET.Official">
@@ -237,6 +240,7 @@
     <EmbeddedResource Include="UIForms\StartMessageForm.resx" />
     <EmbeddedResource Include="UIForms\StartProgramControl.resx" />
     <EmbeddedResource Include="UIForms\StopProgramControl.resx" />
+    <EmbeddedResource Include="UIForms\SupportedGameLaunchersForm.resx" />
     <EmbeddedResource Include="UIForms\UpgradeForm.resx" />
   </ItemGroup>
   <ItemGroup>
@@ -310,6 +314,5 @@
 	</Target>
 
   <!-- Visual Studio's design-time Compile skips the normal resource generation step. -->
-  <Target Name="PrepareDesignTimeResources" BeforeTargets="CoreCompile"
-          Condition="'$(DesignTimeBuild)' == 'true'" DependsOnTargets="PrepareResources" />
+  <Target Name="PrepareDesignTimeResources" BeforeTargets="CoreCompile" Condition="'$(DesignTimeBuild)' == 'true'" DependsOnTargets="PrepareResources" />
 </Project>

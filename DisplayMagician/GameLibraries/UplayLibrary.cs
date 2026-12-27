@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using System.IO;
 using System.Security;
+using System.Security.Cryptography;
 using System.Diagnostics;
 using ProtoBuf;
 using YamlDotNet.Serialization;
@@ -30,7 +31,7 @@ namespace DisplayMagician.GameLibraries
         private bool _isUplayInstalled = false;
         private string _uplayExe;
         private string _uplayPath;
-        private List<string> _uplayProcessList = new List<string>() { "UbisoftGameLauncher", "UbisoftGameLauncher64" };
+        private List<string> _uplayProcessList = new List<string>() { "upc", "UbisoftConnect", "UbisoftGameLauncher", "UbisoftGameLauncher64" };
         //private string _uplayConfigVdfFile;
         internal string registryUplayLauncherKey = @"SOFTWARE\WOW6432Node\Ubisoft\Launcher";
         internal string registryUplayInstallsKey = @"SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs";
@@ -47,45 +48,67 @@ namespace DisplayMagician.GameLibraries
 
         private UplayLibrary()
         {
+            List<string> candidates = new List<string>();
             try
             {
-                logger.Trace($"UplayLibrary/UplayLibrary: Uplay launcher registry key = HKLM\\{registryUplayLauncherKey}");
-                // Find the UplayExe location, and the UplayPath for later
-                RegistryKey uplayInstallKey = Registry.LocalMachine.OpenSubKey(registryUplayLauncherKey, RegistryKeyPermissionCheck.ReadSubTree);
-                if (uplayInstallKey == null)
+                using RegistryKey protocol = Registry.ClassesRoot.OpenSubKey(@"uplay\shell\open\command");
+                string command = protocol?.GetValue(null) as string;
+                if (!string.IsNullOrWhiteSpace(command))
                 {
-                    logger.Info($"UplayLibrary/UplayLibrary: Uplay library is not installed!");
+                    try
+                    {
+                        candidates.Add(NativeMethods.CommandLineToArgvW(Environment.ExpandEnvironmentVariables(command))[0]);
+                    }
+                    catch (System.ComponentModel.Win32Exception ex)
+                    {
+                        logger.Warn(ex, "UplayLibrary/UplayLibrary: Could not parse the Ubisoft Connect protocol command.");
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is SecurityException || ex is UnauthorizedAccessException || ex is IOException)
+            {
+                logger.Warn(ex, "UplayLibrary/UplayLibrary: Could not read the Ubisoft Connect protocol registration.");
+            }
+
+            List<string> directories = new List<string>();
+            foreach (RegistryHive hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
+            {
+                foreach (RegistryView view in new[] { RegistryView.Registry32, RegistryView.Registry64 })
+                {
+                    try
+                    {
+                        using RegistryKey root = RegistryKey.OpenBaseKey(hive, view);
+                        using RegistryKey key = root.OpenSubKey(@"SOFTWARE\Ubisoft\Launcher");
+                        if (key?.GetValue("InstallDir") is string directory && !string.IsNullOrWhiteSpace(directory))
+                            directories.Add(Environment.ExpandEnvironmentVariables(directory));
+                    }
+                    catch (Exception ex) when (ex is SecurityException || ex is UnauthorizedAccessException || ex is IOException)
+                    {
+                        logger.Warn(ex, $"UplayLibrary/UplayLibrary: Could not read Ubisoft Connect installation in {hive}, {view}.");
+                    }
+                }
+            }
+            directories.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                "Ubisoft", "Ubisoft Game Launcher"));
+            directories.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                "Ubisoft", "Ubisoft Game Launcher"));
+            foreach (string directory in directories.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                candidates.Add(Path.Combine(directory, "UbisoftConnect.exe"));
+                candidates.Add(Path.Combine(directory, "upc.exe"));
+            }
+            foreach (string executable in candidates)
+            {
+                if (File.Exists(executable))
+                {
+                    _uplayExe = executable;
+                    _uplayPath = Path.GetDirectoryName(executable);
+                    _isUplayInstalled = true;
+                    logger.Info($"UplayLibrary/UplayLibrary: Found Ubisoft Connect at {executable}");
                     return;
                 }
-                _uplayPath = uplayInstallKey.GetValue("InstallDir", "C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher\\").ToString();
-                _uplayExe = $"{_uplayPath}upc.exe";
-                if (File.Exists(_uplayExe))
-                {
-                    logger.Info($"UplayLibrary/UplayLibrary: Uplay library is installed in {_uplayPath}. Found {_uplayExe}");
-                    _isUplayInstalled = true;
-                }
-                else
-                {
-                    logger.Info($"UplayLibrary/UplayLibrary: Uplay library is not installed!");
-                }
-                   
             }
-            catch (SecurityException ex)
-            {
-                logger.Warn(ex, "UplayLibrary/UplayLibrary: The user does not have the permissions required to read the Uplay InstallDir registry key.");
-            }
-            catch(ObjectDisposedException ex)
-            {
-                logger.Warn(ex, "UplayLibrary/UplayLibrary: The Microsoft.Win32.RegistryKey is closed when trying to access the Uplay InstallDir registry key (closed keys cannot be accessed).");
-            }
-            catch (IOException ex)
-            {
-                logger.Warn(ex, "UplayLibrary/UplayLibrary: The Uplay InstallDir registry key has been marked for deletion so we cannot access the value dueing the UplayLibrary check.");
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                logger.Warn(ex, "UplayLibrary/UplayLibrary: The user does not have the necessary registry rights to check whether Uplay is installed.");
-            }
+            logger.Info("UplayLibrary/UplayLibrary: Ubisoft Connect was not found in registered or default locations.");
         }
         #endregion
 
@@ -115,7 +138,7 @@ namespace DisplayMagician.GameLibraries
         {
             get
             {
-                return "Uplay";
+                return GameLibrary.GetLibraryDisplayName(SupportedGameLibraryType.Uplay);
             }
         }
 
@@ -423,48 +446,38 @@ namespace DisplayMagician.GameLibraries
         public bool GetInstallDirFromRegKey(string regKeyPath, out string filePath)
         {
             filePath = "";
-
-            RegistryKey uplayGameInstallKey;
-            if (regKeyPath.StartsWith("HKEY_LOCAL_MACHINE"))
+            if (string.IsNullOrWhiteSpace(regKeyPath))
             {
-                logger.Trace($"UplayLibrary/GetInstallDirFromRegKey: Accessing HKLM reg key {regKeyPath}");
-                string regKeyText = regKeyPath.Replace(@"HKEY_LOCAL_MACHINE\", "");
-                uplayGameInstallKey = Registry.LocalMachine.OpenSubKey(regKeyText, RegistryKeyPermissionCheck.ReadSubTree);
-            }
-            else if (regKeyPath.StartsWith("HKEY_CURRENT_USER"))
-            {
-                logger.Trace($"UplayLibrary/GetInstallDirFromRegKey: Accessing HKCU reg key {regKeyPath}");
-                string regKeyText = regKeyPath.Replace(@"HKEY_CURRENT_USER\", "");
-                uplayGameInstallKey = Registry.CurrentUser.OpenSubKey(regKeyText, RegistryKeyPermissionCheck.ReadSubTree);
-            }
-            else
-            {
-                logger.Trace($"UplayLibrary/GetInstallDirFromRegKey: Skipping processing as regkey supplied was odd: {regKeyPath}");
+                logger.Warn("UplayLibrary/GetInstallDirFromRegKey: Game registry path is missing.");
                 return false;
             }
-
-            // If the key doesn't exist we skip it as the game isn't installed any longer!
-            if (uplayGameInstallKey == null)
+            string[] parts = regKeyPath.Split(new[] { '\\' }, 2);
+            RegistryHive hive;
+            if (parts.Length != 2 ||
+                (!parts[0].Equals("HKEY_LOCAL_MACHINE", StringComparison.OrdinalIgnoreCase) &&
+                 !parts[0].Equals("HKEY_CURRENT_USER", StringComparison.OrdinalIgnoreCase)))
             {
-                logger.Trace($"UplayLibrary/GetInstallDirFromRegKey: Skipping Uplay Game as it isn't installed at the moment (it was uninstalled at some point)");
+                logger.Warn($"UplayLibrary/GetInstallDirFromRegKey: Unsupported game registry path {regKeyPath}");
                 return false;
             }
-
-            // From that we lookup the actual game path
-            string gameInstallDir = uplayGameInstallKey.GetValue("InstallDir", "").ToString();
-            logger.Trace($"UplayLibrary/GetInstallDirFromRegKey: gameInstallDir found  = {gameInstallDir}");
-            if (!String.IsNullOrWhiteSpace(gameInstallDir))
+            hive = parts[0].Equals("HKEY_LOCAL_MACHINE", StringComparison.OrdinalIgnoreCase)
+                ? RegistryHive.LocalMachine : RegistryHive.CurrentUser;
+            string path = parts[1];
+            if (path.EndsWith(@"\InstallDir", StringComparison.OrdinalIgnoreCase))
+                path = path.Substring(0, path.Length - @"\InstallDir".Length);
+            foreach (RegistryView view in new[] { RegistryView.Registry32, RegistryView.Registry64 })
             {
-                filePath = Path.GetFullPath(gameInstallDir).TrimEnd('\\');
-                return true;
+                using RegistryKey root = RegistryKey.OpenBaseKey(hive, view);
+                using RegistryKey key = root.OpenSubKey(path);
+                if (key?.GetValue("InstallDir") is string directory && !string.IsNullOrWhiteSpace(directory))
+                {
+                    filePath = Path.GetFullPath(Environment.ExpandEnvironmentVariables(directory));
+                    return true;
+                }
             }
-            else
-            {
-                logger.Warn($"UplayLibrary/GetInstallDirFromRegKey: gameInstallDir is null or all whitespace!");
-                return false;
-            }
+            logger.Debug($"UplayLibrary/GetInstallDirFromRegKey: No installation directory found at {regKeyPath}");
+            return false;
         }
-
 
         public override bool LoadInstalledGames()
         {
@@ -472,249 +485,160 @@ namespace DisplayMagician.GameLibraries
             {
                 if (!_isUplayInstalled)
                 {
-                    logger.Info($"UplayLibrary/LoadInstalledGames: Uplay library is not installed");
+                    logger.Info("UplayLibrary/LoadInstalledGames: Ubisoft Connect is not installed.");
                     return false;
                 }
 
-                logger.Trace($"UplayLibrary/LoadInstalledGames: Uplay Game Installs Registry Key = HKLM\\{registryUplayInstallsKey}");
-
-                using (RegistryKey uplayInstallKey = Registry.LocalMachine.OpenSubKey(registryUplayInstallsKey, RegistryKeyPermissionCheck.ReadSubTree))
+                Dictionary<uint, string> installs = new Dictionary<uint, string>();
+                foreach (RegistryHive hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
                 {
-                    if (uplayInstallKey != null)
+                    foreach (RegistryView view in new[] { RegistryView.Registry32, RegistryView.Registry64 })
                     {
-                        int uplayGamesInstalledCount = 0;
-                        foreach (string uplayGameKeyName in uplayInstallKey.GetSubKeyNames())
+                        using RegistryKey root = RegistryKey.OpenBaseKey(hive, view);
+                        using RegistryKey key = root.OpenSubKey(@"SOFTWARE\Ubisoft\Launcher\Installs");
+                        if (key == null)
+                            continue;
+                        foreach (string name in key.GetSubKeyNames())
                         {
-                            if (int.TryParse(uplayGameKeyName, out int uplayGameId))
-                            {
-                                string uplayGameKeyFullName = $"{registryUplayInstallsKey}\\{uplayGameKeyName}";
-                                using (RegistryKey uplayGameKey = Registry.LocalMachine.OpenSubKey(uplayGameKeyFullName, RegistryKeyPermissionCheck.ReadSubTree))
-                                {
-                                    if (uplayGameKey == null)
-                                        continue;
-
-                                    if (uplayGameKey.GetValue(@"InstallDir", "").ToString().Length != 0)
-                                    {
-                                        uplayGamesInstalledCount++;
-                                    }
-                                }
-                            }
+                            if (!uint.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out uint id))
+                                continue;
+                            using RegistryKey gameKey = key.OpenSubKey(name);
+                            if (gameKey?.GetValue("InstallDir") is string directory && !string.IsNullOrWhiteSpace(directory))
+                                installs.TryAdd(id, Environment.ExpandEnvironmentVariables(directory));
                         }
-
-                        if (uplayGamesInstalledCount == 0)
-                        {
-                            logger.Warn($"UplayLibrary/LoadInstalledGames: No Uplay games installed in the Uplay library");
-                            return false;
-                        }
-                        else
-                        {
-                            logger.Info($"UplayLibrary/LoadInstalledGames: Found {uplayGamesInstalledCount} installed games in the Uplay library");
-                        }
-                    }
-                    else
-                    {
-                        logger.Warn($"UplayLibrary/LoadInstalledGames: Couldn't access the Uplay Registry Key {registryUplayInstallsKey}");
-                        return false;
                     }
                 }
 
-                string uplayConfigFilePath = Path.Combine(_uplayPath, @"cache\configuration\configurations");
-                logger.Trace($"UplayLibrary/LoadInstalledGames: Uplay Config File Path = {uplayConfigFilePath}");
-
-                if (!File.Exists(uplayConfigFilePath))
+                if (installs.Count == 0)
                 {
-                    logger.Error($"UplayLibrary/LoadInstalledGames: Configuration file not found at {uplayConfigFilePath}. Cannot index games.");
-                    return false;
+                    _allGames.Clear();
+                    logger.Info("UplayLibrary/LoadInstalledGames: No installed Ubisoft Connect games are registered.");
+                    return true;
                 }
 
-                var deserializer = new DeserializerBuilder()
-                    .IgnoreUnmatchedProperties()
-                    .Build();
-
-                // Fix: Clean list index beforehand to completely avoid catalog duplication leaks on re-scans!
-                _allGames.Clear();
-
-                using (var file = File.OpenRead(uplayConfigFilePath))
+                string localCache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Ubisoft Game Launcher", "cache", "configuration");
+                string installedCache = Path.Combine(_uplayPath, "cache", "configuration");
+                string[] candidates =
+                {
+                    Path.Combine(localCache, "configurations.vdat"), Path.Combine(localCache, "configurations"),
+                    Path.Combine(installedCache, "configurations.vdat"), Path.Combine(installedCache, "configurations")
+                };
+                string cachePath = null;
+                foreach (string candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
                 {
                     try
                     {
-                        var gameCollection = ProtoBuf.Serializer.Deserialize<UplayCachedGameCollection>(file)?.Games;
-                        if (gameCollection == null)
-                        {
-                            logger.Warn($"UplayLibrary/LoadInstalledGames: No game collection in {uplayConfigFilePath}.");
-                            return false;
-                        }
-
-                        foreach (var item in gameCollection)
-                        {
-                            if (!String.IsNullOrEmpty(item?.GameInfo))
-                            {
-                                ProductInformation productInfo;
-                                try
-                                {
-                                    productInfo = deserializer.Deserialize<ProductInformation>(item.GameInfo);
-                                    var root = productInfo?.root;
-
-                                    string gameId = ""; 
-                                    string gameName = "";
-                                    string gameExePath = "";
-                                    string gameIconPath = "";
-
-                                    string currentLang = CultureInfo.CurrentCulture.Name;                                    
-                                    if (productInfo?.localizations != null)
-                                    {
-                                        gameName = productInfo.localizations.GetValueOrDefault(currentLang)?.l1;
-                                        if (String.IsNullOrEmpty(gameName))
-                                            gameName = productInfo.localizations.GetValueOrDefault("default")?.l1;
-                                    }
-
-                                    if (root?.start_game != null)
-                                    {
-                                        if (root.start_game.online?.executables != null && root.start_game.online.executables.Count > 0)
-                                        {
-                                            foreach (var executable in root.start_game.online.executables)
-                                            {
-                                                string exePath = "";
-                                                if (!String.IsNullOrEmpty(executable?.path?.relative))
-                                                {
-                                                    if (executable.working_directory?.register != null && executable.working_directory.register.StartsWith("HKEY_LOCAL_MACHINE"))
-                                                    {
-                                                        string regKeyText = executable.working_directory.register.Replace(@"\InstallDir", "").Replace(@"Ubisoft", @"WOW6432Node\Ubisoft");
-                                                        if (this.GetInstallDirFromRegKey(regKeyText, out exePath))
-                                                        {
-                                                            gameExePath = Path.Combine(exePath, executable.path.relative);
-                                                        }
-                                                        string pattern = @"Installs\\(\d+)\\InstallDir";
-                                                        MatchCollection mc = Regex.Matches(executable.working_directory.register, pattern);
-                                                        if (mc.Count > 0)
-                                                        {
-                                                            gameId = mc[0].Groups[1].Value;
-                                                        }
-                                                    }
-                                                    else if (!String.IsNullOrEmpty(executable.working_directory?.append))
-                                                    {
-                                                        gameExePath = Path.Combine(executable.working_directory.append, executable.path.relative);
-                                                        gameIconPath = Path.Combine(executable.working_directory.append, executable.icon_image ?? string.Empty);
-                                                        gameId = productInfo.uplay_id.ToString();
-                                                    }
-                                                    else
-                                                    {
-                                                        continue;
-                                                    }
-                                                }
-                                                else
-                                                {
-                                                    continue;
-                                                }
-
-                                                if (!File.Exists(gameExePath))
-                                                    continue;
-
-                                                if (!String.IsNullOrEmpty(root.icon_image))
-                                                {
-                                                    gameIconPath = Path.Combine(_uplayPath, "data", "games", root.icon_image);
-                                                    if (!File.Exists(gameIconPath))
-                                                    {
-                                                        gameIconPath = gameExePath;
-                                                    }
-                                                }
-
-                                                if (String.IsNullOrEmpty(gameName) && !String.IsNullOrEmpty(executable.shortcut_name))
-                                                {
-                                                    gameName = executable.shortcut_name;
-                                                }
-
-                                                _allGames.Add(new UplayGame(gameId, gameName, gameExePath, gameIconPath));
-                                                break;
-                                            }
-                                        }
-                                        else if (root.start_game.offline?.executables != null && root.start_game.offline.executables.Count > 0)
-                                        {
-                                            foreach (var executable in root.start_game.offline.executables)
-                                            {
-                                                string exePath = "";
-                                                if (!String.IsNullOrEmpty(executable?.path?.relative))
-                                                {
-                                                    if (executable.working_directory?.register != null && executable.working_directory.register.StartsWith("HKEY_LOCAL_MACHINE"))
-                                                    {
-                                                        string regKeyText = executable.working_directory.register.Replace(@"\InstallDir", "").Replace(@"Ubisoft", @"WOW6432Node\Ubisoft");
-                                                        if (this.GetInstallDirFromRegKey(regKeyText, out exePath))
-                                                        {
-                                                            gameExePath = Path.Combine(exePath, executable.path.relative);
-                                                        }
-                                                        string pattern = @"Installs\\(\d+)\\InstallDir";
-                                                        MatchCollection mc = Regex.Matches(executable.working_directory.register, pattern);
-                                                        if (mc.Count > 0)
-                                                        {
-                                                            gameId = mc[0].Groups[1].Value;
-                                                        }
-                                                    }
-                                                    else if (!String.IsNullOrEmpty(executable.working_directory?.append))
-                                                    {
-                                                        gameExePath = Path.Combine(executable.working_directory.append, executable.path.relative);
-                                                        gameIconPath = Path.Combine(executable.working_directory.append, executable.icon_image ?? string.Empty);
-                                                        gameId = productInfo.uplay_id.ToString();
-                                                    }
-                                                    else
-                                                    {
-                                                        continue;
-                                                    }
-                                                }
-                                                else
-                                                {
-                                                    continue;
-                                                }
-
-                                                if (!File.Exists(gameExePath))
-                                                    continue;
-
-                                                if (!String.IsNullOrEmpty(root.icon_image))
-                                                {
-                                                    gameIconPath = Path.Combine(_uplayPath, "data", "games", root.icon_image);
-                                                    if (!File.Exists(gameIconPath))
-                                                    {
-                                                        gameIconPath = gameExePath;
-                                                    }
-                                                }
-
-                                                if (String.IsNullOrEmpty(gameName) && !String.IsNullOrEmpty(executable.shortcut_name))
-                                                {
-                                                    gameName = executable.shortcut_name;
-                                                }
-
-                                                _allGames.Add(new UplayGame(gameId, gameName, gameExePath, gameIconPath));
-                                                break;
-                                            }
-                                        }
-                                    }                                    
-                                }
-                                catch (Exception ex)
-                                {
-                                    if (item.GameInfo.StartsWith("root:"))
-                                    {
-                                        logger.Warn(ex, $"UplayLibrary/LoadInstalledGames: Error processing parsed game YAML layout data mapping for ID: {item.UplayId}");
-                                    }
-                                }
-                            }
-                        }
+                        File.GetAttributes(candidate);
+                        cachePath = candidate;
+                        break;
                     }
-                    catch (Exception ex)
+                    catch (FileNotFoundException)
                     {
-                        logger.Error(ex, $"UplayLibrary/LoadInstalledGames: Core structural error parsing protobuf map layout within configuration directory: {uplayConfigFilePath}");
-                        return false;
+                        // A cache location may be absent for this launcher generation.
                     }
-                }                   
-
-                logger.Info($"UplayLibrary/LoadInstalledGames: Found {_allGames.Count} total installed Ubisoft Connect games.");
+                    catch (DirectoryNotFoundException)
+                    {
+                        // A cache location may be absent for this launcher generation.
+                    }
+                }
+                if (cachePath == null)
+                {
+                    logger.Error("UplayLibrary/LoadInstalledGames: Ubisoft Connect configuration cache is missing. Start Ubisoft Connect and sign in to populate its local cache.");
+                    return false;
+                }
+                logger.Info($"UplayLibrary/LoadInstalledGames: Reading Ubisoft Connect configuration cache {cachePath}");
+                UplayCachedGameCollection collection = UbisoftCache.Read(cachePath);
+                if (collection?.Games == null)
+                {
+                    logger.Error($"UplayLibrary/LoadInstalledGames: No product collection in {cachePath}; retaining the previous game list.");
+                    return false;
+                }
+                IDeserializer deserializer = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
+                List<Game> games = new List<Game>();
+                HashSet<string> gameIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (UplayCachedGame item in collection.Games)
+                {
+                    if (string.IsNullOrWhiteSpace(item?.GameInfo))
+                        continue;
+                    try
+                    {
+                        ProductInformation product = deserializer.Deserialize<ProductInformation>(item.GameInfo);
+                        if (TryCreateGame(item, product, installs, out UplayGame game) && gameIds.Add(game.Id))
+                            games.Add(game);
+                    }
+                    catch (Exception ex) when (ex is YamlDotNet.Core.YamlException || ex is ArgumentException)
+                    {
+                        logger.Warn(ex, $"UplayLibrary/LoadInstalledGames: Invalid product configuration for ID {item.UplayId} in {cachePath}");
+                    }
+                }
+                _allGames.Clear();
+                _allGames.AddRange(games);
+                logger.Info($"UplayLibrary/LoadInstalledGames: Found {games.Count} installed Ubisoft Connect games.");
+                return true;
             }
-            // Fix: Catch-all operational exception block provides accurate file context and strips away bloated registry text
-            catch (Exception ex)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SecurityException ||
+                ex is CryptographicException || ex is ProtoException || ex is ArgumentException || ex is InvalidOperationException)
             {
-                logger.Error(ex, "UplayLibrary/LoadInstalledGames: Failure mapping file system directories or evaluating binary database streams.");
+                logger.Error(ex, "UplayLibrary/LoadInstalledGames: Could not read Ubisoft Connect registry or configuration cache; retaining the previous game list.");
                 return false;
             }
+        }
 
-            return true;
+        private bool TryCreateGame(UplayCachedGame item, ProductInformation product,
+            Dictionary<uint, string> installs, out UplayGame game)
+        {
+            game = null;
+            uint installId = item.InstallId != 0 ? item.InstallId :
+                product != null && product.install_id != 0 ? product.install_id : item.UplayId;
+            if (product?.root?.start_game == null || product.root.is_ulc ||
+                !installs.TryGetValue(installId, out string installDirectory))
+                return false;
+            uint gameId = item.UplayId != 0 ? item.UplayId : product.uplay_id;
+            if (gameId == 0)
+            {
+                logger.Warn($"UplayLibrary/TryCreateGame: Installed product {installId} has no launch ID.");
+                return false;
+            }
+            IEnumerable<ProductInformation.Executable> candidates =
+                (product.root.start_game.online?.executables ?? new List<ProductInformation.Executable>())
+                .Concat(product.root.start_game.offline?.executables ?? new List<ProductInformation.Executable>());
+            foreach (ProductInformation.Executable executable in candidates)
+            {
+                if (string.IsNullOrWhiteSpace(executable?.path?.relative))
+                    continue;
+                string directory = installDirectory;
+                if (!string.IsNullOrWhiteSpace(executable.working_directory?.register) &&
+                    GetInstallDirFromRegKey(executable.working_directory.register, out string registeredDirectory))
+                    directory = registeredDirectory;
+                if (!string.IsNullOrWhiteSpace(executable.working_directory?.append))
+                    directory = Path.Combine(directory, executable.working_directory.append);
+                string path = Path.Combine(directory, executable.path.relative);
+                if (!File.Exists(path))
+                    continue;
+
+                string name = product.root.name;
+                foreach (string language in new[] { CultureInfo.CurrentCulture.Name, CultureInfo.CurrentCulture.TwoLetterISOLanguageName, "default" })
+                {
+                    if (name != null && product.localizations?.TryGetValue(language, out Dictionary<string, string> translations) == true &&
+                        translations.TryGetValue(name, out string translatedName) && !string.IsNullOrWhiteSpace(translatedName))
+                    {
+                        name = translatedName;
+                        break;
+                    }
+                }
+                if (string.IsNullOrWhiteSpace(name) || Regex.IsMatch(name, @"\Al\d+\z"))
+                    name = !string.IsNullOrWhiteSpace(executable.shortcut_name) ? executable.shortcut_name : Path.GetFileNameWithoutExtension(path);
+                string icon = string.IsNullOrWhiteSpace(product.root.icon_image) ? path :
+                    Path.Combine(_uplayPath, "data", "games", product.root.icon_image);
+                if (!File.Exists(icon))
+                    icon = path;
+                game = new UplayGame(gameId.ToString(CultureInfo.InvariantCulture), name, path, icon);
+                game.Directory = installDirectory;
+                return true;
+            }
+            logger.Warn($"UplayLibrary/TryCreateGame: No existing executable found for installed Ubisoft Connect game {gameId} in {installDirectory}");
+            return false;
         }
 
         public override List<Process> StartGame(Game game, string gameArguments = "", ProcessPriority processPriority = ProcessPriority.Normal)

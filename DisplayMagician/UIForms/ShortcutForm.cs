@@ -1442,7 +1442,7 @@ namespace DisplayMagician.UIForms
                         nud_timeout_game.Value = _shortcutToEdit.StartTimeout;
                         txt_args_game.Text = _shortcutToEdit.GameArguments;
                         cbx_game_priority.SelectedValue = _shortcutToEdit.ProcessPriority;
-                        lbl_game_library.Text = $"Game Library: {_gameLauncher}";
+                        lbl_game_library.Text = $"Game Library: {GameLibraries.GameLibrary.GetLibraryDisplayName(_shortcutToEdit.GameLibrary)}";
                         if (_shortcutToEdit.GameArgumentsRequired)
                         {
                             cb_args_game.Checked = true;
@@ -1459,7 +1459,7 @@ namespace DisplayMagician.UIForms
                             if (gameItem != null)
                             {
                                 txt_game_name.Text = _selectedGame.Name;
-                                lbl_game_library.Text = $"Game Library: {_selectedGame.GameLibrary.GameLibraryName}";
+                                lbl_game_library.Text = $"Game Library: {GameLibraries.GameLibrary.GetLibraryDisplayName(_selectedGame.GameLibraryType)}";
                                 gameItem.Selected = true;
                                 ilv_games.EnsureVisible(gameItem.Index);
                             }
@@ -1467,7 +1467,7 @@ namespace DisplayMagician.UIForms
                         else
                         {
                             MessageBox.Show(this,
-                                $"The game '{_shortcutToEdit.GameName}' could not be found in {_shortcutToEdit.GameLibrary}. Install it again or select another game to update this shortcut.",
+                                $"The game '{_shortcutToEdit.GameName}' could not be found in {GameLibraries.GameLibrary.GetLibraryDisplayName(_shortcutToEdit.GameLibrary)}. Install it again or select another game to update this shortcut.",
                                 "Game Not Found", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                         }
                     }
@@ -1522,8 +1522,8 @@ namespace DisplayMagician.UIForms
                             }
                             else if (_shortcutToEdit.GameLibrary == SupportedGameLibraryType.Uplay)
                             {
-                                logger.Trace($"ShortcutForm/ShortcutForm_Load: Using the Uplay icon as the icon instead.");
-                                ShortcutBitmap bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.Uplay, "Uplay Icon", "", 0);
+                                logger.Trace($"ShortcutForm/ShortcutForm_Load: Using the Ubisoft Connect icon as the icon instead.");
+                                ShortcutBitmap bm = ImageUtils.CreateShortcutBitmap(Properties.Resources.Uplay, "Ubisoft Connect Icon", "", 0);
                                 _availableImages.Add(bm);
                             }
                             else if (_shortcutToEdit.GameLibrary == SupportedGameLibraryType.Origin)
@@ -1889,7 +1889,7 @@ namespace DisplayMagician.UIForms
                 if (!String.IsNullOrWhiteSpace(txt_game_name.Text) && ilv_games.SelectedItems.Count == 1 && _selectedGame != null)
                 {
                     _gameLauncher = _selectedGame.GameLibraryType.ToString("G");
-                    lbl_game_library.Text = $"Game Library: {_selectedGame.GameLibrary.GameLibraryName}";
+                    lbl_game_library.Text = $"Game Library: {GameLibraries.GameLibrary.GetLibraryDisplayName(_selectedGame.GameLibraryType)}";
                     _gameId = _selectedGame.Id;
                     _availableImages = new List<ShortcutBitmap>(_selectedGame.AvailableGameBitmaps);
                     _shortcutToEdit.AvailableImages = _availableImages;
@@ -3018,7 +3018,7 @@ namespace DisplayMagician.UIForms
                     _isUnsaved = true;
                 _selectedGame = game;
                 _gameLauncher = game.GameLibraryType.ToString("G");
-                lbl_game_library.Text = $"Game Library: {game.GameLibrary.GameLibraryName}";
+                lbl_game_library.Text = $"Game Library: {GameLibraries.GameLibrary.GetLibraryDisplayName(game.GameLibraryType)}";
                 _gameId = game.Id;
                 _availableImages = new List<ShortcutBitmap>(game.AvailableGameBitmaps);
                 _shortcutToEdit.AvailableImages = _availableImages;
@@ -3151,6 +3151,13 @@ namespace DisplayMagician.UIForms
             if (_loadedShortcut)
                 _isUnsaved = true;
             txt_run_cmd_afterwards.Text = getExeFile();
+        }
+
+        private void lnk_supported_launchers_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
+        {
+            logger.Trace("ShortcutForm/lnk_supported_launchers_LinkClicked: Opening supported game launchers.");
+            using SupportedGameLaunchersForm form = new SupportedGameLaunchersForm();
+            form.ShowDialog(this);
         }
 
         private void btn_refresh_games_list_Click(object sender, EventArgs e)

@@ -72,6 +72,29 @@ namespace DisplayMagician.GameLibraries
         #endregion
 
         #region Class Methods
+        public static string GetLibraryDisplayName(SupportedGameLibraryType library)
+        {
+            return library switch
+            {
+                SupportedGameLibraryType.Steam => "Steam",
+                SupportedGameLibraryType.Uplay => "Ubisoft Connect",
+                SupportedGameLibraryType.Origin => "EA Origin (legacy)",
+                SupportedGameLibraryType.Epic => "Epic Games Launcher",
+                SupportedGameLibraryType.GOG => "GOG Galaxy",
+                SupportedGameLibraryType.Xbox => "Xbox",
+                _ => "Unknown"
+            };
+        }
+
+        public static IReadOnlyList<GameLibrary> GetSupportedLibraries()
+        {
+            return new GameLibrary[]
+            {
+                SteamLibrary.GetLibrary(), UplayLibrary.GetLibrary(), OriginLibrary.GetLibrary(),
+                EpicLibrary.GetLibrary(), GogLibrary.GetLibrary(), XboxLibrary.GetLibrary()
+            };
+        }
+
         public virtual bool AddGame(Game game)
         {
             return false;
@@ -143,7 +166,6 @@ namespace DisplayMagician.GameLibraries
             SteamLibrary steamLibrary = SteamLibrary.GetLibrary();
             steamLibrary.AllInstalledGames.Clear();
             UplayLibrary uplayLibrary = UplayLibrary.GetLibrary();
-            uplayLibrary.AllInstalledGames.Clear();
             OriginLibrary originLibrary = OriginLibrary.GetLibrary();
             originLibrary.AllInstalledGames.Clear();
             EpicLibrary epicLibrary = EpicLibrary.GetLibrary();
@@ -388,7 +410,7 @@ namespace DisplayMagician.GameLibraries
                 var (image, name) = game.GameLibraryType switch
                 {
                     SupportedGameLibraryType.Steam => (Properties.Resources.Steam, "Steam Icon"),
-                    SupportedGameLibraryType.Uplay => (Properties.Resources.Uplay, "Uplay Icon"),
+                    SupportedGameLibraryType.Uplay => (Properties.Resources.Uplay, "Ubisoft Connect Icon"),
                     SupportedGameLibraryType.Origin => (Properties.Resources.Origin, "Origin Icon"),
                     SupportedGameLibraryType.Epic => (Properties.Resources.Epic, "Epic Icon"),
                     SupportedGameLibraryType.GOG => (Properties.Resources.GOG, "GOG Icon"),
