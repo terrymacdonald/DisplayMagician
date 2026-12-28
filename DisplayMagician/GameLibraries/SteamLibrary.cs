@@ -28,6 +28,7 @@ namespace DisplayMagician.GameLibraries
             public List<string> GameExes;
             public string GameInstallDir;
             public string GameIconPath;
+            public string CachedIconPath;
         }
 
         #region Class Variables
@@ -525,6 +526,10 @@ namespace DisplayMagician.GameLibraries
                                     {
                                         steamGameAppInfo.GameIconPath = Path.Combine(_steamPath, @"steam", @"games", String.Concat((string)common, @".ico"));
                                     }
+                                    else if (commonKey == "icon" && (string)common is string hash && Regex.IsMatch(hash, @"\A[0-9a-fA-F]{40}\z"))
+                                    {
+                                        steamGameAppInfo.CachedIconPath = Path.Combine(_steamPath, "appcache", "librarycache", detectedAppID, hash + ".jpg");
+                                    }
                                     else if (commonKey == "type")
                                     {
                                         steamGameAppInfo.AppType = (string)common;
@@ -603,6 +608,8 @@ namespace DisplayMagician.GameLibraries
                             continue;
                         }
                         string icon = FindGameIcon(executable, manifest.InstallPath, appInfo.GameIconPath);
+                        if (icon == executable && File.Exists(appInfo.CachedIconPath))
+                            icon = appInfo.CachedIconPath;
                         AddGame(new SteamGame(manifest.Id, name, executable, icon));
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||

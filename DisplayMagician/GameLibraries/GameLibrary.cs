@@ -429,6 +429,7 @@ namespace DisplayMagician.GameLibraries
 
             string bestPath = null;
             long bestArea = 0;
+            int bestPriority = 0;
             bool bestUnplated = false;
             HashSet<string> inspectedPaths = new(StringComparer.OrdinalIgnoreCase);
             void Consider(string path)
@@ -442,9 +443,12 @@ namespace DisplayMagician.GameLibraries
                     {
                         long area = (long)image.Size.Width * image.Size.Height;
                         bool unplated = path.EndsWith("_altform-unplated.png", StringComparison.OrdinalIgnoreCase);
-                        if (area > bestArea || (area == bestArea && unplated && !bestUnplated))
+                        int priority = AppLibrary.GetUWPLogoPriority(image);
+                        if (priority > bestPriority || (priority == bestPriority &&
+                            (area > bestArea || (area == bestArea && unplated && !bestUnplated))))
                         {
                             bestPath = path;
+                            bestPriority = priority;
                             bestArea = area;
                             bestUnplated = unplated;
                         }
@@ -469,19 +473,16 @@ namespace DisplayMagician.GameLibraries
                     if (String.Equals(path, executable, StringComparison.OrdinalIgnoreCase))
                         continue;
                     if (File.Exists(path))
-                    {
                         Consider(path);
-                        continue;
-                    }
 
-                    // Packaged apps commonly supply a base logo name with only qualified PNG files on disk.
+                    // A packaged app can ship a targetsize logo alongside its base PNG.
                     string directory = Path.GetDirectoryName(path);
                     if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase) || !Directory.Exists(directory))
                         continue;
                     foreach (string variant in Directory.EnumerateFiles(directory, Path.GetFileNameWithoutExtension(path) + ".*.png"))
                     {
                         if (!System.Text.RegularExpressions.Regex.IsMatch(variant,
-                            @"\.(?:scale-[0-9]+|targetsize-[0-9]+(?:_altform-unplated)?)\.png$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                            @"\.(?:scale-[0-9]+|targetsize-[0-9]+(?:_altform-unplated)?|altform-unplated_targetsize-256)\.png$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                             continue;
                         Consider(variant);
                     }
@@ -519,7 +520,8 @@ namespace DisplayMagician.GameLibraries
                 bitmaps.Add(ImageUtils.CreateShortcutBitmap(image, name, game.ExePath));
             }
 
-            return new GameArtwork(ImageUtils.GetMeLargestAvailableBitmap(bitmaps), bitmaps.ToArray());
+            // Keep embedded icons available in the picker without overriding the game's own artwork.
+            return new GameArtwork(ImageUtils.GetMeLargestAvailableBitmap(iconBitmaps.Count > 0 ? iconBitmaps : bitmaps), bitmaps.ToArray());
         }
 
         public static Game GetAnyGameById(string gameId) => GetGameById(SupportedGameLibraryType.Unknown, gameId);

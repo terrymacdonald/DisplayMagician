@@ -194,19 +194,26 @@ namespace DisplayMagician.AppLibraries
             }
         }
 
+        internal static int GetUWPLogoPriority(ShortcutBitmap bitmap)
+        {
+            if (bitmap.Image == null || bitmap.Image.Width != 256 || bitmap.Image.Height != 256 ||
+                !System.Text.RegularExpressions.Regex.IsMatch(bitmap.Source ?? "",
+                    @"\.(?:targetsize-256(?:_altform-unplated)?|altform-unplated_targetsize-256)\.png$",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                return 0;
+            return bitmap.Source.EndsWith(".targetsize-256.png", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+        }
+
         internal static ShortcutBitmap GetPreferredUWPBitmap(List<ShortcutBitmap> bitmaps)
         {
             ShortcutBitmap? preferred = null;
             foreach (ShortcutBitmap bitmap in bitmaps)
             {
-                if (bitmap.Image == null || bitmap.Image.Width != 256 || bitmap.Image.Height != 256 ||
-                    !System.Text.RegularExpressions.Regex.IsMatch(bitmap.Source ?? "",
-                        @"\.(?:targetsize-256(?:_altform-unplated)?|altform-unplated_targetsize-256)\.png$",
-                        System.Text.RegularExpressions.RegexOptions.IgnoreCase))
-                    continue;
-                if (bitmap.Source.EndsWith(".targetsize-256.png", StringComparison.OrdinalIgnoreCase))
+                int priority = GetUWPLogoPriority(bitmap);
+                if (priority == 2)
                     return bitmap;
-                preferred ??= bitmap;
+                if (priority == 1)
+                    preferred ??= bitmap;
             }
             return preferred ?? ImageUtils.GetMeLargestAvailableBitmap(bitmaps);
         }
