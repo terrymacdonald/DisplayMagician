@@ -54,15 +54,20 @@ namespace DisplayMagician.UIForms
             lv_icons.Items.Clear();
             if (AvailableImages.Count > 0)
             {
+                HashSet<string> shownImages = new HashSet<string>();
+                string selectedImage = SelectedImage.Image == null ? null : GetImageKey(SelectedImage.Image);
                 foreach (ShortcutBitmap sc in AvailableImages)
                 {
+                    string image = sc.Image == null ? null : GetImageKey(sc.Image);
+                    if (image != null && !shownImages.Add(image))
+                        continue;
                     string[] stringsToAdd = new string[] {
                         $"Image {sc.Order} from {sc.Name}",
                         $"{sc.Size.Width} x {sc.Size.Height}"
                     };
                     ListViewItem lvi = new ListViewItem(stringsToAdd);
                     lvi.Name = sc.UUID;
-                    if (ImageUtils.ImagesAreEqual(sc.Image,SelectedImage.Image))
+                    if (image != null && image == selectedImage)
                     {
                         lvi.Selected = true;
                         lvi.Focused = true;
@@ -81,6 +86,22 @@ namespace DisplayMagician.UIForms
                     _selectedImage = AvailableImages[0];
                 }
             }
+        }
+
+        private static string GetImageKey(Bitmap image)
+        {
+            using MemoryStream stream = new MemoryStream();
+            image.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+            return Convert.ToBase64String(stream.ToArray());
+        }
+
+        private void RemoveImage(ShortcutBitmap selected)
+        {
+            string imageKey = selected.Image == null ? null : GetImageKey(selected.Image);
+            AvailableImages.RemoveAll(image => image.UUID == selected.UUID ||
+                (imageKey != null && image.Image != null && GetImageKey(image.Image) == imageKey));
+            AddedImages.RemoveAll(image => image.UUID == selected.UUID ||
+                (imageKey != null && image.Image != null && GetImageKey(image.Image) == imageKey));
         }
 
 
@@ -176,8 +197,7 @@ namespace DisplayMagician.UIForms
                 {
                     if (sc.UUID.Equals(uuidToFind))
                     {
-                        AvailableImages.Remove(sc);
-                        AddedImages.RemoveAll(image => image.UUID == sc.UUID);
+                        RemoveImage(sc);
                         pb_selected_icon.Image = null;
                         _selectedImage = default(ShortcutBitmap);
                         UpdateImageListBox();

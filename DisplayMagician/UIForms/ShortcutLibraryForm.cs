@@ -282,7 +282,6 @@ namespace DisplayMagician.UIForms
                 logger.Trace($"ShortcutLibraryForm/btn_new_Click: Starting the Loading the Games in the background tasks.");
                 // Load the games in background on execute
                 GameLibrary.LoadGamesInBackground();
-                AppLibrary.EnsureAppsLoaded();
             }
             _shortcutForm.Owner = this;
 
@@ -379,8 +378,10 @@ namespace DisplayMagician.UIForms
                     logger.Trace($"ShortcutLibraryForm / btn_edit_Click: Starting the Loading the Games in the background tasks.");
                     // Load the games in background on execute
                     GameLibrary.LoadGamesInBackground();
-                    AppLibrary.EnsureAppsLoaded();
                 }
+                if (_selectedShortcut.Category == ShortcutCategory.Application && !AppLibrary.EnsureAppsLoaded())
+                    MessageBox.Show(this, "Installed applications could not be loaded. The shortcut may not be editable until they are available.",
+                        "Applications Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 _shortcutForm.Owner = this;
 
                 _shortcutForm.Shortcut = _selectedShortcut.CopyForEdit();

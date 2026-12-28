@@ -155,6 +155,16 @@ namespace DisplayMagician.UIForms
 
         private void ChooseExecutableForm_Load(object sender, EventArgs e)
         {
+            if (!AppLibrary.EnsureAppsLoaded())
+            {
+                MessageBox.Show(this, "Installed applications could not be loaded. You can still browse for an executable.",
+                    "Applications Unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else if (!AppLibrary.AppImagesLoaded)
+            {
+                AppLibrary.RefreshAppBitmaps();
+            }
+
             if (!String.IsNullOrWhiteSpace(_previousExe))
             {
                 // First lookup to see if this path is an app or just an exe

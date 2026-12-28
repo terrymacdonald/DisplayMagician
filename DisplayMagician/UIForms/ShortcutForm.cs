@@ -60,7 +60,7 @@ namespace DisplayMagician.UIForms
         private List<ShortcutBitmap> _availableImages = new List<ShortcutBitmap>();
         private List<ShortcutBitmap> _savedImages = new List<ShortcutBitmap>();
         private ShortcutBitmap _selectedImage = new ShortcutBitmap();
-        private bool _firstShow = true;
+        private ShortcutBitmap _originalGameImage;
 
         // Debounce timer: delays the icon scan until the user stops typing in txt_executable
         private readonly System.Windows.Forms.Timer _exePathDebounceTimer = new System.Windows.Forms.Timer { Interval = 600 };
@@ -841,6 +841,7 @@ namespace DisplayMagician.UIForms
             _availableImages = new List<ShortcutBitmap>();
             _savedImages = new List<ShortcutBitmap>();
             _selectedImage = new ShortcutBitmap();
+            _originalGameImage = default;
             _isUnsaved = true;
             _loadedShortcut = false;
             _autoName = true;
@@ -971,6 +972,7 @@ namespace DisplayMagician.UIForms
             // =============================================
             ClearForm();
             _savedImages = new List<ShortcutBitmap>(_shortcutToEdit.AvailableImages);
+            _originalGameImage = _shortcutToEdit.SelectedImage;
 
             // =============================================
             // SETTING COMMON VARIABLES
@@ -1182,7 +1184,7 @@ namespace DisplayMagician.UIForms
                     // If we don't have any available images, then we need to get some
                     if (_shortcutToEdit.AvailableImages.Count > 0)
                     {
-                        _availableImages = _shortcutToEdit.AvailableImages;
+                        _availableImages = new List<ShortcutBitmap>(_shortcutToEdit.AvailableImages);
                     }
                     else
                     {
@@ -1302,7 +1304,7 @@ namespace DisplayMagician.UIForms
                     // If we don't have any available images, then we need to get some
                     if (_shortcutToEdit.AvailableImages.Count > 0)
                     {
-                        _availableImages = _shortcutToEdit.AvailableImages;
+                        _availableImages = new List<ShortcutBitmap>(_shortcutToEdit.AvailableImages);
                     }
                     else
                     {
@@ -1492,7 +1494,7 @@ namespace DisplayMagician.UIForms
                     // If we don't have any available images, then we need to get some
                     if (_shortcutToEdit.AvailableImages.Count > 0)
                     {
-                        _availableImages = _shortcutToEdit.AvailableImages;
+                        _availableImages = new List<ShortcutBitmap>(_shortcutToEdit.AvailableImages);
                     }
                     else
                     {
@@ -1604,7 +1606,7 @@ namespace DisplayMagician.UIForms
                     if (_shortcutToEdit.AvailableImages.Count > 0)
                     {
                         _selectedImage = _shortcutToEdit.SelectedImage;
-                        _availableImages = _shortcutToEdit.AvailableImages;
+                        _availableImages = new List<ShortcutBitmap>(_shortcutToEdit.AvailableImages);
                     }
                 }
 
@@ -1787,17 +1789,9 @@ namespace DisplayMagician.UIForms
         private void ShortcutForm_Load(object sender, EventArgs e)
         {
 
-            if (_firstShow)
-            {
-                if (!AppLibraries.AppLibrary.AppImagesLoaded)
-                {
-                    AppLibraries.AppLibrary.RefreshAppBitmaps();
-                }
-
-
-
-                _firstShow = false;
-            }
+            if (_editingExistingShortcut && _shortcutToEdit.Category == ShortcutCategory.Application && AppLibrary.AppsLoaded &&
+                !AppLibrary.AppImagesLoaded)
+                AppLibrary.RefreshAppBitmaps();
 
             // Load the shortcut info
             LoadShortcut();
@@ -1903,7 +1897,6 @@ namespace DisplayMagician.UIForms
                     _gameId = _selectedGame.Id;
                     _availableImages = new List<ShortcutBitmap>(_selectedGame.AvailableGameBitmaps);
                     AddDiscoveredImages(_savedImages);
-                    _shortcutToEdit.AvailableImages = _availableImages;
                     _selectedImage = _selectedGame.GameBitmap.Image != null &&
                         _selectedGame.GameBitmap.Size.Width > 1 && _selectedGame.GameBitmap.Size.Height > 1
                         ? _selectedGame.GameBitmap
@@ -3035,14 +3028,30 @@ namespace DisplayMagician.UIForms
                     _isUnsaved = true;
                 bool sameGame = _selectedGame != null && _selectedGame.Id == game.Id &&
                     _selectedGame.GameLibraryType == game.GameLibraryType;
+                if (_loadedShortcut && !sameGame)
+                {
+                    if (_selectedGame != null && _selectedGame.Id == _shortcutToEdit.GameAppId &&
+                        _selectedGame.GameLibraryType == _shortcutToEdit.GameLibrary)
+                    {
+                        _shortcutToEdit.AvailableImages = new List<ShortcutBitmap>(_savedImages);
+                        _originalGameImage = _selectedImage;
+                    }
+                    _savedImages = game.Id == _shortcutToEdit.GameAppId &&
+                        game.GameLibraryType == _shortcutToEdit.GameLibrary
+                        ? new List<ShortcutBitmap>(_shortcutToEdit.AvailableImages)
+                        : new List<ShortcutBitmap>();
+                }
                 _selectedGame = game;
                 _gameLauncher = game.GameLibraryType.ToString("G");
                 lbl_game_library.Text = $"Game Library: {GameLibraries.GameLibrary.GetLibraryDisplayName(game.GameLibraryType)}";
                 _gameId = game.Id;
                 _availableImages = new List<ShortcutBitmap>(game.AvailableGameBitmaps);
                 AddDiscoveredImages(_savedImages);
-                _shortcutToEdit.AvailableImages = _availableImages;
-                if (!sameGame || !_loadedShortcut || _selectedImage.Image == null || _selectedImage.Size.Width <= 1)
+                if (!sameGame && _loadedShortcut && game.Id == _shortcutToEdit.GameAppId &&
+                    game.GameLibraryType == _shortcutToEdit.GameLibrary && _originalGameImage.Image != null &&
+                    _originalGameImage.Size.Width > 1 && _originalGameImage.Size.Height > 1)
+                    _selectedImage = _originalGameImage;
+                else if (!sameGame || !_loadedShortcut || _selectedImage.Image == null || _selectedImage.Size.Width <= 1)
                     _selectedImage = game.GameBitmap.Image != null && game.GameBitmap.Size.Width > 1 && game.GameBitmap.Size.Height > 1
                         ? game.GameBitmap
                         : _availableImages.Count > 0
