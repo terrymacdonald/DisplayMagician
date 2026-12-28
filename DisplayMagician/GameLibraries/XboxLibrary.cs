@@ -14,6 +14,7 @@ using Windows.ApplicationModel;
 using Windows.ApplicationModel.Core;
 using Windows.Management.Deployment;
 using DisplayMagician;
+using DisplayMagician.AppLibraries;
 using DisplayMagician.Processes;
 
 namespace DisplayMagician.GameLibraries
@@ -549,6 +550,18 @@ namespace DisplayMagician.GameLibraries
                             package.Logo?.LocalPath);
 
                         var xboxGame = new XboxGame(titleId, gameName, exePath ?? "", iconPath, aumid ?? "");
+                        xboxGame.IsPackagedArtwork = true;
+                        AddArtworkPaths(xboxGame, installPath,
+                            shellVisuals?.Attribute("Square44x44Logo")?.Value,
+                            shellVisuals?.Attribute("Square150x150Logo")?.Value, package.Logo?.LocalPath);
+                        if (!String.IsNullOrWhiteSpace(aumid))
+                        {
+                            foreach (ShortcutBitmap logo in InstalledProgram.GetUWPAppLogos(installPath, aumid, package.Logo?.LocalPath))
+                            {
+                                xboxGame.ArtworkPaths.Add(logo.Source);
+                                logo.Image?.Dispose();
+                            }
+                        }
                         if (ContainsGameById(xboxGame.Id))
                         {
                             logger.Debug($"XboxLibrary/LoadInstalledGames: Xbox game '{gameName}' (TitleId={titleId}) is already indexed, skipping duplicate package.");
@@ -632,8 +645,17 @@ namespace DisplayMagician.GameLibraries
                 string iconPath = FindGameIcon(executablePath, installPath,
                     visualElements?.Attribute("Square44x44Logo")?.Value,
                     visualElements?.Attribute("Square150x150Logo")?.Value);
-                return new XboxGame(titleId.ToString(CultureInfo.InvariantCulture), gameName.NormaliseGameName(),
+                XboxGame game = new XboxGame(titleId.ToString(CultureInfo.InvariantCulture), gameName.NormaliseGameName(),
                     executablePath, iconPath, aumid);
+                game.IsPackagedArtwork = true;
+                AddArtworkPaths(game, installPath, visualElements?.Attribute("Square44x44Logo")?.Value,
+                    visualElements?.Attribute("Square150x150Logo")?.Value);
+                foreach (ShortcutBitmap logo in InstalledProgram.GetUWPAppLogos(installPath, aumid, null))
+                {
+                    game.ArtworkPaths.Add(logo.Source);
+                    logo.Image?.Dispose();
+                }
+                return game;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
                 ex is System.Security.SecurityException || ex is XmlException || ex is JsonException ||

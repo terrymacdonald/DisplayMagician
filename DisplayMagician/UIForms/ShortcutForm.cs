@@ -58,6 +58,7 @@ namespace DisplayMagician.UIForms
         private List<HotkeyJoystick> _shownJoystickHotkeys = new();
 
         private List<ShortcutBitmap> _availableImages = new List<ShortcutBitmap>();
+        private List<ShortcutBitmap> _savedImages = new List<ShortcutBitmap>();
         private ShortcutBitmap _selectedImage = new ShortcutBitmap();
         private bool _firstShow = true;
 
@@ -288,8 +289,8 @@ namespace DisplayMagician.UIForms
                         _displayPermanence,
                         _audioPermanence,
                         _gameToUse.GameToPlay.IconPath,
-                        _selectedImage,
-                        _availableImages,
+                        StoredImage(_selectedImage),
+                        _savedImages.Select(StoredImage).ToList(),
                         _audioProfileToUse,
                         cb_override_speaker_volume.Checked,
                         (int)nud_speaker_volume.Value,
@@ -344,8 +345,8 @@ namespace DisplayMagician.UIForms
                         _displayPermanence,
                         _audioPermanence,
                         _executableToUse.ExecutableNameAndPath,
-                        _selectedImage,
-                        _availableImages,
+                        StoredImage(_selectedImage),
+                        _savedImages.Select(StoredImage).ToList(),
                         _audioProfileToUse,
                         cb_override_speaker_volume.Checked,
                         (int)nud_speaker_volume.Value,
@@ -406,8 +407,8 @@ namespace DisplayMagician.UIForms
                         _appToUse,
                         _displayPermanence,
                         _audioPermanence,
-                        _selectedImage,
-                        _availableImages,
+                        StoredImage(_selectedImage),
+                        _savedImages.Select(StoredImage).ToList(),
                         _appToUse.AppToUse.AppLibraryType,
                         _audioProfileToUse,
                         cb_override_speaker_volume.Checked,
@@ -837,6 +838,9 @@ namespace DisplayMagician.UIForms
             _selectedGame = null;
             _selectedApp = null;
             _selectedAppId = "";
+            _availableImages = new List<ShortcutBitmap>();
+            _savedImages = new List<ShortcutBitmap>();
+            _selectedImage = new ShortcutBitmap();
             _isUnsaved = true;
             _loadedShortcut = false;
             _autoName = true;
@@ -966,6 +970,7 @@ namespace DisplayMagician.UIForms
             // CLEAR THE FORM
             // =============================================
             ClearForm();
+            _savedImages = new List<ShortcutBitmap>(_shortcutToEdit.AvailableImages);
 
             // =============================================
             // SETTING COMMON VARIABLES
@@ -1216,7 +1221,7 @@ namespace DisplayMagician.UIForms
 
                         if (!matchedImage)
                         {
-                            _selectedImage = ImageUtils.GetMeLargestAvailableBitmap(_availableImages);
+                            _selectedImage = ImageUtils.GetPreferredGameBitmap(_availableImages);
                             pb_exe_icon.Image = _selectedImage.Image;
                         }
 
@@ -1336,7 +1341,7 @@ namespace DisplayMagician.UIForms
 
                         if (!matchedImage)
                         {
-                            _selectedImage = ImageUtils.GetMeLargestAvailableBitmap(_availableImages);
+                            _selectedImage = ImageUtils.GetPreferredGameBitmap(_availableImages);
                             pb_exe_icon.Image = _selectedImage.Image;
                         }
 
@@ -1568,7 +1573,7 @@ namespace DisplayMagician.UIForms
                             _selectedImage = _selectedGame != null && _selectedGame.GameBitmap.Image != null &&
                                 _selectedGame.GameBitmap.Size.Width > 1 && _selectedGame.GameBitmap.Size.Height > 1
                                 ? _selectedGame.GameBitmap
-                                : ImageUtils.GetMeLargestAvailableBitmap(_availableImages);
+                                : ImageUtils.GetPreferredGameBitmap(_availableImages);
                             pb_game_icon.Image = _selectedImage.Image;
                         }
 
@@ -1766,6 +1771,15 @@ namespace DisplayMagician.UIForms
             ChangeSelectedProfile(chosenProfile);
             //RefreshImageListView(chosenProfile);
 
+            if (_shortcutCategory == ShortcutCategory.Game && _selectedGame != null)
+                AddDiscoveredImages(_selectedGame.AvailableGameBitmaps);
+            else if (_shortcutCategory == ShortcutCategory.Application && _selectedApp != null)
+                AddDiscoveredImages(_selectedApp.AvailableAppBitmaps);
+            else if (_shortcutCategory == ShortcutCategory.Executable && File.Exists(_shortcutToEdit.ExecutableNameAndPath))
+                AddDiscoveredImages(ImageUtils.GetMeAllBitmapsFromFile(_shortcutToEdit.ExecutableNameAndPath));
+            if (_selectedImage.Image != null && _selectedImage.Size.Width > 1)
+                AddDiscoveredImages(new[] { _selectedImage });
+
             _loadedShortcut = true;
 
         }
@@ -1888,12 +1902,13 @@ namespace DisplayMagician.UIForms
                     lbl_game_library.Text = $"Game Library: {GameLibraries.GameLibrary.GetLibraryDisplayName(_selectedGame.GameLibraryType)}";
                     _gameId = _selectedGame.Id;
                     _availableImages = new List<ShortcutBitmap>(_selectedGame.AvailableGameBitmaps);
+                    AddDiscoveredImages(_savedImages);
                     _shortcutToEdit.AvailableImages = _availableImages;
                     _selectedImage = _selectedGame.GameBitmap.Image != null &&
                         _selectedGame.GameBitmap.Size.Width > 1 && _selectedGame.GameBitmap.Size.Height > 1
                         ? _selectedGame.GameBitmap
                         : _availableImages.Count > 0
-                        ? ImageUtils.GetMeLargestAvailableBitmap(_availableImages)
+                        ? ImageUtils.GetPreferredGameBitmap(_availableImages)
                         : new ShortcutBitmap();
                     _shortcutToEdit.SelectedImage = _selectedImage;
                     txt_game_name.Text = _selectedGame.Name;
@@ -2360,7 +2375,7 @@ namespace DisplayMagician.UIForms
             {
                 _selectedImage = selectedApp?.AppLibraryType == SupportedAppLibraryType.LocalUWPApp
                     ? AppLibrary.GetPreferredUWPBitmap(_availableImages)
-                    : ImageUtils.GetMeLargestAvailableBitmap(_availableImages);
+                    : ImageUtils.GetPreferredGameBitmap(_availableImages);
                 _shortcutToEdit.SelectedImage = _selectedImage;
             }
             else
@@ -2370,6 +2385,7 @@ namespace DisplayMagician.UIForms
                 _selectedImage = bm;
                 _shortcutToEdit.SelectedImage = _selectedImage;
             }
+            AddDiscoveredImages(_savedImages);
             pb_exe_icon.Image = _selectedImage.Image;
             btn_choose_exe_icon.Enabled = true;
         }
@@ -3017,17 +3033,22 @@ namespace DisplayMagician.UIForms
             {
                 if (_loadedShortcut)
                     _isUnsaved = true;
+                bool sameGame = _selectedGame != null && _selectedGame.Id == game.Id &&
+                    _selectedGame.GameLibraryType == game.GameLibraryType;
                 _selectedGame = game;
                 _gameLauncher = game.GameLibraryType.ToString("G");
                 lbl_game_library.Text = $"Game Library: {GameLibraries.GameLibrary.GetLibraryDisplayName(game.GameLibraryType)}";
                 _gameId = game.Id;
                 _availableImages = new List<ShortcutBitmap>(game.AvailableGameBitmaps);
+                AddDiscoveredImages(_savedImages);
                 _shortcutToEdit.AvailableImages = _availableImages;
-                _selectedImage = game.GameBitmap.Image != null && game.GameBitmap.Size.Width > 1 && game.GameBitmap.Size.Height > 1
-                    ? game.GameBitmap
-                    : _availableImages.Count > 0
-                    ? ImageUtils.GetMeLargestAvailableBitmap(_availableImages)
-                    : ImageUtils.CreateShortcutBitmap(Properties.Resources.exe, "Default", game.ExePath);
+                if (!sameGame || !_loadedShortcut || _selectedImage.Image == null || _selectedImage.Size.Width <= 1)
+                    _selectedImage = game.GameBitmap.Image != null && game.GameBitmap.Size.Width > 1 && game.GameBitmap.Size.Height > 1
+                        ? game.GameBitmap
+                        : _availableImages.Count > 0
+                        ? ImageUtils.GetPreferredGameBitmap(_availableImages)
+                        : ImageUtils.CreateShortcutBitmap(Properties.Resources.exe, "Default", game.ExePath);
+                AddDiscoveredImages(new[] { _selectedImage });
                 if (_selectedImage.Image == null)
                 {
                     logger.Warn($"ShortcutForm/ilv_games_ItemClick: No image resolved for game '{game.Name}'; using default exe icon.");
@@ -3081,13 +3102,14 @@ namespace DisplayMagician.UIForms
             if (rb_standalone.Checked && _availableImages.Count > 0)
             {
                 ChooseImageForm exeIconForm = new ChooseImageForm();
-                exeIconForm.AvailableImages = _availableImages;
+                exeIconForm.AvailableImages = new List<ShortcutBitmap>(_availableImages);
                 exeIconForm.SelectedImage = _selectedImage;
                 if (exeIconForm.ShowDialog(this) == DialogResult.OK)
                 {
                     if (_loadedShortcut)
                         _isUnsaved = true;
                     _availableImages = exeIconForm.AvailableImages;
+                    UpdateSavedImages(exeIconForm);
                     _selectedImage = exeIconForm.SelectedImage;
                     pb_exe_icon.Image = exeIconForm.SelectedImage.Image;
                 }
@@ -3097,20 +3119,43 @@ namespace DisplayMagician.UIForms
 
         private void btn_choose_game_icon_Click(object sender, EventArgs e)
         {
-            if (rb_launcher.Checked && _shortcutToEdit.AvailableImages.Count > 0)
+            if (rb_launcher.Checked && _availableImages.Count > 0)
             {
                 ChooseImageForm gameIconForm = new ChooseImageForm();
-                gameIconForm.AvailableImages = _availableImages;
+                gameIconForm.AvailableImages = new List<ShortcutBitmap>(_availableImages);
                 gameIconForm.SelectedImage = _selectedImage;
                 if (gameIconForm.ShowDialog(this) == DialogResult.OK)
                 {
                     if (_loadedShortcut)
                         _isUnsaved = true;
                     _availableImages = gameIconForm.AvailableImages;
+                    UpdateSavedImages(gameIconForm);
                     _selectedImage = gameIconForm.SelectedImage;
                     pb_game_icon.Image = gameIconForm.SelectedImage.Image;
                 }
+
             }
+        }
+
+        private static ShortcutBitmap StoredImage(ShortcutBitmap image)
+        {
+            image.Source = "";
+            return image;
+        }
+
+        private void UpdateSavedImages(ChooseImageForm form)
+        {
+            HashSet<string> remaining = new HashSet<string>(form.AvailableImages.Select(image => image.UUID));
+            _savedImages.RemoveAll(image => !remaining.Contains(image.UUID));
+            _savedImages.AddRange(form.AddedImages);
+        }
+
+        private void AddDiscoveredImages(IEnumerable<ShortcutBitmap> images)
+        {
+            HashSet<string> existing = new HashSet<string>(_availableImages.Select(image => image.UUID));
+            foreach (ShortcutBitmap image in images)
+                if (existing.Add(image.UUID))
+                    _availableImages.Add(image);
         }
 
         private void cb_run_cmd_afterwards_CheckedChanged(object sender, EventArgs e)
@@ -3189,6 +3234,18 @@ namespace DisplayMagician.UIForms
                     newItem.Selected = true;
                 }
                 ilv_games.Items.Add(newItem, _gameAdaptor);
+            }
+            if (_selectedGame != null)
+            {
+                Game refreshed = GameLibraries.GameLibrary.GetGameById(_selectedGame.GameLibraryType, _selectedGame.Id);
+                if (refreshed != null)
+                {
+                    _selectedGame = refreshed;
+                    _availableImages = new List<ShortcutBitmap>(_savedImages);
+                    AddDiscoveredImages(refreshed.AvailableGameBitmaps);
+                    if (_selectedImage.Image != null && _selectedImage.Size.Width > 1)
+                        AddDiscoveredImages(new[] { _selectedImage });
+                }
             }
             // Make sure that if the item is selected that it's visible
             if (ilv_games.SelectedItems.Count > 0)

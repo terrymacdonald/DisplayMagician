@@ -421,7 +421,7 @@ namespace DisplayMagician.AppLibraries
             return apps;
         }
 
-        private static List<ShortcutBitmap> GetUWPAppLogos(string installDirectory, string appUserModelId, string packageLogoPath)
+        internal static List<ShortcutBitmap> GetUWPAppLogos(string installDirectory, string appUserModelId, string packageLogoPath)
         {
             List<string> logoPaths = new List<string>();
             try
@@ -440,11 +440,11 @@ namespace DisplayMagician.AppLibraries
                     {
                         logoPaths.AddRange(visuals.Attributes().Where(attribute =>
                             attribute.Name.LocalName == "Logo" || attribute.Name.LocalName == "SmallLogo" ||
-                            Regex.IsMatch(attribute.Name.LocalName, @"^Square\d+x\d+Logo$")).Select(attribute => attribute.Value));
+                            Regex.IsMatch(attribute.Name.LocalName, @"^(?:Square|Wide)\d+x\d+Logo$")).Select(attribute => attribute.Value));
                         XElement tile = visuals.Elements().FirstOrDefault(element => element.Name.LocalName == "DefaultTile");
                         if (tile != null)
                             logoPaths.AddRange(tile.Attributes().Where(attribute =>
-                                Regex.IsMatch(attribute.Name.LocalName, @"^Square\d+x\d+Logo$")).Select(attribute => attribute.Value));
+                                Regex.IsMatch(attribute.Name.LocalName, @"^(?:Square|Wide)\d+x\d+Logo$")).Select(attribute => attribute.Value));
                     }
                 }
             }
@@ -488,7 +488,7 @@ namespace DisplayMagician.AppLibraries
                             continue;
                         foreach (ShortcutBitmap logo in ImageUtils.GetMeAllBitmapsFromFile(candidate))
                         {
-                            if (logo.Image != null && logo.Size.Width > 1 && logo.Size.Width == logo.Size.Height)
+                            if (logo.Image != null && logo.Size.Width > 1 && logo.Size.Height > 1)
                                 logos.Add(logo);
                             else
                                 logo.Image?.Dispose();

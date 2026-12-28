@@ -612,16 +612,67 @@ namespace DisplayMagician.GameLibraries
                         continue;
                     }
                     logger.Info($"EpicLibrary/LoadInstalledGames: Reading new launcher installation journal {journal}");
-                    return LoadInstallationJournal(journal);
+                    bool loaded = LoadInstallationJournal(journal);
+                    if (loaded)
+                        AddCachedArtwork(directory);
+                    return loaded;
                 }
 
-                return LoadLegacyInstalledGames();
+                bool legacyLoaded = LoadLegacyInstalledGames();
+                if (legacyLoaded)
+                    foreach (string directory in journalDirectories.Where(value => !String.IsNullOrWhiteSpace(value)).Distinct(StringComparer.OrdinalIgnoreCase))
+                        AddCachedArtwork(Environment.ExpandEnvironmentVariables(directory));
+                return legacyLoaded;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
                 ex is SecurityException || ex is ArgumentException || ex is JsonException)
             {
                 logger.Error(ex, "EpicLibrary/LoadInstalledGames: Could not read Epic installation metadata; retaining the previous game list.");
                 return false;
+            }
+        }
+
+        private void AddCachedArtwork(string directory)
+        {
+            string catalog = Path.Combine(directory, "cache", "prod", "catalog-cache.json");
+            if (!File.Exists(catalog))
+                return;
+            try
+            {
+                JObject entries = JObject.Parse(File.ReadAllText(catalog))["items"] as JObject;
+                if (entries == null)
+                {
+                    logger.Warn($"EpicLibrary/AddCachedArtwork: Catalog {catalog} has no items object.");
+                    return;
+                }
+                foreach (Game game in _allEpicGames)
+                {
+                    string[] identity = Uri.UnescapeDataString(game.Id ?? "").Split(':');
+                    if (identity.Length != 3 || entries[identity[1]]?["item"] is not JObject item ||
+                        !String.Equals(item["namespace"]?.ToString(), identity[0], StringComparison.OrdinalIgnoreCase) ||
+                        !String.Equals(item["id"]?.ToString(), identity[1], StringComparison.OrdinalIgnoreCase) ||
+                        item["keyImages"] is not JArray images)
+                        continue;
+                    foreach (JToken image in images)
+                    {
+                        if (image is not JObject imageObject)
+                            continue;
+                        string name = imageObject["md5"]?.ToString();
+                        if (!Regex.IsMatch(name ?? "", @"\A[0-9a-fA-F]{32}\z"))
+                            continue;
+                        foreach (string extension in new[] { ".jpg", ".png", ".jpeg" })
+                        {
+                            string candidate = Path.Combine(directory, "images", name + extension);
+                            if (File.Exists(candidate))
+                                game.ArtworkPaths.Add(candidate);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SecurityException ||
+                ex is JsonException || ex is ArgumentException || ex is NotSupportedException)
+            {
+                logger.Warn(ex, $"EpicLibrary/AddCachedArtwork: Could not read local artwork metadata in {catalog}.");
             }
         }
 

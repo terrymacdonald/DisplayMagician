@@ -351,9 +351,11 @@ namespace DisplayMagician.GameLibraries
             {
                 AllInstalledGamesInAllLibraries = games;
                 Program.AppGameList = games;
+                _gameArtwork.Clear();
                 GamesImagesLoaded = false;
             }
 
+            GetGamesWithBitmaps();
             GamesLoaded = true;
 
             return true;
@@ -383,6 +385,8 @@ namespace DisplayMagician.GameLibraries
 
                     game.GameBitmap = artwork.Main;
                     game.AvailableGameBitmaps = new List<ShortcutBitmap>(artwork.Choices);
+                    game.ArtworkIsTransient = true;
+                    game.ArtworkChoicesPending = true;
                     if (cacheable)
                         currentArtwork[key] = artwork;
                 }
@@ -497,16 +501,72 @@ namespace DisplayMagician.GameLibraries
             return bestPath ?? executable;
         }
 
+        internal static void AddArtworkPaths(Game game, string installDirectory, params string[] candidates)
+        {
+            foreach (string candidate in candidates.Where(path => !String.IsNullOrWhiteSpace(path)))
+            {
+                try
+                {
+                    string path = System.Text.RegularExpressions.Regex.Replace(candidate.Trim(), @",\s*-?\d+$", "").Trim('"');
+                    path = Environment.ExpandEnvironmentVariables(path);
+                    if (!Path.IsPathFullyQualified(path))
+                        path = Path.Combine(installDirectory ?? "", path);
+                    path = Path.GetFullPath(path);
+                    if (File.Exists(path))
+                        game.ArtworkPaths.Add(path);
+                    string directory = Path.GetDirectoryName(path);
+                    if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase) || !Directory.Exists(directory))
+                        continue;
+                    string basename = System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(path),
+                        @"\.(?:scale-\d+|targetsize-\d+(?:_altform-unplated)?|altform-unplated_targetsize-\d+)$", "",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    game.ArtworkPaths.AddRange(Directory.EnumerateFiles(directory, basename + ".*.png")
+                        .Where(variant => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileNameWithoutExtension(variant),
+                            "^" + System.Text.RegularExpressions.Regex.Escape(basename) +
+                            @"\.(?:scale-\d+|targetsize-\d+(?:_altform-unplated)?|altform-unplated_targetsize-\d+)$",
+                            System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                        .OrderBy(variant => variant, StringComparer.OrdinalIgnoreCase));
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
+                    ex is NotSupportedException || ex is System.Security.SecurityException)
+                {
+                    logger.Warn(ex, $"GameLibrary/AddArtworkPaths: Could not inspect artwork '{candidate}' for '{game.Name}'.");
+                }
+            }
+        }
+
         private static GameArtwork BuildGameArtwork(Game game)
         {
-            List<ShortcutBitmap> iconBitmaps = new List<ShortcutBitmap>();
-            if (File.Exists(game.IconPath))
-                iconBitmaps.AddRange(ImageUtils.GetMeAllBitmapsFromFile(game.IconPath));
-            List<ShortcutBitmap> bitmaps = new List<ShortcutBitmap>(iconBitmaps);
-            if (File.Exists(game.ExePath) && !string.Equals(game.ExePath, game.IconPath, StringComparison.OrdinalIgnoreCase))
-                bitmaps.AddRange(ImageUtils.GetMeAllBitmapsFromFile(game.ExePath));
+            if (!String.IsNullOrWhiteSpace(game.ExePath))
+                AddArtworkPaths(game, game.Directory, Path.ChangeExtension(game.ExePath, ".ico"));
+            ShortcutBitmap? selected = null;
+            int count = 0;
+            HashSet<string> paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in new[] { game.IconPath, game.ExePath }.Concat(game.ArtworkPaths))
+            {
+                if (String.IsNullOrWhiteSpace(path) || !paths.Add(path) || !File.Exists(path))
+                    continue;
+                List<ShortcutBitmap> images = ImageUtils.GetMeAllBitmapsFromFile(path);
+                count += images.Count;
+                List<ShortcutBitmap> candidates = images.Where(image =>
+                    image.Image != null && image.Size.Width > 1 && image.Size.Height > 1).ToList();
+                if (selected.HasValue)
+                    candidates.Insert(0, selected.Value);
+                if (candidates.Count > 0)
+                {
+                    ShortcutBitmap preferred = game.IsPackagedArtwork
+                        ? AppLibrary.GetPreferredUWPBitmap(candidates)
+                        : ImageUtils.GetPreferredGameBitmap(candidates);
+                    if (selected.HasValue && selected.Value.UUID != preferred.UUID)
+                        selected.Value.Image?.Dispose();
+                    selected = preferred;
+                }
+                foreach (ShortcutBitmap image in images)
+                    if (!selected.HasValue || image.UUID != selected.Value.UUID)
+                        image.Image?.Dispose();
+            }
 
-            if (bitmaps.Count == 0)
+            if (!selected.HasValue)
             {
                 var (image, name) = game.GameLibraryType switch
                 {
@@ -517,11 +577,23 @@ namespace DisplayMagician.GameLibraries
                     SupportedGameLibraryType.GOG => (Properties.Resources.GOG, "GOG Icon"),
                     _ => (Properties.Resources.displaymagician.ToBitmap(), "DisplayMagician Icon"),
                 };
-                bitmaps.Add(ImageUtils.CreateShortcutBitmap(image, name, game.ExePath));
+                selected = ImageUtils.CreateShortcutBitmap(image, name, game.ExePath);
             }
 
-            // Keep embedded icons available in the picker without overriding the game's own artwork.
-            return new GameArtwork(ImageUtils.GetMeLargestAvailableBitmap(iconBitmaps.Count > 0 ? iconBitmaps : bitmaps), bitmaps.ToArray());
+            logger.Debug($"GameLibrary/BuildGameArtwork: Selected {selected.Value.Size.Width}x{selected.Value.Size.Height} from {count} images for {game.GameLibraryType} game '{game.Name}' ({game.Id}).");
+            return new GameArtwork(selected.Value, new[] { selected.Value });
+        }
+
+        internal static List<ShortcutBitmap> LoadGameArtworkChoices(Game game)
+        {
+            List<ShortcutBitmap> images = new List<ShortcutBitmap>();
+            HashSet<string> paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in new[] { game.IconPath, game.ExePath }.Concat(game.ArtworkPaths))
+                if (!String.IsNullOrWhiteSpace(path) && paths.Add(path) && File.Exists(path))
+                    images.AddRange(ImageUtils.GetMeAllBitmapsFromFile(path));
+            if (images.Count == 0 && game.GameBitmap.Image != null)
+                images.Add(game.GameBitmap);
+            return images;
         }
 
         public static Game GetAnyGameById(string gameId) => GetGameById(SupportedGameLibraryType.Unknown, gameId);

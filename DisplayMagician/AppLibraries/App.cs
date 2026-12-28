@@ -70,6 +70,13 @@ namespace DisplayMagician.AppLibraries
         public virtual string ProcessName { get; set; }
 
         [JsonIgnore]
+        internal bool ArtworkIsTransient { get; set; }
+
+        public bool ShouldSerializeAppBitmap() => !ArtworkIsTransient;
+
+        public bool ShouldSerializeAvailableAppBitmaps() => !ArtworkIsTransient;
+
+        [JsonIgnore]
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "Process discovery replaces the process list through the public virtual property.")]
         public virtual List<Process> Processes { get; set; }
        

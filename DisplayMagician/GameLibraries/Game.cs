@@ -14,6 +14,7 @@ namespace DisplayMagician.GameLibraries
 
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
         private ProcessTreeMonitor _processTreeMonitor;
+        private List<ShortcutBitmap> _availableGameBitmaps;
 
         public Game()
         {
@@ -59,13 +60,41 @@ namespace DisplayMagician.GameLibraries
         public virtual string ProcessName { get; set; }
 
         [JsonIgnore]
+        internal List<string> ArtworkPaths { get; } = new List<string>();
+
+        [JsonIgnore]
+        internal bool IsPackagedArtwork { get; set; }
+
+        [JsonIgnore]
+        internal bool ArtworkIsTransient { get; set; }
+
+        [JsonIgnore]
+        internal bool ArtworkChoicesPending { get; set; }
+
+        public bool ShouldSerializeGameBitmap() => !ArtworkIsTransient;
+
+        public bool ShouldSerializeAvailableGameBitmaps() => !ArtworkIsTransient;
+
+        [JsonIgnore]
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "Process discovery replaces the process list through the public virtual property.")]
         public virtual List<Process> Processes { get; set; }
 
         public ShortcutBitmap GameBitmap { get; set; }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227", Justification = "Callers supply the complete set of game icons.")]
-        public List<ShortcutBitmap> AvailableGameBitmaps { get; set; }
+        public List<ShortcutBitmap> AvailableGameBitmaps
+        {
+            get
+            {
+                if (ArtworkChoicesPending)
+                {
+                    _availableGameBitmaps = DisplayMagician.GameLibraries.GameLibrary.LoadGameArtworkChoices(this);
+                    ArtworkChoicesPending = false;
+                }
+                return _availableGameBitmaps;
+            }
+            set => _availableGameBitmaps = value;
+        }
 
         #endregion
 

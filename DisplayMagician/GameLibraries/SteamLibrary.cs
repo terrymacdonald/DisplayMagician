@@ -610,7 +610,43 @@ namespace DisplayMagician.GameLibraries
                         string icon = FindGameIcon(executable, manifest.InstallPath, appInfo.GameIconPath);
                         if (icon == executable && File.Exists(appInfo.CachedIconPath))
                             icon = appInfo.CachedIconPath;
-                        AddGame(new SteamGame(manifest.Id, name, executable, icon));
+                        SteamGame game = new SteamGame(manifest.Id, name, executable, icon);
+                        game.Directory = manifest.InstallPath;
+                        if (!String.IsNullOrWhiteSpace(appInfo.GameIconPath))
+                            game.ArtworkPaths.Add(appInfo.GameIconPath);
+                        if (!String.IsNullOrWhiteSpace(appInfo.CachedIconPath))
+                            game.ArtworkPaths.Add(appInfo.CachedIconPath);
+                        try
+                        {
+                            string artworkDirectory = Path.Combine(_steamPath, "appcache", "librarycache", manifest.Id);
+                            if (Directory.Exists(artworkDirectory))
+                                game.ArtworkPaths.AddRange(Directory.EnumerateFiles(artworkDirectory)
+                                    .Where(path => new[] { ".ico", ".png", ".jpg", ".jpeg", ".bmp" }
+                                        .Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+                                    .OrderBy(path => path, StringComparer.OrdinalIgnoreCase));
+                            string legacyCache = Path.Combine(_steamPath, "appcache", "librarycache");
+                            foreach (string suffix in new[] { "_header", "_library_600x900", "_library_hero", "_logo", "_icon" })
+                                foreach (string extension in new[] { ".png", ".jpg", ".jpeg" })
+                                    game.ArtworkPaths.Add(Path.Combine(legacyCache, manifest.Id + suffix + extension));
+                            string userData = Path.Combine(_steamPath, "userdata");
+                            if (Directory.Exists(userData))
+                            {
+                                foreach (string userDirectory in Directory.EnumerateDirectories(userData))
+                                {
+                                    string gridDirectory = Path.Combine(userDirectory, "config", "grid");
+                                    if (!Directory.Exists(gridDirectory))
+                                        continue;
+                                    foreach (string suffix in new[] { "", "p", "_hero", "_logo", "_icon" })
+                                        foreach (string extension in new[] { ".png", ".jpg", ".jpeg", ".ico" })
+                                            game.ArtworkPaths.Add(Path.Combine(gridDirectory, manifest.Id + suffix + extension));
+                                }
+                            }
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SecurityException)
+                        {
+                            logger.Warn(ex, $"SteamLibrary/LoadSteamGames: Could not enumerate cached artwork for '{name}' ({manifest.Id}).");
+                        }
+                        AddGame(game);
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
                         ex is SecurityException || ex is ArgumentException)

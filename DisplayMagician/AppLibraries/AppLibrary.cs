@@ -196,26 +196,33 @@ namespace DisplayMagician.AppLibraries
 
         internal static int GetUWPLogoPriority(ShortcutBitmap bitmap)
         {
-            if (bitmap.Image == null || bitmap.Image.Width != 256 || bitmap.Image.Height != 256 ||
+            if (bitmap.Image == null || bitmap.Image.Width != bitmap.Image.Height ||
+                (bitmap.Image.Width != 256 && bitmap.Image.Width != 512) ||
                 !System.Text.RegularExpressions.Regex.IsMatch(bitmap.Source ?? "",
-                    @"\.(?:targetsize-256(?:_altform-unplated)?|altform-unplated_targetsize-256)\.png$",
+                    @"\.(?:targetsize-(?:256|512)(?:_altform-unplated)?|altform-unplated_targetsize-(?:256|512))\.png$",
                     System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                 return 0;
-            return bitmap.Source.EndsWith(".targetsize-256.png", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+            int size = bitmap.Image.Width;
+            if (bitmap.Source.IndexOf($"targetsize-{size}", StringComparison.OrdinalIgnoreCase) < 0)
+                return 0;
+            return (size == 512 ? 3 : 1) +
+                (bitmap.Source.EndsWith($".targetsize-{size}.png", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
         }
 
         internal static ShortcutBitmap GetPreferredUWPBitmap(List<ShortcutBitmap> bitmaps)
         {
             ShortcutBitmap? preferred = null;
+            int bestPriority = 0;
             foreach (ShortcutBitmap bitmap in bitmaps)
             {
                 int priority = GetUWPLogoPriority(bitmap);
-                if (priority == 2)
-                    return bitmap;
-                if (priority == 1)
-                    preferred ??= bitmap;
+                if (priority > bestPriority)
+                {
+                    preferred = bitmap;
+                    bestPriority = priority;
+                }
             }
-            return preferred ?? ImageUtils.GetMeLargestAvailableBitmap(bitmaps);
+            return preferred ?? ImageUtils.GetPreferredGameBitmap(bitmaps);
         }
 
         public static void RefreshAppBitmaps()
@@ -258,7 +265,8 @@ namespace DisplayMagician.AppLibraries
                     bitmaps.Add(bm);
                 }
                 app.AvailableAppBitmaps = bitmaps;
-                app.AppBitmap = isUwp ? GetPreferredUWPBitmap(bitmaps) : ImageUtils.GetMeLargestAvailableBitmap(bitmaps);
+                app.AppBitmap = isUwp ? GetPreferredUWPBitmap(bitmaps) : ImageUtils.GetPreferredGameBitmap(bitmaps);
+                app.ArtworkIsTransient = true;
                 logger.Trace($"AppLibrary/RefreshAppBitmaps: Selected {app.AppBitmap.Size.Width}x{app.AppBitmap.Size.Height} artwork for {app.Name} from {bitmaps.Count} images.");
             }
             AppImagesLoaded = true;

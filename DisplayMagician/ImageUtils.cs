@@ -337,6 +337,41 @@ namespace DisplayMagician
 
         }
 
+        internal static ShortcutBitmap GetPreferredGameBitmap(IEnumerable<ShortcutBitmap> shortcutBitmaps)
+        {
+            ShortcutBitmap preferred = default;
+            int bestRank = -1;
+            long bestArea = 0;
+            foreach (ShortcutBitmap bitmap in shortcutBitmaps)
+            {
+                if (bitmap.Image == null || bitmap.Size.Width <= 1 || bitmap.Size.Height <= 1)
+                    continue;
+                bool square = bitmap.Size.Width == bitmap.Size.Height;
+                int rank = square && bitmap.Size.Width == 512 ? 3 :
+                    square && bitmap.Size.Width == 256 ? 2 : square ? 1 : 0;
+                long area = (long)bitmap.Size.Width * bitmap.Size.Height;
+                if (rank > bestRank || (rank == bestRank && area > bestArea))
+                {
+                    preferred = bitmap;
+                    bestRank = rank;
+                    bestArea = area;
+                }
+            }
+            return preferred;
+        }
+
+        internal static Bitmap CreateArtworkThumbnail(Image source, System.Drawing.Size size)
+        {
+            Bitmap thumbnail = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
+            using Graphics graphics = Graphics.FromImage(thumbnail);
+            graphics.Clear(Color.Transparent);
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            System.Drawing.Size fitted = ResizeDrawing.FitWithin(source.Size, size);
+            System.Drawing.Point position = ResizeDrawing.AlignCenter(fitted, size);
+            graphics.DrawImage(source, position.X, position.Y, fitted.Width, fitted.Height);
+            return thumbnail;
+        }
+
         public static ShortcutBitmap GetMeLargestAvailableBitmap(List<ShortcutBitmap> shortcutBitmaps)
         {
             // Returns the first ShortcutBitmap with the largest size

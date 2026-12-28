@@ -625,8 +625,11 @@ namespace DisplayMagician.GameLibraries
                 string name = manifest.XPathSelectElement("/DiPManifest/gameTitles/gameTitle[@locale='en_US']")?.Value
                     ?? manifest.XPathSelectElement("/game/metadata/localeInfo[@locale='en_US']/title")?.Value
                     ?? displayName ?? Path.GetFileName(installDirectory);
-                return new OriginGame(offerIds[0], name, executable,
+                OriginGame game = new OriginGame(offerIds[0], name, executable,
                     FindGameIcon(executable, installDirectory, displayIcon), offerIds);
+                game.Directory = installDirectory;
+                AddArtworkPaths(game, installDirectory, displayIcon);
+                return game;
             }
         }
 

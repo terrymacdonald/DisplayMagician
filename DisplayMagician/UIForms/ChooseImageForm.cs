@@ -16,6 +16,8 @@ namespace DisplayMagician.UIForms
         private ShortcutBitmap _selectedImage = new ShortcutBitmap();
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
 
+        internal List<ShortcutBitmap> AddedImages { get; } = new List<ShortcutBitmap>();
+
         public ChooseImageForm()
         {
             InitializeComponent();
@@ -129,7 +131,8 @@ namespace DisplayMagician.UIForms
                         }
                         else
                         {
-                            AvailableImages.AddRange(ImageUtils.GetMeAllBitmapsFromFile(dialog_open.FileName));
+                            AvailableImages.AddRange(newImages);
+                            AddedImages.AddRange(newImages);
                             UpdateImageListBox();
                             logger.Trace($"ChooseImageForm/btn_add_Click: Added {newImages.Count} image(s) from {dialog_open.FileName} to the end of this image list.");
                             MessageBox.Show(
@@ -174,6 +177,7 @@ namespace DisplayMagician.UIForms
                     if (sc.UUID.Equals(uuidToFind))
                     {
                         AvailableImages.Remove(sc);
+                        AddedImages.RemoveAll(image => image.UUID == sc.UUID);
                         pb_selected_icon.Image = null;
                         _selectedImage = default(ShortcutBitmap);
                         UpdateImageListBox();

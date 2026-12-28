@@ -546,6 +546,9 @@ namespace DisplayMagician.GameLibraries
                             GogGalaxyGameKey.GetValue("icon", "").ToString(),
                             Path.Combine(gameDirectory, $"goggame-{gogGameInfo.gameId}.ico"),
                             Path.Combine(gogSupportInstallerGameDir, $"goggame-{gogGameInfo.gameId}.ico"));
+                        AddArtworkPaths(gogGame, gameDirectory, GogGalaxyGameKey.GetValue("icon", "").ToString(),
+                            Path.Combine(gameDirectory, $"goggame-{gogGameInfo.gameId}.ico"),
+                            Path.Combine(gogSupportInstallerGameDir, $"goggame-{gogGameInfo.gameId}.ico"));
                         gogGame.ProcessName = Path.GetFileNameWithoutExtension(gogGame.ExePath);
 
                         _allGogGames.Add(gogGame);

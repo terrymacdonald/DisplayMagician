@@ -45,9 +45,7 @@ namespace DisplayMagician.UIForms
             {
                 App app = (App)key;
 
-                Image.GetThumbnailImageAbort myCallback = new Image.GetThumbnailImageAbort(() => { return false; });
-
-                return app.AppBitmap.Image.GetThumbnailImage(256, 256, myCallback, IntPtr.Zero);
+                return ImageUtils.CreateArtworkThumbnail(app.AppBitmap.Image, new Size(256, 256));
 
             }
             catch (Exception ex)

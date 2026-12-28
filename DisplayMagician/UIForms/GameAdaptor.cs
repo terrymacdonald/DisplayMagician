@@ -44,9 +44,7 @@ namespace DisplayMagician.UIForms
             {
                 Game game = (Game)key;
 
-                Image.GetThumbnailImageAbort myCallback = new Image.GetThumbnailImageAbort(() => { return false; });
-
-                return game.GameBitmap.Image.GetThumbnailImage(256, 256, myCallback, IntPtr.Zero);
+                return ImageUtils.CreateArtworkThumbnail(game.GameBitmap.Image, new Size(256, 256));
 
             }
             catch (Exception ex)

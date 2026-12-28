@@ -644,6 +644,9 @@ namespace DisplayMagician.GameLibraries
                 icon = FindGameIcon(path, installDirectory, icon);
                 game = new UplayGame(gameId.ToString(CultureInfo.InvariantCulture), name, path, icon);
                 game.Directory = installDirectory;
+                AddArtworkPaths(game, Path.Combine(_uplayPath, "data", "games"),
+                    product.root.icon_image, executable.icon_image, product.root.thumb_image,
+                    product.root.logo_image, product.root.background_image, product.root.dialog_image);
                 return true;
             }
             logger.Warn($"UplayLibrary/TryCreateGame: No existing executable found for installed Ubisoft Connect game {gameId} in {installDirectory}");
