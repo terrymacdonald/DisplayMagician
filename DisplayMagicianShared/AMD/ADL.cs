@@ -214,7 +214,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"ADL_MODE/Equals: The ColourDepth values don't equal each other");
                 return false;
             }
-            if (RefreshRate != other.RefreshRate)
+            if (!RefreshRate.Equals(other.RefreshRate))
             {
                 SharedLogger.logger.Trace($"ADL_MODE/Equals: The RefreshRate values don't equal each other");
                 return false;

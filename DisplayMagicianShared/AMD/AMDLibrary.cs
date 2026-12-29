@@ -1145,6 +1145,8 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_GAMMA_INFO/Equals: The IsSupported values don't equal each other");
                 return false;
             }
+            if (!IsSupported)
+                return true;
             if (IsCurrentReGammaSRGB != other.IsCurrentReGammaSRGB)
             {
                 SharedLogger.logger.Trace($"AMD_GAMMA_INFO/Equals: The IsCurrentReGammaSRGB values don't equal each other");
@@ -1175,7 +1177,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_GAMMA_INFO/Equals: The HasRegammaCoefficient values don't equal each other");
                 return false;
             }
-            if (!RegammaCoefficient.Equals(other.RegammaCoefficient))
+            if (HasRegammaCoefficient && !RegammaCoefficient.Equals(other.RegammaCoefficient))
             {
                 SharedLogger.logger.Trace($"AMD_GAMMA_INFO/Equals: The RegammaCoefficient values don't equal each other");
                 return false;
@@ -1185,7 +1187,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_GAMMA_INFO/Equals: The HasReGammaRamp values don't equal each other");
                 return false;
             }
-            if (!ReGammaRamp.Equals(other.ReGammaRamp))
+            if (HasReGammaRamp && !ReGammaRamp.Equals(other.ReGammaRamp))
             {
                 SharedLogger.logger.Trace($"AMD_GAMMA_INFO/Equals: The ReGammaRamp values don't equal each other");
                 return false;
@@ -1195,7 +1197,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_GAMMA_INFO/Equals: The HasDeGammaRamp values don't equal each other");
                 return false;
             }
-            if (!DeGammaRamp.Equals(other.DeGammaRamp))
+            if (HasDeGammaRamp && !DeGammaRamp.Equals(other.DeGammaRamp))
             {
                 SharedLogger.logger.Trace($"AMD_GAMMA_INFO/Equals: The DeGammaRamp values don't equal each other");
                 return false;
@@ -1204,10 +1206,13 @@ namespace DisplayMagicianShared.AMD
         }
         public override int GetHashCode()
         {
+            if (!IsSupported)
+                return IsSupported.GetHashCode();
             return HashCode.Combine(
                 HashCode.Combine(IsSupported, IsCurrentReGammaSRGB, IsCurrentReGammaBT709, IsCurrentReGammaPQ, IsCurrentReGammaPQ2084),
-                HashCode.Combine(IsCurrentReGamma36, HasRegammaCoefficient, RegammaCoefficient, HasReGammaRamp, ReGammaRamp),
-                HashCode.Combine(HasDeGammaRamp, DeGammaRamp));
+                HashCode.Combine(IsCurrentReGamma36, HasRegammaCoefficient, HasRegammaCoefficient ? RegammaCoefficient.GetHashCode() : 0,
+                    HasReGammaRamp, HasReGammaRamp ? ReGammaRamp.GetHashCode() : 0),
+                HashCode.Combine(HasDeGammaRamp, HasDeGammaRamp ? DeGammaRamp.GetHashCode() : 0));
         }
     }
 
@@ -1295,12 +1300,14 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_CUSTOM_COLOR_INFO/Equals: The IsSupported values don't equal each other");
                 return false;
             }
+            if (!IsSupported)
+                return true;
             if (IsHueSupported != other.IsHueSupported)
             {
                 SharedLogger.logger.Trace($"AMD_CUSTOM_COLOR_INFO/Equals: The IsHueSupported values don't equal each other");
                 return false;
             }
-            if (Hue != other.Hue)
+            if (IsHueSupported && Hue != other.Hue)
             {
                 SharedLogger.logger.Trace($"AMD_CUSTOM_COLOR_INFO/Equals: The Hue values don't equal each other");
                 return false;
@@ -1310,7 +1317,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_CUSTOM_COLOR_INFO/Equals: The IsSaturationSupported values don't equal each other");
                 return false;
             }
-            if (Saturation != other.Saturation)
+            if (IsSaturationSupported && Saturation != other.Saturation)
             {
                 SharedLogger.logger.Trace($"AMD_CUSTOM_COLOR_INFO/Equals: The Saturation values don't equal each other");
                 return false;
@@ -1320,7 +1327,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_CUSTOM_COLOR_INFO/Equals: The IsBrightnessSupported values don't equal each other");
                 return false;
             }
-            if (Brightness != other.Brightness)
+            if (IsBrightnessSupported && Brightness != other.Brightness)
             {
                 SharedLogger.logger.Trace($"AMD_CUSTOM_COLOR_INFO/Equals: The Brightness values don't equal each other");
                 return false;
@@ -1330,7 +1337,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_CUSTOM_COLOR_INFO/Equals: The IsContrastSupported values don't equal each other");
                 return false;
             }
-            if (Contrast != other.Contrast)
+            if (IsContrastSupported && Contrast != other.Contrast)
             {
                 SharedLogger.logger.Trace($"AMD_CUSTOM_COLOR_INFO/Equals: The Contrast values don't equal each other");
                 return false;
@@ -1340,7 +1347,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_CUSTOM_COLOR_INFO/Equals: The IsTemperatureSupported values don't equal each other");
                 return false;
             }
-            if (Temperature != other.Temperature)
+            if (IsTemperatureSupported && Temperature != other.Temperature)
             {
                 SharedLogger.logger.Trace($"AMD_CUSTOM_COLOR_INFO/Equals: The Temperature values don't equal each other");
                 return false;
@@ -1349,10 +1356,12 @@ namespace DisplayMagicianShared.AMD
         }
         public override int GetHashCode()
         {
+            if (!IsSupported)
+                return IsSupported.GetHashCode();
             return HashCode.Combine(
-                HashCode.Combine(IsSupported, IsHueSupported, Hue, IsSaturationSupported, Saturation),
-                HashCode.Combine(IsBrightnessSupported, Brightness, IsContrastSupported, Contrast, IsTemperatureSupported),
-                Temperature);
+                HashCode.Combine(IsSupported, IsHueSupported, IsHueSupported ? Hue : 0, IsSaturationSupported, IsSaturationSupported ? Saturation : 0),
+                HashCode.Combine(IsBrightnessSupported, IsBrightnessSupported ? Brightness : 0, IsContrastSupported, IsContrastSupported ? Contrast : 0, IsTemperatureSupported),
+                IsTemperatureSupported ? Temperature : 0);
         }
     }
 
@@ -1503,6 +1512,24 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The IsEnabledFreeSync values don't equal each other");
                 return false;
             }
+            if (IsSupportedFreeSyncColorAccuracy != other.IsSupportedFreeSyncColorAccuracy
+                || (IsSupportedFreeSyncColorAccuracy && IsEnabledFreeSyncColorAccuracy != other.IsEnabledFreeSyncColorAccuracy))
+            {
+                SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The FreeSyncColorAccuracy values don't equal each other");
+                return false;
+            }
+            if (IsSupportedDynamicRefreshRateControl != other.IsSupportedDynamicRefreshRateControl
+                || (IsSupportedDynamicRefreshRateControl && IsEnabledDynamicRefreshRateControl != other.IsEnabledDynamicRefreshRateControl))
+            {
+                SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The DynamicRefreshRateControl values don't equal each other");
+                return false;
+            }
+            if (IsSupportedDisplayBlanking != other.IsSupportedDisplayBlanking
+                || (IsSupportedDisplayBlanking && IsEnabledDisplayBlanking != other.IsEnabledDisplayBlanking))
+            {
+                SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The DisplayBlanking values don't equal each other");
+                return false;
+            }
             if (IsSupportedGPUScaling != other.IsSupportedGPUScaling)
             {
                 SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The IsSupportedGPUScaling values don't equal each other");
@@ -1552,7 +1579,20 @@ namespace DisplayMagicianShared.AMD
             {
                 SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The IsEnabledVSR values don't equal each other");
                 return false;
-            }             
+            }
+            if (IsSupportedHDCP != other.IsSupportedHDCP
+                || (IsSupportedHDCP && IsEnabledHDCP != other.IsEnabledHDCP))
+            {
+                SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The HDCP values don't equal each other");
+                return false;
+            }
+            if (IsSupportedVariBright != other.IsSupportedVariBright
+                || (IsSupportedVariBright && (IsEnabledVariBright != other.IsEnabledVariBright
+                    || (IsEnabledVariBright && VariBrightMode != other.VariBrightMode))))
+            {
+                SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The VariBright values don't equal each other");
+                return false;
+            }
             if (!ConnectivityExperience.Equals(other.ConnectivityExperience))
             {
                 SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The ConnectivityExperience values don't equal each other");
@@ -1576,7 +1616,6 @@ namespace DisplayMagicianShared.AMD
             return true;
         }
 
-        // Replace the GetHashCode method in AMD_DISPLAY_WITH_SETTINGS with the following:
         public override int GetHashCode()
         {
             return HashCode.Combine(
@@ -1585,7 +1624,13 @@ namespace DisplayMagicianShared.AMD
                 HashCode.Combine(UniqueID, IsSupportedColorDepth, ColorDepth, CustomColorInfo, IsSupportedFreeSync),
                 HashCode.Combine(IsEnabledFreeSync, IsSupportedGPUScaling, IsEnabledGPUScaling, IsSupportedIntegerScaling, IsEnabledIntegerScaling),
                 HashCode.Combine(IsSupportedPixelFormat, CurrentPixelFormat, IsSupportedScalingMode, CurrentScalingMode, IsSupportedVSR),
-                HashCode.Combine(IsEnabledVSR, ConnectivityExperience, ThreeDLUTSettings, GamutInfo, GammaInfo));
+                HashCode.Combine(IsEnabledVSR, ConnectivityExperience, ThreeDLUTSettings, GamutInfo, GammaInfo),
+                HashCode.Combine(IsSupportedFreeSyncColorAccuracy, IsSupportedFreeSyncColorAccuracy && IsEnabledFreeSyncColorAccuracy,
+                    IsSupportedDynamicRefreshRateControl, IsSupportedDynamicRefreshRateControl && IsEnabledDynamicRefreshRateControl,
+                    IsSupportedDisplayBlanking, IsSupportedDisplayBlanking && IsEnabledDisplayBlanking),
+                HashCode.Combine(IsSupportedHDCP, IsSupportedHDCP && IsEnabledHDCP,
+                    IsSupportedVariBright, IsSupportedVariBright && IsEnabledVariBright,
+                    IsSupportedVariBright && IsEnabledVariBright ? VariBrightMode : VariBrightMode.Unknown));
         }
         public static bool operator ==(AMD_DISPLAY_WITH_SETTINGS lhs, AMD_DISPLAY_WITH_SETTINGS rhs) => lhs.Equals(rhs);
 
@@ -1832,7 +1877,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_DISPLAY_CONFIG/Equals: The EyefinityDesktop values don't equal each other");
                 return false;
             }
-            if (!Displays.SequenceEqual(other.Displays))
+            if (!Displays.OrderBy(item => item.Key).SequenceEqual(other.Displays.OrderBy(item => item.Key)))
             {
                 SharedLogger.logger.Trace($"AMD_DISPLAY_CONFIG/Equals: The Displays values don't equal each other");
                 return false;
@@ -1847,7 +1892,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_DISPLAY_CONFIG/Equals: The DisplayIdentifiers values don't equal each other");
                 return false;
             }
-            if (!GPUs.SequenceEqual(other.GPUs))
+            if (!GPUs.OrderBy(item => item.Key, StringComparer.Ordinal).SequenceEqual(other.GPUs.OrderBy(item => item.Key, StringComparer.Ordinal)))
             {
                 SharedLogger.logger.Trace($"AMD_DISPLAY_CONFIG/Equals: The GPUs values don't equal each other");
                 return false;
@@ -1863,10 +1908,10 @@ namespace DisplayMagicianShared.AMD
             hash.Add(CollectionComparer.SequenceHash(Desktops));
             hash.Add(IsEyefinity);
             hash.Add(EyefinityDesktop);
-            hash.Add(CollectionComparer.SequenceHash(Displays?.Select(item => (item.Key, item.Value))));
+            hash.Add(CollectionComparer.SequenceHash(Displays?.OrderBy(item => item.Key).Select(item => (item.Key, item.Value))));
             hash.Add(Adl2SlsConfig);
             hash.Add(CollectionComparer.SequenceHash(DisplayIdentifiers));
-            hash.Add(CollectionComparer.SequenceHash(GPUs?.Select(item => (item.Key, item.Value))));
+            hash.Add(CollectionComparer.SequenceHash(GPUs?.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => (item.Key, item.Value))));
             return hash.ToHashCode();
         }
 
