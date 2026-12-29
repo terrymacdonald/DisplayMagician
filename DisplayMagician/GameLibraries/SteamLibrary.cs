@@ -489,7 +489,7 @@ namespace DisplayMagician.GameLibraries
                     return loadedAll;
 
                 if (!TryReadSteamAppInfo(installedIds, out List<App> installedApps))
-                    logger.Warn("SteamLibrary/LoadSteamGames: App-info cache is unavailable; using installed manifests and verified executable metadata.");
+                    logger.Warn("SteamLibrary/LoadSteamGames: App-info cache is unavailable; installed items cannot be classified as games or demos.");
 
                 Dictionary<string, SteamAppInfo> steamAppInfo = new Dictionary<string, SteamAppInfo>();
                 foreach (App app in installedApps)
@@ -589,17 +589,21 @@ namespace DisplayMagician.GameLibraries
                     try
                     {
                         bool hasAppInfo = steamAppInfo.TryGetValue(manifest.Id, out SteamAppInfo appInfo);
-                        if (hasAppInfo && !String.IsNullOrWhiteSpace(appInfo.AppType) &&
-                            !appInfo.AppType.Equals("Game", StringComparison.OrdinalIgnoreCase))
+                        if (!hasAppInfo || String.IsNullOrWhiteSpace(appInfo.AppType))
                         {
-                            logger.Debug($"SteamLibrary/LoadSteamGames: Skipping non-game app {manifest.Id} ({appInfo.AppType}).");
+                            logger.Warn($"SteamLibrary/LoadSteamGames: Skipping Steam app {manifest.Id} ({manifest.Name}) because its type is unavailable.");
+                            loadedAll = false;
+                            continue;
+                        }
+                        if (!appInfo.AppType.Equals("Game", StringComparison.OrdinalIgnoreCase) &&
+                            !appInfo.AppType.Equals("Demo", StringComparison.OrdinalIgnoreCase))
+                        {
+                            logger.Debug($"SteamLibrary/LoadSteamGames: Skipping unsupported Steam app {manifest.Id} ({appInfo.AppType}).");
                             continue;
                         }
                         string name = !String.IsNullOrWhiteSpace(appInfo.GameName) ? appInfo.GameName : manifest.Name;
                         if (String.IsNullOrWhiteSpace(name))
                             name = manifest.Id;
-                        if (!hasAppInfo)
-                            logger.Warn($"SteamLibrary/LoadSteamGames: No app-info record for {name} ({manifest.Id}); using manifest {manifest.ManifestPath}.");
                         string executable = FindSteamGameExecutable(manifest.InstallPath, name, appInfo.GameExes);
                         if (executable == null)
                         {
