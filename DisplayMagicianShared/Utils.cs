@@ -959,6 +959,37 @@ namespace DisplayMagicianShared
             return hash.ToHashCode();
         }
 
+        internal static bool MultisetEquals<T>(IList<T> left, IList<T> right)
+        {
+            int count = left?.Count ?? 0;
+            if (count != (right?.Count ?? 0))
+                return false;
+            bool[] matched = new bool[count];
+            for (int i = 0; i < count; i++)
+            {
+                int j = 0;
+                while (j < count && (matched[j] || !EqualityComparer<T>.Default.Equals(left[i], right[j])))
+                    j++;
+                if (j == count)
+                    return false;
+                matched[j] = true;
+            }
+            return true;
+        }
+
+        internal static int MultisetHash<T>(IEnumerable<T> items)
+        {
+            int count = 0;
+            int sum = 0;
+            if (items != null)
+                foreach (T item in items)
+                {
+                    count++;
+                    sum = unchecked(sum + (item == null ? 0 : EqualityComparer<T>.Default.GetHashCode(item)));
+                }
+            return HashCode.Combine(count, sum);
+        }
+
         public static bool EqualButDifferentOrder<T>(IList<T> list1, IList<T> list2)
         {
 

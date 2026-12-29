@@ -152,13 +152,13 @@ namespace DisplayMagicianShared.Intel
                 left.SupportedFlags == right.SupportedFlags &&
                 left.ControllableFlags == right.ControllableFlags &&
                 left.ValidFlags == right.ValidFlags &&
-                left.LowLatency == right.LowLatency &&
-                left.SourceTm == right.SourceTm &&
-                left.ContentType == right.ContentType &&
-                left.QuantizationRange == right.QuantizationRange &&
-                left.SupportedPictureAr == right.SupportedPictureAr &&
-                left.PictureAr == right.PictureAr &&
-                object.Equals(left.AudioSettings, right.AudioSettings);
+                (!left.IsLowLatencyValid || left.LowLatency == right.LowLatency) &&
+                (!left.IsSourceTmValid || left.SourceTm == right.SourceTm) &&
+                (!left.IsContentTypeValid || left.ContentType == right.ContentType) &&
+                (!left.IsQuantizationRangeValid || left.QuantizationRange == right.QuantizationRange) &&
+                (!left.IsPictureArSupported || left.SupportedPictureAr == right.SupportedPictureAr) &&
+                (!left.IsPictureArValid || left.PictureAr == right.PictureAr) &&
+                (!left.IsAudioSettingsValid || object.Equals(left.AudioSettings, right.AudioSettings));
         }
 
         internal static int GetDisplaySettingsHash(DisplaySettingsDto settings)
@@ -170,13 +170,13 @@ namespace DisplayMagicianShared.Intel
             hash.Add(settings.SupportedFlags);
             hash.Add(settings.ControllableFlags);
             hash.Add(settings.ValidFlags);
-            hash.Add(settings.LowLatency);
-            hash.Add(settings.SourceTm);
-            hash.Add(settings.ContentType);
-            hash.Add(settings.QuantizationRange);
-            hash.Add(settings.SupportedPictureAr);
-            hash.Add(settings.PictureAr);
-            hash.Add(settings.AudioSettings);
+            hash.Add(settings.IsLowLatencyValid ? settings.LowLatency.GetHashCode() : 0);
+            hash.Add(settings.IsSourceTmValid ? settings.SourceTm.GetHashCode() : 0);
+            hash.Add(settings.IsContentTypeValid ? settings.ContentType.GetHashCode() : 0);
+            hash.Add(settings.IsQuantizationRangeValid ? settings.QuantizationRange.GetHashCode() : 0);
+            hash.Add(settings.IsPictureArSupported ? settings.SupportedPictureAr : 0);
+            hash.Add(settings.IsPictureArValid ? settings.PictureAr.GetHashCode() : 0);
+            hash.Add(settings.IsAudioSettingsValid ? settings.AudioSettings.GetHashCode() : 0);
             return hash.ToHashCode();
         }
 
@@ -229,27 +229,28 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The IsSupportedDisplaySettings values don't equal each other");
                 return false;
             }
-            if (!AreDisplaySettingsEqual(DisplaySettings, other.DisplaySettings))
+            if (IsSupportedDisplaySettings && !AreDisplaySettingsEqual(DisplaySettings, other.DisplaySettings))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The DisplaySettings values don't equal each other");
                 return false;
             }
-            if (!PixelTransformationSettings.Equals(other.PixelTransformationSettings))
+            if (IsSupportedPixelTransformation != other.IsSupportedPixelTransformation ||
+                (IsSupportedPixelTransformation && !PixelTransformationSettings.Equals(other.PixelTransformationSettings)))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The PixelTransformationSettings values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<ScalingSettingsDto>.Default.Equals(ScalingSettings, other.ScalingSettings))
+            if (IsSupportedGPUScaling && !EqualityComparer<ScalingSettingsDto>.Default.Equals(ScalingSettings, other.ScalingSettings))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The ScalingSettings values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<SharpnessSettingsDto>.Default.Equals(SharpnessSettings, other.SharpnessSettings))
+            if (IsSupportedImageSharpening && !EqualityComparer<SharpnessSettingsDto>.Default.Equals(SharpnessSettings, other.SharpnessSettings))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The SharpnessSettings values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<RetroScalingSettingsDto>.Default.Equals(RetroScalingSettings, other.RetroScalingSettings))
+            if (IsSupportedIntegerScaling && !EqualityComparer<RetroScalingSettingsDto>.Default.Equals(RetroScalingSettings, other.RetroScalingSettings))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The RetroScalingSettings values don't equal each other");
                 return false;
@@ -259,14 +260,14 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The IsSupportedDynamicContrastEnhancement values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<DceArgsDto>.Default.Equals(DynamicContrastEnhancement, other.DynamicContrastEnhancement))
+            if (IsSupportedDynamicContrastEnhancement &&
+                (DynamicContrastEnhancement.Set != other.DynamicContrastEnhancement.Set ||
+                 DynamicContrastEnhancement.TargetBrightnessPercent != other.DynamicContrastEnhancement.TargetBrightnessPercent ||
+                 !DynamicContrastEnhancement.PhaseinSpeedMultiplier.Equals(other.DynamicContrastEnhancement.PhaseinSpeedMultiplier) ||
+                 DynamicContrastEnhancement.Enable != other.DynamicContrastEnhancement.Enable ||
+                 DynamicContrastEnhancement.IsSupported != other.DynamicContrastEnhancement.IsSupported))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The DynamicContrastEnhancement values don't equal each other");
-                return false;
-            }
-            if (!DynamicContrastEnhancementHistogram.SequenceEqual(other.DynamicContrastEnhancementHistogram))
-            {
-                SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The DynamicContrastEnhancementHistogram values don't equal each other");
                 return false;
             }
             if (IsSupportedPowerOptimization != other.IsSupportedPowerOptimization)
@@ -274,12 +275,12 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The IsSupportedPowerOptimization values don't equal each other");
                 return false;
             }
-            if (IsEnabledPowerOptimization != other.IsEnabledPowerOptimization)
+            if (IsSupportedPowerOptimization && IsEnabledPowerOptimization != other.IsEnabledPowerOptimization)
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The IsEnabledPowerOptimization values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<PowerOptimizationSettingsDto>.Default.Equals(PowerOptimizationSettings, other.PowerOptimizationSettings))
+            if (IsSupportedPowerOptimization && !EqualityComparer<PowerOptimizationSettingsDto>.Default.Equals(PowerOptimizationSettings, other.PowerOptimizationSettings))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The PowerOptimizationSettings values don't equal each other");
                 return false;
@@ -299,7 +300,9 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The IsEnabledSoftwarePsrSettings values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<SwPsrSettingsDto>.Default.Equals(SoftwarePsrSettings, other.SoftwarePsrSettings))
+            if (SoftwarePsrSettings.Supported != other.SoftwarePsrSettings.Supported ||
+                (SoftwarePsrSettings.Supported &&
+                !EqualityComparer<SwPsrSettingsDto>.Default.Equals(SoftwarePsrSettings, other.SoftwarePsrSettings)))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The SoftwarePsrSettings values don't equal each other");
                 return false;
@@ -314,7 +317,7 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The IsSupportedIntelArcSync values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<IntelArcSyncMonitorParamsDto>.Default.Equals(IntelArcSyncMonitorParams, other.IntelArcSyncMonitorParams))
+            if (IsSupportedIntelArcSync && !EqualityComparer<IntelArcSyncMonitorParamsDto>.Default.Equals(IntelArcSyncMonitorParams, other.IntelArcSyncMonitorParams))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The IntelArcSyncMonitorParams values don't equal each other");
                 return false;
@@ -349,59 +352,62 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The IsSupportedWireFormat values don't equal each other");
                 return false;
             }
-            if (!WireFormat.Equals(other.WireFormat))
+            if (IsSupportedWireFormat && !WireFormat.Equals(other.WireFormat))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The WireFormat values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<BrightnessGetDto>.Default.Equals(Brightness, other.Brightness))
+            if (Brightness.Size != other.Brightness.Size || Brightness.Version != other.Brightness.Version ||
+                Brightness.TargetBrightness != other.Brightness.TargetBrightness)
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The Brightness values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<ScalingCapsDto>.Default.Equals(ScalingCaps, other.ScalingCaps))
+            if (IsSupportedGPUScaling && !EqualityComparer<ScalingCapsDto>.Default.Equals(ScalingCaps, other.ScalingCaps))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The ScalingCaps values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<SharpnessCapsDto>.Default.Equals(SharpnessCaps, other.SharpnessCaps))
+            if (IsSupportedImageSharpening &&
+                (SharpnessCaps.Size != other.SharpnessCaps.Size ||
+                 SharpnessCaps.Version != other.SharpnessCaps.Version ||
+                 SharpnessCaps.SupportedFilterFlags != other.SharpnessCaps.SupportedFilterFlags ||
+                 SharpnessCaps.NumFilterTypes != other.SharpnessCaps.NumFilterTypes ||
+                 !CollectionComparer.MultisetEquals(SharpnessCaps.FilterProperties, other.SharpnessCaps.FilterProperties)))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The SharpnessCaps values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<RetroScalingCapsDto>.Default.Equals(RetroScalingCaps, other.RetroScalingCaps))
+            if (IsSupportedIntegerScaling && !EqualityComparer<RetroScalingCapsDto>.Default.Equals(RetroScalingCaps, other.RetroScalingCaps))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The RetroScalingCaps values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<PowerOptimizationCapsDto>.Default.Equals(PowerOptimizationCaps, other.PowerOptimizationCaps))
+            if (IsSupportedPowerOptimization && !EqualityComparer<PowerOptimizationCapsDto>.Default.Equals(PowerOptimizationCaps, other.PowerOptimizationCaps))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The PowerOptimizationCaps values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<IntelArcSyncProfileParamsDto>.Default.Equals(IntelArcSyncProfile, other.IntelArcSyncProfile))
+            if (IsSupportedIntelArcSync && !EqualityComparer<IntelArcSyncProfileParamsDto>.Default.Equals(IntelArcSyncProfile, other.IntelArcSyncProfile))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The IntelArcSyncProfile values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<CustomModeArgsDto>.Default.Equals(CustomModeArgs, other.CustomModeArgs))
+            if (CustomModeArgs.Size != other.CustomModeArgs.Size ||
+                CustomModeArgs.Version != other.CustomModeArgs.Version ||
+                CustomModeArgs.CustomModeOpType != other.CustomModeArgs.CustomModeOpType ||
+                CustomModeArgs.NumOfModes != other.CustomModeArgs.NumOfModes ||
+                !CollectionComparer.MultisetEquals(CustomModeArgs.Modes, other.CustomModeArgs.Modes))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The CustomModeArgs values don't equal each other");
                 return false;
             }
-            if (!(CustomModes ?? new List<CustomSourceModeDto>()).SequenceEqual(other.CustomModes ?? new List<CustomSourceModeDto>()))
+            List<CustomSourceModeDto> customModes = CustomModes ?? new List<CustomSourceModeDto>();
+            List<CustomSourceModeDto> otherCustomModes = other.CustomModes ?? new List<CustomSourceModeDto>();
+            if (!customModes.OrderBy(mode => mode.SourceY).ThenBy(mode => mode.SourceX)
+                .SequenceEqual(otherCustomModes.OrderBy(mode => mode.SourceY).ThenBy(mode => mode.SourceX)))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The CustomModes values don't equal each other");
-                return false;
-            }
-            if (!EqualityComparer<LinkedDisplayAdaptersResultDto>.Default.Equals(LinkedDisplayAdapters, other.LinkedDisplayAdapters))
-            {
-                SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The LinkedDisplayAdapters values don't equal each other");
-                return false;
-            }
-            if (!EqualityComparer<VblankTimestampArgsDto>.Default.Equals(VblankTimestamp, other.VblankTimestamp))
-            {
-                SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The VblankTimestamp values don't equal each other");
                 return false;
             }
             // if (ZeDeviceHandle != other.ZeDeviceHandle)
@@ -414,7 +420,7 @@ namespace DisplayMagicianShared.Intel
             //     SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The ZeDriverHandle values don't equal each other");
             //     return false;
             // }
-            if (RefreshRateHz != other.RefreshRateHz)
+            if (!RefreshRateHz.Equals(other.RefreshRateHz))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The RefreshRateHz values don't equal each other");
                 return false;
@@ -449,40 +455,59 @@ namespace DisplayMagicianShared.Intel
             hash.Add(IsSupportedGPUScaling);
             hash.Add(IsSupportedImageSharpening);
             hash.Add(IsSupportedDisplaySettings);
-            hash.Add(GetDisplaySettingsHash(DisplaySettings));
-            hash.Add(PixelTransformationSettings);
-            hash.Add(ScalingSettings);
-            hash.Add(SharpnessSettings);
-            hash.Add(RetroScalingSettings);
+            hash.Add(IsSupportedDisplaySettings ? GetDisplaySettingsHash(DisplaySettings) : 0);
+            hash.Add(IsSupportedPixelTransformation);
+            hash.Add(IsSupportedPixelTransformation ? PixelTransformationSettings.GetHashCode() : 0);
+            hash.Add(IsSupportedGPUScaling ? ScalingSettings.GetHashCode() : 0);
+            hash.Add(IsSupportedImageSharpening ? SharpnessSettings.GetHashCode() : 0);
+            hash.Add(IsSupportedIntegerScaling ? RetroScalingSettings.GetHashCode() : 0);
             hash.Add(IsSupportedDynamicContrastEnhancement);
-            hash.Add(DynamicContrastEnhancement);
-            hash.Add(CollectionComparer.SequenceHash(DynamicContrastEnhancementHistogram));
+            hash.Add(IsSupportedDynamicContrastEnhancement
+                ? HashCode.Combine(DynamicContrastEnhancement.Set, DynamicContrastEnhancement.TargetBrightnessPercent,
+                    DynamicContrastEnhancement.PhaseinSpeedMultiplier, DynamicContrastEnhancement.Enable,
+                    DynamicContrastEnhancement.IsSupported)
+                : 0);
             hash.Add(IsSupportedPowerOptimization);
-            hash.Add(IsEnabledPowerOptimization);
-            hash.Add(PowerOptimizationSettings);
+            hash.Add(IsSupportedPowerOptimization && IsEnabledPowerOptimization);
+            hash.Add(IsSupportedPowerOptimization
+                ? PowerOptimizationSettings.GetHashCode()
+                : 0);
             hash.Add(IsEnabledLaceConfig);
             hash.Add(LaceConfig);
             hash.Add(IsEnabledSoftwarePsrSettings);
-            hash.Add(SoftwarePsrSettings);
+            hash.Add(SoftwarePsrSettings.Supported);
+            hash.Add(SoftwarePsrSettings.Supported
+                ? SoftwarePsrSettings.GetHashCode()
+                : 0);
             hash.Add(GenlockArgs);
             hash.Add(IsSupportedIntelArcSync);
-            hash.Add(IntelArcSyncMonitorParams);
+            hash.Add(IsSupportedIntelArcSync ? IntelArcSyncMonitorParams.GetHashCode() : 0);
             hash.Add(AdapterDisplayEncoderProperties);
             hash.Add(DisplayProperties);
             hash.Add(DeviceID);
             hash.Add(DisplayTiming);
             hash.Add(IsSupportedWireFormat);
-            hash.Add(WireFormat);
-            hash.Add(Brightness);
-            hash.Add(ScalingCaps);
-            hash.Add(SharpnessCaps);
-            hash.Add(RetroScalingCaps);
-            hash.Add(PowerOptimizationCaps);
-            hash.Add(IntelArcSyncProfile);
-            hash.Add(CustomModeArgs);
-            hash.Add(CollectionComparer.SequenceHash(CustomModes));
-            hash.Add(LinkedDisplayAdapters);
-            hash.Add(VblankTimestamp);
+            hash.Add(IsSupportedWireFormat ? WireFormat.GetHashCode() : 0);
+            hash.Add(Brightness.Size);
+            hash.Add(Brightness.Version);
+            hash.Add(Brightness.TargetBrightness);
+            hash.Add(IsSupportedGPUScaling ? ScalingCaps.GetHashCode() : 0);
+            hash.Add(IsSupportedImageSharpening
+                ? HashCode.Combine(SharpnessCaps.Size, SharpnessCaps.Version, SharpnessCaps.SupportedFilterFlags,
+                    SharpnessCaps.NumFilterTypes, CollectionComparer.MultisetHash(SharpnessCaps.FilterProperties))
+                : 0);
+            hash.Add(IsSupportedIntegerScaling ? RetroScalingCaps.GetHashCode() : 0);
+            hash.Add(IsSupportedPowerOptimization ? PowerOptimizationCaps.GetHashCode() : 0);
+            hash.Add(IsSupportedIntelArcSync ? IntelArcSyncProfile.GetHashCode() : 0);
+            hash.Add(CustomModeArgs.Size);
+            hash.Add(CustomModeArgs.Version);
+            hash.Add(CustomModeArgs.CustomModeOpType);
+            hash.Add(CustomModeArgs.NumOfModes);
+            hash.Add(CollectionComparer.MultisetHash(CustomModeArgs.Modes));
+            hash.Add(CollectionComparer.SequenceHash(
+                (CustomModes ?? new List<CustomSourceModeDto>())
+                    .OrderBy(mode => mode.SourceY)
+                    .ThenBy(mode => mode.SourceX)));
             hash.Add(RefreshRateHz);
             hash.Add(ResolutionWidth);
             hash.Add(ResolutionHeight);
@@ -577,7 +602,8 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_ADAPTER/Equals: The IsSupportedThreeDSettings values don't equal each other");
                 return false;
             }
-            if (!(ThreeDSettings ?? new List<ThreeDFeatureGetSetDto>()).SequenceEqual(other.ThreeDSettings ?? new List<ThreeDFeatureGetSetDto>()))
+            if (IsSupportedThreeDSettings &&
+                !CollectionComparer.MultisetEquals(ThreeDSettings, other.ThreeDSettings))
             {
                 SharedLogger.logger.Trace($"INTEL_ADAPTER/Equals: The ThreeDSettings values don't equal each other");
                 return false;
@@ -587,13 +613,14 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_ADAPTER/Equals: The IsSupportedVideoProcessing values don't equal each other");
                 return false;
             }
-            if (!(VideoProcessingSettings ?? new List<VideoProcessingFeatureGetSetDto>()).SequenceEqual(other.VideoProcessingSettings ?? new List<VideoProcessingFeatureGetSetDto>()))
+            if (IsSupportedVideoProcessing &&
+                !CollectionComparer.MultisetEquals(VideoProcessingSettings, other.VideoProcessingSettings))
             {
                 SharedLogger.logger.Trace($"INTEL_ADAPTER/Equals: The VideoProcessingSettings values don't equal each other");
                 return false;
             }
             if (IsSupportedStandardColorCorrection != other.IsSupportedStandardColorCorrection ||
-                !StandardColorCorrection.Equals(other.StandardColorCorrection))
+                (IsSupportedStandardColorCorrection && !StandardColorCorrection.Equals(other.StandardColorCorrection)))
             {
                 SharedLogger.logger.Trace($"INTEL_ADAPTER/Equals: The StandardColorCorrection values don't equal each other");
                 return false;
@@ -612,11 +639,15 @@ namespace DisplayMagicianShared.Intel
             hash.Add(IsCombinedDisplay);
             hash.Add(CombinedDisplay);
             hash.Add(IsSupportedThreeDSettings);
-            hash.Add(CollectionComparer.SequenceHash(ThreeDSettings));
+            hash.Add(IsSupportedThreeDSettings
+                ? CollectionComparer.MultisetHash(ThreeDSettings)
+                : 0);
             hash.Add(IsSupportedVideoProcessing);
-            hash.Add(CollectionComparer.SequenceHash(VideoProcessingSettings));
+            hash.Add(IsSupportedVideoProcessing
+                ? CollectionComparer.MultisetHash(VideoProcessingSettings)
+                : 0);
             hash.Add(IsSupportedStandardColorCorrection);
-            hash.Add(StandardColorCorrection);
+            hash.Add(IsSupportedStandardColorCorrection ? StandardColorCorrection.GetHashCode() : 0);
             return hash.ToHashCode();
         }
 
@@ -667,7 +698,7 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_CONFIG/Equals: The Displays values don't equal each other");
                 return false;
             }
-            if (!DisplayIdentifiers.SequenceEqual(other.DisplayIdentifiers))
+            if (!CollectionComparer.MultisetEquals(DisplayIdentifiers, other.DisplayIdentifiers))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_CONFIG/Equals: The DisplayIdentifiers values don't equal each other");
                 return false;
@@ -698,7 +729,7 @@ namespace DisplayMagicianShared.Intel
             return HashCode.Combine(IsInUse, CombinedDisplayIsInUse,
                 CollectionComparer.SequenceHash(PhysicalAdapters?.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => (item.Key, item.Value))),
                 CollectionComparer.SequenceHash(Displays?.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => (item.Key, item.Value))),
-                CollectionComparer.SequenceHash(DisplayIdentifiers));
+                CollectionComparer.MultisetHash(DisplayIdentifiers));
         }
 
         public static bool operator ==(INTEL_DISPLAY_CONFIG lhs, INTEL_DISPLAY_CONFIG rhs) => lhs.Equals(rhs);
