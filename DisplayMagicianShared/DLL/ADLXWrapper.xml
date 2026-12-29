@@ -433,6 +433,11 @@
             <param name="pDisplay">Native display pointer.</param>
             <param name="pDesktopServices">Optional desktop services pointer used to resolve owning desktop.</param>
         </member>
+        <member name="P:ADLXWrapper.ADLXDisplay.IsRefreshRateAvailable">
+            <summary>
+            Whether <see cref="P:ADLXWrapper.ADLXDisplay.RefreshRate"/> is finite and positive. The display remains usable when timing is unavailable.
+            </summary>
+        </member>
         <member name="M:ADLXWrapper.ADLXDisplay.GetFreeSyncState">
             <summary>
             Query FreeSync support/enabled state.
@@ -883,6 +888,16 @@
         <member name="T:ADLXWrapper.DisplayDto">
             <summary>
             Represents the collected information for a display.
+            </summary>
+        </member>
+        <member name="P:ADLXWrapper.DisplayDto.RefreshRate">
+            <summary>
+            Raw ADLX refresh-rate readback. Check <see cref="P:ADLXWrapper.DisplayDto.IsRefreshRateAvailable"/> before using it as a rate.
+            </summary>
+        </member>
+        <member name="P:ADLXWrapper.DisplayDto.IsRefreshRateAvailable">
+            <summary>
+            Whether the readback is a finite, positive refresh rate. Unavailable timing does not invalidate display identity.
             </summary>
         </member>
         <member name="T:ADLXWrapper.DisplayListListenerHandle">

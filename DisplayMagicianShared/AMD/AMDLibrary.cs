@@ -1463,7 +1463,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The PixelClock values don't equal each other");
                 return false;
             }
-            if (RefreshRate != other.RefreshRate)
+            if (!RefreshRate.Equals(other.RefreshRate))
             {
                 SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The RefreshRate values don't equal each other");
                 return false;
@@ -1660,7 +1660,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_DISPLAY/Equals: The PixelClock values don't equal each other");
                 return false;
             }
-            if (RefreshRate != other.RefreshRate)
+            if (!RefreshRate.Equals(other.RefreshRate))
             {
                 SharedLogger.logger.Trace($"AMD_DISPLAY/Equals: The RefreshRate values don't equal each other");
                 return false;
@@ -2489,6 +2489,8 @@ namespace DisplayMagicianShared.AMD
                         newDisplay.NativeResolutionHeight = display.NativeResolutionHeight;
                         newDisplay.PixelClock = display.PixelClock;
                         newDisplay.RefreshRate = display.RefreshRate;
+                        if (!display.IsRefreshRateAvailable)
+                            SharedLogger.logger.Warn($"AMDLibrary/GetAMDDisplayConfig: Refresh rate is unavailable for '{newDisplay.Name}' ({newDisplay.UniqueID}); ADLX returned {newDisplay.RefreshRate}. Keeping the display and its raw timing value.");
                         newDisplay.ScanType = display.ScanType;
                         newDisplay.GpuUniqueID = display.GpuUniqueId;
 
