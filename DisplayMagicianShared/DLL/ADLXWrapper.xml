@@ -1218,6 +1218,60 @@
         <member name="M:ADLXWrapper.ADLX.adlx_get_proc_address(System.Void*,System.SByte*)">
             <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.adlx_get_proc_address&quot;]/*" />
         </member>
+        <member name="F:ADLXWrapper.ADLX.ADLX_VER_MAJOR">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_VER_MAJOR&quot;]/*" />
+        </member>
+        <member name="F:ADLXWrapper.ADLX.ADLX_VER_MINOR">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_VER_MINOR&quot;]/*" />
+        </member>
+        <member name="F:ADLXWrapper.ADLX.ADLX_VER_RELEASE">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_VER_RELEASE&quot;]/*" />
+        </member>
+        <member name="F:ADLXWrapper.ADLX.ADLX_VER_BUILD_NUM">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_VER_BUILD_NUM&quot;]/*" />
+        </member>
+        <member name="F:ADLXWrapper.ADLX.ADLX_FULL_VERSION">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_FULL_VERSION&quot;]/*" />
+        </member>
+        <member name="F:ADLXWrapper.ADLX.ADLX_VERSION_STR">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_VERSION_STR&quot;]/*" />
+        </member>
+        <member name="F:ADLXWrapper.ADLX.MAX_USER_3DLUT_NUM_POINTS">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.MAX_USER_3DLUT_NUM_POINTS&quot;]/*" />
+        </member>
+        <member name="F:ADLXWrapper.ADLX.ADLX_DLL_NAMEW">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_DLL_NAMEW&quot;]/*" />
+        </member>
+        <member name="P:ADLXWrapper.ADLX.ADLX_DLL_NAMEA">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_DLL_NAMEA&quot;]/*" />
+        </member>
+        <member name="P:ADLXWrapper.ADLX.ADLX_DLL_NAME">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_DLL_NAME&quot;]/*" />
+        </member>
+        <member name="P:ADLXWrapper.ADLX.ADLX_QUERY_FULL_VERSION_FUNCTION_NAME">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_QUERY_FULL_VERSION_FUNCTION_NAME&quot;]/*" />
+        </member>
+        <member name="P:ADLXWrapper.ADLX.ADLX_QUERY_VERSION_FUNCTION_NAME">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_QUERY_VERSION_FUNCTION_NAME&quot;]/*" />
+        </member>
+        <member name="P:ADLXWrapper.ADLX.ADLX_INIT_FUNCTION_NAME">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_INIT_FUNCTION_NAME&quot;]/*" />
+        </member>
+        <member name="P:ADLXWrapper.ADLX.ADLX_INIT_WITH_INCOMPATIBLE_DRIVER_FUNCTION_NAME">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_INIT_WITH_INCOMPATIBLE_DRIVER_FUNCTION_NAME&quot;]/*" />
+        </member>
+        <member name="P:ADLXWrapper.ADLX.ADLX_INIT2_FUNCTION_NAME">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_INIT2_FUNCTION_NAME&quot;]/*" />
+        </member>
+        <member name="P:ADLXWrapper.ADLX.ADLX_INIT2_WITH_INCOMPATIBLE_DRIVER_FUNCTION_NAME">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_INIT2_WITH_INCOMPATIBLE_DRIVER_FUNCTION_NAME&quot;]/*" />
+        </member>
+        <member name="P:ADLXWrapper.ADLX.ADLX_INIT_WITH_CALLER_ADL_FUNCTION_NAME">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_INIT_WITH_CALLER_ADL_FUNCTION_NAME&quot;]/*" />
+        </member>
+        <member name="P:ADLXWrapper.ADLX.ADLX_TERMINATE_FUNCTION_NAME">
+            <!-- Failed to insert some or all of included XML --><include file="ADLX.xml" path="doc/member[@name=&quot;ADLX.ADLX_TERMINATE_FUNCTION_NAME&quot;]/*" />
+        </member>
         <member name="T:ADLXWrapper.ADLXMultimediaServicesHelper">
             <summary>
             Wrapper over IADLXMultimediaServices exposing managed/native accessors and change handling.

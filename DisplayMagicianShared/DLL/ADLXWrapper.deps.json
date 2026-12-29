@@ -6,11 +6,11 @@
   "compilationOptions": {},
   "targets": {
     ".NETCoreApp,Version=v10.0": {
-      "ADLXWrapper/1.1.26": {
+      "ADLXWrapper/1.1.29": {
         "dependencies": {
-          "ClangSharp": "21.1.8.4",
-          "ClangSharp.Interop": "21.1.8.4",
-          "ClangSharp.PInvokeGenerator": "21.1.8.4",
+          "ClangSharp": "23.1.5",
+          "ClangSharp.Interop": "23.1.5",
+          "ClangSharp.PInvokeGenerator": "23.1.5",
           "Newtonsoft.Json": "13.0.4",
           "System.Management": "8.0.0"
         },
@@ -18,33 +18,36 @@
           "ADLXWrapper.dll": {}
         }
       },
-      "ClangSharp/21.1.8.4": {
+      "ClangSharp/23.1.5": {
         "dependencies": {
-          "ClangSharp.Interop": "21.1.8.4"
+          "ClangSharp.Interop": "23.1.5"
         },
         "runtime": {
           "lib/net10.0/ClangSharp.dll": {
-            "assemblyVersion": "21.1.8.4",
-            "fileVersion": "21.1.8.4"
+            "assemblyVersion": "23.1.5.0",
+            "fileVersion": "23.1.5.0",
+            "localPath": "ClangSharp.dll"
           }
         }
       },
-      "ClangSharp.Interop/21.1.8.4": {
+      "ClangSharp.Interop/23.1.5": {
         "runtime": {
           "lib/net10.0/ClangSharp.Interop.dll": {
-            "assemblyVersion": "21.1.8.4",
-            "fileVersion": "21.1.8.4"
+            "assemblyVersion": "23.1.5.0",
+            "fileVersion": "23.1.5.0",
+            "localPath": "ClangSharp.Interop.dll"
           }
         }
       },
-      "ClangSharp.PInvokeGenerator/21.1.8.4": {
+      "ClangSharp.PInvokeGenerator/23.1.5": {
         "dependencies": {
-          "ClangSharp": "21.1.8.4"
+          "ClangSharp": "23.1.5"
         },
         "runtime": {
           "lib/net10.0/ClangSharp.PInvokeGenerator.dll": {
-            "assemblyVersion": "21.1.8.4",
-            "fileVersion": "21.1.8.4"
+            "assemblyVersion": "23.1.5.0",
+            "fileVersion": "23.1.5.0",
+            "localPath": "ClangSharp.PInvokeGenerator.dll"
           }
         }
       },
@@ -52,7 +55,8 @@
         "runtime": {
           "lib/net6.0/Newtonsoft.Json.dll": {
             "assemblyVersion": "13.0.0.0",
-            "fileVersion": "13.0.4.30916"
+            "fileVersion": "13.0.4.30916",
+            "localPath": "Newtonsoft.Json.dll"
           }
         }
       },
@@ -60,7 +64,8 @@
         "runtime": {
           "lib/net8.0/System.CodeDom.dll": {
             "assemblyVersion": "8.0.0.0",
-            "fileVersion": "8.0.23.53103"
+            "fileVersion": "8.0.23.53103",
+            "localPath": "System.CodeDom.dll"
           }
         }
       },
@@ -71,7 +76,8 @@
         "runtime": {
           "lib/net8.0/System.Management.dll": {
             "assemblyVersion": "8.0.0.0",
-            "fileVersion": "8.0.23.53103"
+            "fileVersion": "8.0.23.53103",
+            "localPath": "System.Management.dll"
           }
         },
         "runtimeTargets": {
@@ -79,38 +85,39 @@
             "rid": "win",
             "assetType": "runtime",
             "assemblyVersion": "8.0.0.0",
-            "fileVersion": "8.0.23.53103"
+            "fileVersion": "8.0.23.53103",
+            "localPath": "runtimes/win/lib/net8.0/System.Management.dll"
           }
         }
       }
     }
   },
   "libraries": {
-    "ADLXWrapper/1.1.26": {
+    "ADLXWrapper/1.1.29": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
     },
-    "ClangSharp/21.1.8.4": {
+    "ClangSharp/23.1.5": {
       "type": "package",
       "serviceable": true,
-      "sha512": "sha512-mAy085Giu/OLyAFFW+BZc/R4xX+/dB6QUHHS38/HvdKt+gunqdWzyy9IwvbHNDjeDcRT+WsB8D1XC8pm45aHAA==",
-      "path": "clangsharp/21.1.8.4",
-      "hashPath": "clangsharp.21.1.8.4.nupkg.sha512"
+      "sha512": "sha512-64ejIWVv/kbuTEjxv2grrOlUqrBj3nwzlgQTjKMkLqBuvlvLQbo7ZYpE90IY9Am6XKyh0kkFeAprH+mf6GkHvA==",
+      "path": "clangsharp/23.1.5",
+      "hashPath": "clangsharp.23.1.5.nupkg.sha512"
     },
-    "ClangSharp.Interop/21.1.8.4": {
+    "ClangSharp.Interop/23.1.5": {
       "type": "package",
       "serviceable": true,
-      "sha512": "sha512-EPRNDWJ7BDxMAI/cZkJ2CvqzgDjr+dtOmYf+v81z0yOUOCWszvslVTetSQzvcgr6leJ7oCDLqn7QDPTar9Ui/g==",
-      "path": "clangsharp.interop/21.1.8.4",
-      "hashPath": "clangsharp.interop.21.1.8.4.nupkg.sha512"
+      "sha512": "sha512-W2MuFgS/Kedz7du3SICEGwa51QQ3UW8mnwvSZCJpP5F9o7basn/ao9mVkiv3hZMy6mKRvA8GZWKJSWaf5XMQTg==",
+      "path": "clangsharp.interop/23.1.5",
+      "hashPath": "clangsharp.interop.23.1.5.nupkg.sha512"
     },
-    "ClangSharp.PInvokeGenerator/21.1.8.4": {
+    "ClangSharp.PInvokeGenerator/23.1.5": {
       "type": "package",
       "serviceable": true,
-      "sha512": "sha512-kFVxMVih6Wbb3lNlRK7wtQ2JwbbxMrzlrxQG41NefwT1hIgcoNFdh/mpcVNiudyBSutuESgwdNkE6QA3e6qyrw==",
-      "path": "clangsharp.pinvokegenerator/21.1.8.4",
-      "hashPath": "clangsharp.pinvokegenerator.21.1.8.4.nupkg.sha512"
+      "sha512": "sha512-9u7UJu9qZpT/QILDGaYI4nr/nn07vfXgJFVk+ri2whoUe/fCqSMXloSs5xTpxb4Kn9Y1Wi9ll3D5VOqk8LAD+g==",
+      "path": "clangsharp.pinvokegenerator/23.1.5",
+      "hashPath": "clangsharp.pinvokegenerator.23.1.5.nupkg.sha512"
     },
     "Newtonsoft.Json/13.0.4": {
       "type": "package",

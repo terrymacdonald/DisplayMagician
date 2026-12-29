@@ -6,7 +6,7 @@
   "compilationOptions": {},
   "targets": {
     ".NETCoreApp,Version=v10.0": {
-      "NVAPIWrapper/1.1.1": {
+      "NVAPIWrapper/1.1.2": {
         "dependencies": {
           "ClangSharp": "21.1.8",
           "ClangSharp.Interop": "21.1.8",
@@ -83,7 +83,7 @@
     }
   },
   "libraries": {
-    "NVAPIWrapper/1.1.1": {
+    "NVAPIWrapper/1.1.2": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
