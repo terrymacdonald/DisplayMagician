@@ -12734,6 +12734,54 @@
         <member name="M:IGCLWrapper.IGCL.ctlTemperatureGetState(IGCLWrapper._ctl_temp_handle_t*,System.Double*)">
             <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.ctlTemperatureGetState&quot;]/*" />
         </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_IMPL_MAJOR_VERSION">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_IMPL_MAJOR_VERSION&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_IMPL_MINOR_VERSION">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_IMPL_MINOR_VERSION&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_IMPL_VERSION">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_IMPL_VERSION&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_MAX_DEVICE_NAME_LEN">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_MAX_DEVICE_NAME_LEN&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_MAX_RESERVED_SIZE">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_MAX_RESERVED_SIZE&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_I2C_MAX_DATA_SIZE">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_I2C_MAX_DATA_SIZE&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_AUX_MAX_DATA_SIZE">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_AUX_MAX_DATA_SIZE&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_MAX_NUM_SAMPLES_PER_CHANNEL_1D_LUT">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_MAX_NUM_SAMPLES_PER_CHANNEL_1D_LUT&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_MAX_DISPLAYS_FOR_MGPU_COLLAGE">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_MAX_DISPLAYS_FOR_MGPU_COLLAGE&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_MAX_WIREFORMAT_COLOR_MODELS_SUPPORTED">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_MAX_WIREFORMAT_COLOR_MODELS_SUPPORTED&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_FAN_TEMP_SPEED_PAIR_COUNT">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_FAN_TEMP_SPEED_PAIR_COUNT&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_FIRMWARE_PROPERTY_STR_SIZE">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_FIRMWARE_PROPERTY_STR_SIZE&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_MAX_FIRMWARE_PROPERTIES_RESERVED_SIZE">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_MAX_FIRMWARE_PROPERTIES_RESERVED_SIZE&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_MAX_FIRMWARE_COMPONENT_PROPERTIES_RESERVED_SIZE">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_MAX_FIRMWARE_COMPONENT_PROPERTIES_RESERVED_SIZE&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_PSU_COUNT">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_PSU_COUNT&quot;]/*" />
+        </member>
+        <member name="F:IGCLWrapper.IGCL.CTL_FAN_COUNT">
+            <!-- Failed to insert some or all of included XML --><include file="IGCL.xml" path="doc/member[@name=&quot;IGCL.CTL_FAN_COUNT&quot;]/*" />
+        </member>
         <member name="T:IGCLWrapper.NativeAnnotationAttribute">
             <summary>Defines the annotation found in a native declaration.</summary>
         </member>
