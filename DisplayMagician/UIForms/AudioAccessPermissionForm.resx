@@ -118,6 +118,6 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="lbl_message.Text" xml:space="preserve">
-    <value>DisplayMagician needs access to your audio settings in order to store and swap them when you change audio profiles. Microsoft will shortly display a prompt asking you to approve this. You must approve this for DisplayMagician audio profiles to work.</value>
+    <value>DisplayMagician needs access to your audio settings in order to store and swap them when you change audio profiles. Microsoft will shortly display a prompt asking you to approve access to the microphone. You must approve this for DisplayMagician audio profiles to work.</value>
   </data>
 </root>
