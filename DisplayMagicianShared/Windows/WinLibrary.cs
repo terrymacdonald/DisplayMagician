@@ -958,16 +958,21 @@ namespace DisplayMagicianShared.Windows
 
         }
 
-        public bool UpdateActiveConfig()
+        public bool UpdateActiveConfig() => UpdateActiveConfig(out _, collectConnectedIdentifiers: false);
+
+        internal bool UpdateActiveConfig(out List<string> connectedIdentifiers, bool collectConnectedIdentifiers)
         {
+            connectedIdentifiers = null;
             SharedLogger.logger.Trace($"WinLibrary/UpdateActiveConfig: Updating the currently active config");
             try
             {
                 if (!_activeDisplayConfig.HasValue)
                     CCDImport.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT.DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED);
                 WINDOWS_DISPLAY_CONFIG activeConfig = GetActiveConfig();
-                GetAllConnectedDisplayIdentifiers();
+                List<string> connected = GetAllConnectedDisplayIdentifiers();
                 _activeDisplayConfig = activeConfig;
+                if (collectConnectedIdentifiers)
+                    connectedIdentifiers = new List<string>(connected);
             }
             catch (Exception ex)
             {
@@ -977,6 +982,8 @@ namespace DisplayMagicianShared.Windows
 
             return true;
         }
+
+        internal void InvalidateActiveConfig() => _activeDisplayConfig = null;
 
         public WINDOWS_DISPLAY_CONFIG GetActiveConfig()
         {
@@ -2480,9 +2487,10 @@ namespace DisplayMagicianShared.Windows
         public List<string> GetAllConnectedDisplayIdentifiers()
         {
             SharedLogger.logger.Trace($"WinLibrary/GetAllConnectedDisplayIdentifiers: Getting all the display identifiers that can possibly be used");
-            _allConnectedDisplayIdentifiers = GetSomeDisplayIdentifiers(QDC.QDC_ALL_PATHS);
+            List<string> connected = GetSomeDisplayIdentifiers(QDC.QDC_ALL_PATHS);
+            _allConnectedDisplayIdentifiers = connected;
 
-            return _allConnectedDisplayIdentifiers;
+            return connected;
         }
 
         private List<string> GetSomeDisplayIdentifiers(QDC selector = QDC.QDC_ONLY_ACTIVE_PATHS)

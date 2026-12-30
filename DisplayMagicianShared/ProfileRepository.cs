@@ -604,11 +604,18 @@ namespace DisplayMagicianShared
 
         public static bool TryUpdateActiveProfile() => TryUpdateActiveProfile(out _);
 
-        public static bool TryUpdateActiveProfile(out ProfileItem refreshedProfile)
+        public static bool TryUpdateActiveProfile(out ProfileItem refreshedProfile) =>
+            TryUpdateActiveProfile(out refreshedProfile, collectConnectedIdentifiers: false, out _);
+
+        private static bool TryUpdateActiveProfile(out ProfileItem refreshedProfile, bool collectConnectedIdentifiers, out List<string> connectedIdentifiers)
         {
             refreshedProfile = null;
+            connectedIdentifiers = null;
             ProfileItem profile = new ProfileItem();
-            if (!profile.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false))
+            bool captured = collectConnectedIdentifiers
+                ? profile.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false, out connectedIdentifiers)
+                : profile.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false);
+            if (!captured)
             {
                 _currentProfile ??= profile;
                 return false;
@@ -629,6 +636,30 @@ namespace DisplayMagicianShared
             _currentProfile = profile;
             refreshedProfile = profile;
             return true;
+        }
+
+        public static bool RefreshDisplayState(out ProfileItem refreshedProfile) =>
+            RefreshDisplayState(() =>
+            {
+                bool succeeded = TryUpdateActiveProfile(out ProfileItem profile, collectConnectedIdentifiers: true, out List<string> identifiers);
+                return (succeeded, profile, identifiers);
+            }, GetAllConnectedDisplayIdentifiers, out refreshedProfile);
+
+        private static bool RefreshDisplayState(Func<(bool Success, ProfileItem Profile, List<string> Identifiers)> refreshProfile,
+            Func<List<string>> discoverConnected, out ProfileItem refreshedProfile)
+        {
+            var result = refreshProfile();
+            if (result.Success && result.Identifiers != null)
+            {
+                ConnectedDisplayIdentifiers = result.Identifiers;
+            }
+            else
+            {
+                SharedLogger.logger.Warn("ProfileRepository/RefreshDisplayState: Active profile capture did not provide complete connected display identifiers; discovering them separately.");
+                ConnectedDisplayIdentifiers = discoverConnected();
+            }
+            refreshedProfile = result.Profile;
+            return result.Success;
         }
 
         public static ProfileItem GetActiveProfile()

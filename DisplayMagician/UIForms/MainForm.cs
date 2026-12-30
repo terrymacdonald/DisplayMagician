@@ -922,8 +922,7 @@ namespace DisplayMagician.UIForms
             if (!refreshDisplayState)
                 return;
 
-            ProfileRepository.RefreshDisplayDetectionState();
-            ProfileRepository.TryUpdateActiveProfile(out ProfileItem refreshedProfile);
+            ProfileRepository.RefreshDisplayState(out ProfileItem refreshedProfile);
 
             foreach (DisplayProfileForm profileForm in OwnedForms.OfType<DisplayProfileForm>())
             {

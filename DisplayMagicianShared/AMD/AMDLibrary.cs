@@ -2405,13 +2405,19 @@ namespace DisplayMagicianShared.AMD
             return myDefaultConfig;
         }
 
-        public bool UpdateActiveConfig()
+        public bool UpdateActiveConfig() => UpdateActiveConfig(out _, collectConnectedIdentifiers: false);
+
+        internal bool UpdateActiveConfig(out List<string> connectedIdentifiers, bool collectConnectedIdentifiers)
         {
+            connectedIdentifiers = null;
             SharedLogger.logger.Trace($"AMDLibrary/UpdateActiveConfig: Updating the currently active config");
             try
             {
                 _activeDisplayConfig = GetActiveConfig();
-                _allConnectedDisplayIdentifiers = GetAllConnectedDisplayIdentifiers(out bool failure);
+                List<string> connected = GetAllConnectedDisplayIdentifiers(out bool failure);
+                _allConnectedDisplayIdentifiers = connected;
+                if (collectConnectedIdentifiers && !failure)
+                    connectedIdentifiers = new List<string>(connected);
             }
             catch (Exception ex)
             {

@@ -730,7 +730,10 @@ namespace DisplayMagicianShared
 
 
         public bool CreateProfileFromCurrentDisplaySettings(bool captureWallpaper = true) =>
-            CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback: false, includePresentation: true);
+            CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback: false, includePresentation: true, collectConnectedIdentifiers: false, out _);
+
+        internal bool CreateProfileFromCurrentDisplaySettings(bool captureWallpaper, out List<string> connectedIdentifiers) =>
+            CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback: false, includePresentation: true, collectConnectedIdentifiers: true, out connectedIdentifiers);
 
         /// <summary>
         /// Captures configuration for temporary comparisons or rollback without generating presentation images.
@@ -739,10 +742,12 @@ namespace DisplayMagicianShared
             CaptureCurrentDisplayConfiguration(captureWallpaper, allowVendorFallback: false);
 
         internal bool CaptureCurrentDisplayConfiguration(bool captureWallpaper, bool allowVendorFallback) =>
-            CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback, includePresentation: false);
+            CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback, includePresentation: false, collectConnectedIdentifiers: false, out _);
 
-        private bool CreateProfileFromCurrentDisplaySettings(bool captureWallpaper, bool allowVendorFallback, bool includePresentation)
+        private bool CreateProfileFromCurrentDisplaySettings(bool captureWallpaper, bool allowVendorFallback, bool includePresentation,
+            bool collectConnectedIdentifiers, out List<string> connectedIdentifiers)
         {
+            connectedIdentifiers = null;
             // Calling the 3 different libraries automatically gets the different configs from each of the 3 video libraries.
             // If the video library isn't in use then it also fills in the defaults so that the JSON file can save properly
             // (C# Structs populate with default values which mean that arrays start with null)
@@ -757,7 +762,7 @@ namespace DisplayMagicianShared
                 WinLibrary winLibrary = WinLibrary.GetLibrary();
 
                 Stopwatch stageTimer = Stopwatch.StartNew();
-                bool windowsCaptured = winLibrary.UpdateActiveConfig();
+                bool windowsCaptured = winLibrary.UpdateActiveConfig(out List<string> windowsConnected, collectConnectedIdentifiers);
                 SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Windows capture for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={windowsCaptured}).");
                 if (!windowsCaptured)
                 {
@@ -766,15 +771,18 @@ namespace DisplayMagicianShared
                 }
 
                 stageTimer.Restart();
-                bool nvidiaCaptured = !nvidiaLibrary.IsInstalled || nvidiaLibrary.UpdateActiveConfig();
+                List<string> nvidiaConnected = collectConnectedIdentifiers ? new List<string>() : null;
+                bool nvidiaCaptured = !nvidiaLibrary.IsInstalled || nvidiaLibrary.UpdateActiveConfig(out nvidiaConnected, collectConnectedIdentifiers);
                 if (nvidiaLibrary.IsInstalled)
                     SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: NVIDIA capture for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={nvidiaCaptured}).");
                 stageTimer.Restart();
-                bool amdCaptured = !amdLibrary.IsInstalled || amdLibrary.UpdateActiveConfig();
+                List<string> amdConnected = collectConnectedIdentifiers ? new List<string>() : null;
+                bool amdCaptured = !amdLibrary.IsInstalled || amdLibrary.UpdateActiveConfig(out amdConnected, collectConnectedIdentifiers);
                 if (amdLibrary.IsInstalled)
                     SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: AMD capture for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={amdCaptured}).");
                 stageTimer.Restart();
-                bool intelCaptured = !intelLibrary.IsInstalled || intelLibrary.UpdateActiveConfig();
+                List<string> intelConnected = collectConnectedIdentifiers ? new List<string>() : null;
+                bool intelCaptured = !intelLibrary.IsInstalled || intelLibrary.UpdateActiveConfig(out intelConnected, collectConnectedIdentifiers);
                 if (intelLibrary.IsInstalled)
                     SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Intel capture for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={intelCaptured}).");
                 if (!nvidiaCaptured || !amdCaptured || !intelCaptured)
@@ -803,6 +811,9 @@ namespace DisplayMagicianShared
                 if (includePresentation)
                     SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Screen positions and icons for '{Name}' took {stageTimer.ElapsedMilliseconds} ms.");
 
+                if (collectConnectedIdentifiers)
+                    connectedIdentifiers = CombineConnectedIdentifiers(nvidiaConnected, amdConnected, intelConnected, windowsConnected);
+
                 return true;
                 
             }
@@ -815,6 +826,18 @@ namespace DisplayMagicianShared
             {
                 SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Total capture for '{Name}' took {totalTimer.ElapsedMilliseconds} ms.");
             }
+        }
+
+        private static List<string> CombineConnectedIdentifiers(params List<string>[] sources)
+        {
+            if (sources.Any(source => source == null))
+                return null;
+
+            List<string> identifiers = new List<string>();
+            foreach (List<string> source in sources)
+                identifiers.AddRange(source);
+            identifiers.Sort();
+            return identifiers;
         }
 
         private void UpdateCapturedPresentation(bool includePresentation, Func<List<ScreenPosition>> getScreenPositions)
@@ -880,12 +903,13 @@ namespace DisplayMagicianShared
         // Actually set this profile active
         public bool SetActive(bool useADLEyefinity = false, int delayInMs = ProfileRepository.DefaultDisplayProfileStepDelayMs)
         {
+            WinLibrary winLibrary = null;
             try
             {
                 NVIDIALibrary nvidiaLibrary = NVIDIALibrary.GetLibrary();
                 AMDLibrary amdLibrary = AMDLibrary.GetLibrary();
                 IntelLibrary intelLibrary = IntelLibrary.GetLibrary();
-                WinLibrary winLibrary = WinLibrary.GetLibrary();
+                winLibrary = WinLibrary.GetLibrary();
 
                 bool applyNVIDIASettings = false;
                 bool applyAMDSettings = false;
@@ -1007,6 +1031,7 @@ namespace DisplayMagicianShared
                 }
                 SharedLogger.logger.Debug($"ProfileItem/SetActive: Vendor eligibility checks for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (NVIDIA={applyNVIDIASettings}, AMD={applyAMDSettings}, Intel={applyIntelSettings}).");
 
+                winLibrary.InvalidateActiveConfig();
                 if (applyNVIDIASettings)
                 {
                     // If a Surround/Mosaic Display is required, all source monitors must be active
@@ -1110,19 +1135,14 @@ namespace DisplayMagicianShared
                 }
                 
 
-                // If any AMD, NVIDIA or Intel settings were applied, then we need to update our windows layout to make sure it
-                // matches current reality.
+                // Re-enable connected displays after vendor topology changes before applying the Windows layout.
                 if ((intelLibrary.IsInstalled && itWorkedforIntel) || (amdLibrary.IsInstalled && itWorkedforAMD) || (nvidiaLibrary.IsInstalled && itWorkedforNVIDIA))
                 {
                     stageTimer.Restart();
                     WinLibrary.EnableAllConnectedDisplays();
-                    Thread.Sleep(delayInMs); // Give it a second to wake up the displays
-                                                // if other changes were made, then ets update the screens so Windows knows whats happening
-                                                // NVIDIA and AMD make such large changes to the available screens in windows, we need to do this.
-                    SharedLogger.logger.Trace($"ProfileItem/SetActive: NVIDIA, AMD or Intel display settings within {Name} were applied successfully, so updating Windows Active Config so it knows of the changes made.");
-                    if (!winLibrary.UpdateActiveConfig())
-                        SharedLogger.logger.Warn($"ProfileItem/SetActive: Could not refresh the Windows display configuration after applying vendor settings in '{Name}'.");
-                    SharedLogger.logger.Debug($"ProfileItem/SetActive: Windows refresh after vendor configuration for '{Name}' took {stageTimer.ElapsedMilliseconds} ms including the step delay.");
+                    Thread.Sleep(delayInMs);
+                    winLibrary.InvalidateActiveConfig();
+                    SharedLogger.logger.Debug($"ProfileItem/SetActive: Windows topology preparation after vendor configuration for '{Name}' took {stageTimer.ElapsedMilliseconds} ms including the step delay.");
                 }
 
                 // Then let's try to also apply the windows changes
@@ -1269,6 +1289,10 @@ namespace DisplayMagicianShared
             {
                 SharedLogger.logger.Error(ex, $"ProfileItem/SetActive: Exception within SetActive function - {ex.Message}: {ex.StackTrace} - {ex.InnerException}");
                 return false;
+            }
+            finally
+            {
+                winLibrary?.InvalidateActiveConfig();
             }
 
         }

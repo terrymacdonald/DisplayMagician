@@ -45,6 +45,8 @@ internal static class Program
         TestDisplayProfileTimingLog();
         TestShortcutDisplaySnapshot();
         TestConfigurationOnlyPresentation();
+        TestDisplayDetectionRefresh();
+        TestWindowsDisplayCacheInvalidation();
         AMD_SLSMAP_CONFIG saved = CreateMap();
         AMD_SLSMAP_CONFIG current = CreateMap();
         current.SLSMap.AdapterIndex = 99;
@@ -112,6 +114,87 @@ internal static class Program
         bool bezelMatch = (bool)add.Invoke(boxed, new object[] { new[] { mismatch }, native, matchingBezel });
         Check("bezel-compensated mode is detected", bezelMatch && ((AMD_SLS_CONFIG)boxed).SLSEnabledDisplayTargets.Count == 2);
         return _failures;
+    }
+
+    private static void TestDisplayDetectionRefresh()
+    {
+        MethodInfo combine = typeof(ProfileItem).GetMethod("CombineConnectedIdentifiers", BindingFlags.Static | BindingFlags.NonPublic);
+        List<string>[] sources =
+        {
+            new List<string> { "nvidia", "shared" },
+            new List<string> { "amd", "shared" },
+            new List<string>(),
+            new List<string> { "windows" }
+        };
+        List<string> combined = (List<string>)combine.Invoke(null, new object[] { sources });
+        Check("connected discovery preserves all sources, duplicates, and sorted order",
+            combined.SequenceEqual(new[] { "amd", "nvidia", "shared", "shared", "windows" }));
+        sources[2] = null;
+        Check("failed connected discovery is not treated as a complete snapshot",
+            combine.Invoke(null, new object[] { sources }) == null);
+
+        MethodInfo refresh = typeof(ProfileRepository).GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+            .Single(method => method.Name == "RefreshDisplayState" && method.GetParameters().Length == 3);
+        FieldInfo connectedField = typeof(ProfileRepository).GetField("_connectedDisplayIdentifiers", BindingFlags.Static | BindingFlags.NonPublic);
+        List<string> original = (List<string>)connectedField.GetValue(null);
+        ProfileItem profile = (ProfileItem)RuntimeHelpers.GetUninitializedObject(typeof(ProfileItem));
+        int discoveries = 0;
+        bool captureSucceeded = true;
+        List<string> captured = combined;
+        Func<(bool Success, ProfileItem Profile, List<string> Identifiers)> capture = () => (captureSucceeded, profile, captured);
+        Func<List<string>> discover = () =>
+        {
+            discoveries++;
+            return new List<string> { "fallback" };
+        };
+
+        (bool Success, ProfileItem Profile) Run()
+        {
+            object[] arguments = { capture, discover, null };
+            bool succeeded = (bool)refresh.Invoke(null, arguments);
+            return (succeeded, (ProfileItem)arguments[2]);
+        }
+
+        try
+        {
+            var result = Run();
+            Check("successful display refresh reuses discovery from the same capture",
+                result.Success && ReferenceEquals(result.Profile, profile) && discoveries == 0 &&
+                ((List<string>)connectedField.GetValue(null)).SequenceEqual(combined));
+
+            captured = new List<string> { "new-monitor" };
+            result = Run();
+            Check("a later display refresh uses its own new discovery",
+                result.Success && discoveries == 0 &&
+                ((List<string>)connectedField.GetValue(null)).SequenceEqual(captured));
+
+            captured = null;
+            result = Run();
+            Check("incomplete discovery falls back without losing a successful active profile",
+                result.Success && ReferenceEquals(result.Profile, profile) && discoveries == 1 &&
+                ((List<string>)connectedField.GetValue(null)).SequenceEqual(new[] { "fallback" }));
+
+            captured = combined;
+            captureSucceeded = false;
+            result = Run();
+            Check("failed active capture uses independent discovery instead of partial results",
+                !result.Success && discoveries == 2 &&
+                ((List<string>)connectedField.GetValue(null)).SequenceEqual(new[] { "fallback" }));
+        }
+        finally
+        {
+            connectedField.SetValue(null, original);
+        }
+    }
+
+    private static void TestWindowsDisplayCacheInvalidation()
+    {
+        WinLibrary library = (WinLibrary)RuntimeHelpers.GetUninitializedObject(typeof(WinLibrary));
+        FieldInfo active = typeof(WinLibrary).GetField("_activeDisplayConfig", BindingFlags.Instance | BindingFlags.NonPublic);
+        MethodInfo invalidate = typeof(WinLibrary).GetMethod("InvalidateActiveConfig", BindingFlags.Instance | BindingFlags.NonPublic);
+        active.SetValue(library, new WINDOWS_DISPLAY_CONFIG());
+        invalidate.Invoke(library, null);
+        Check("Windows configuration cache can be invalidated after a layout change", active.GetValue(library) == null);
     }
 
     private static void TestConfigurationOnlyPresentation()

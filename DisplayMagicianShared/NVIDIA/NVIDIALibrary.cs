@@ -1355,13 +1355,19 @@ namespace DisplayMagicianShared.NVIDIA
             return myDefaultConfig;
         }
 
-        public bool UpdateActiveConfig()
+        public bool UpdateActiveConfig() => UpdateActiveConfig(out _, collectConnectedIdentifiers: false);
+
+        internal bool UpdateActiveConfig(out List<string> connectedIdentifiers, bool collectConnectedIdentifiers)
         {
+            connectedIdentifiers = null;
             SharedLogger.logger.Trace($"NVIDIALibrary/UpdateActiveConfig: Updating the currently active config");
             try
             {
                 _activeDisplayConfig = GetActiveConfig();
-                _allConnectedDisplayIdentifiers = GetAllConnectedDisplayIdentifiers(out bool failure);
+                List<string> connected = GetAllConnectedDisplayIdentifiers(out bool failure);
+                _allConnectedDisplayIdentifiers = connected;
+                if (collectConnectedIdentifiers && !failure)
+                    connectedIdentifiers = new List<string>(connected);
             }
             catch (Exception ex)
             {
@@ -3753,9 +3759,10 @@ namespace DisplayMagicianShared.NVIDIA
         public List<string> GetAllConnectedDisplayIdentifiers(out bool failure)
         {
             SharedLogger.logger.Trace($"NVIDIALibrary/GetAllConnectedDisplayIdentifiers: Getting all the display identifiers that can possibly be used");
-            _allConnectedDisplayIdentifiers = GetSomeDisplayIdentifiers(out failure, true);
+            List<string> connected = GetSomeDisplayIdentifiers(out failure, true);
+            _allConnectedDisplayIdentifiers = connected;
 
-            return _allConnectedDisplayIdentifiers;
+            return connected;
         }
 
         private List<string> GetSomeDisplayIdentifiers(out bool failure, bool allDisplays = true)
