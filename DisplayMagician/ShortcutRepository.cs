@@ -1017,7 +1017,7 @@ namespace DisplayMagician
                 }
             }
 
-            DisplayApplyFailureAction AskDisplayApplyFailureAction(bool timedOut, int timeoutSeconds)
+            DisplayApplyFailureAction AskDisplayApplyFailureAction(ApplyProfileResult result)
             {
                 if (cancelToken.IsCancellationRequested)
                     return DisplayApplyFailureAction.Cancel;
@@ -1026,7 +1026,7 @@ namespace DisplayMagician
                 {
                     if (myMainForm == null || myMainForm.IsDisposed)
                     {
-                        using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(displayProfile.Name, timedOut, timeoutSeconds))
+                        using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(displayProfile.Name, result))
                         {
                             failureForm.ShowDialog();
                             return failureForm.SelectedAction;
@@ -1035,7 +1035,7 @@ namespace DisplayMagician
 
                     if (!myMainForm.InvokeRequired)
                     {
-                        using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(displayProfile.Name, timedOut, timeoutSeconds))
+                        using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(displayProfile.Name, result))
                         {
                             failureForm.ShowDialog(myMainForm);
                             return failureForm.SelectedAction;
@@ -1047,7 +1047,7 @@ namespace DisplayMagician
                     {
                         try
                         {
-                            using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(displayProfile.Name, timedOut, timeoutSeconds))
+                            using (DisplayApplyFailureForm failureForm = new DisplayApplyFailureForm(displayProfile.Name, result))
                             {
                                 failureForm.ShowDialog(myMainForm);
                                 dialogResult.TrySetResult(failureForm.SelectedAction);
@@ -1170,33 +1170,22 @@ namespace DisplayMagician
                 }
             }
 
-            bool changeLayout = changeDisplay && !rollbackProfile.Equals(displayProfile);
-            if (changeDisplay && (changeLayout || !Wallpaper.Matches(displayProfile.WallpaperConfiguration, rollbackProfile.WallpaperConfiguration)))
+            if (changeDisplay)
             {
-                int timeout = Math.Clamp(Program.AppProgramSettings.DisplayProfileWaitSecs, 5, 120);
                 while (!cancelToken.IsCancellationRequested)
                 {
                     bool restorePreviousAttempt = restoreDisplay;
                     restoreDisplay = true;
                     SetTrayText(myMainForm, "DisplayMagician (Changing displays)");
-                    Task<ApplyProfileResult> apply = Task.Run(() => displayOperation.Apply(displayProfile, cancelToken, changeLayout, applyWallpaper));
-                    bool timedOut = !apply.Wait(TimeSpan.FromSeconds(timeout));
-                    DisplayApplyFailureAction action = DisplayApplyFailureAction.Retry;
-                    if (timedOut)
-                    {
-                        logger.Warn($"ShortcutRepository/RunShortcut: Display profile {displayProfile.Name} is still applying after {timeout} seconds.");
-                        SetTrayText(myMainForm, "DisplayMagician (Display change still running)");
-                        action = AskDisplayApplyFailureAction(true, timeout);
-                    }
-
+                    Task<ApplyProfileResult> apply = Task.Run(() => displayOperation.ApplyRequestedProfile(displayProfile, cancelToken, applyWallpaper));
                     // Keep the reservation until the native operation has returned, even after cancellation.
-                    ApplyProfileResult result = apply.GetAwaiter().GetResult();
+                    ApplyProfileResult result = Program.WaitForDisplayProfileApplyAsync(apply, displayProfile.Name).GetAwaiter().GetResult();
                     if (result == ApplyProfileResult.AdapterUnavailable)
                         restoreDisplay = restorePreviousAttempt;
-                    if (cancelToken.IsCancellationRequested || (timedOut && action == DisplayApplyFailureAction.Cancel))
+                    if (cancelToken.IsCancellationRequested || result == ApplyProfileResult.Cancelled)
                         return RunShortcutResult.Cancelled;
 
-                    if (ProfileRepository.IsLayoutApplied(result) && (!timedOut || action == DisplayApplyFailureAction.Retry))
+                    if (ProfileRepository.IsLayoutApplied(result))
                     {
                         string warning = ProfileRepository.GetApplyWarning(result);
                         if (warning != null)
@@ -1206,23 +1195,16 @@ namespace DisplayMagician
                         break;
                     }
 
-                    if (result == ApplyProfileResult.AdapterUnavailable && !timedOut)
-                    {
-                        if (!AskToContinue($"{ProfileRepository.DisplayAdapterUnavailableMessage} Run the shortcut without applying the display profile?", "Display Layout Unavailable"))
-                            return RunShortcutResult.Cancelled;
-                        action = DisplayApplyFailureAction.RunWithoutChangingDisplays;
-                    }
-                    else if (!timedOut)
-                        action = AskDisplayApplyFailureAction(false, timeout);
+                    logger.Warn($"ShortcutRepository/RunShortcut: Applying display profile '{displayProfile.Name}' for '{shortcutToUse.Name}' returned {result}.");
+                    DisplayApplyFailureAction action = AskDisplayApplyFailureAction(result);
                     if (action == DisplayApplyFailureAction.Cancel)
                         return RunShortcutResult.Cancelled;
                     if (action == DisplayApplyFailureAction.Retry)
                         continue;
 
-                    if (!restoreDisplay || RestoreOriginalDisplayProfile())
-                        restoreDisplay = false;
-                    else if (!AskToContinue("DisplayMagician could not restore the original display layout. Run the shortcut anyway?", "Display Restore Failed"))
-                        return RunShortcutResult.Cancelled;
+                    // Continue with the actual layout, without undoing changes from this attempt.
+                    restoreDisplay = restoreDisplay && shortcutToUse.DisplayPermanence == ShortcutPermanence.Temporary;
+                    restoreDisplayForFailedLaunch = isSteamBigPicture && !restoreDisplay && result != ApplyProfileResult.AdapterUnavailable;
                     break;
                 }
             }

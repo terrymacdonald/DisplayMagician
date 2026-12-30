@@ -1343,6 +1343,13 @@ namespace DisplayMagicianShared
                 return ApplyProfileCore(profile, cancellationToken, applyLayout, applyWallpaper);
             }
 
+            // Share the already-active checks without acquiring another display-operation reservation.
+            public ApplyProfileResult ApplyRequestedProfile(ProfileItem profile, CancellationToken cancellationToken = default, bool applyWallpaper = true)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return ApplyRequestedProfileCore(this, profile, cancellationToken, applyWallpaper);
+            }
+
             // Release on the thread that acquired the reservation, after all native work returns.
             public void Dispose()
             {
@@ -1407,14 +1414,20 @@ namespace DisplayMagicianShared
             using DisplayOperation operation = TryBeginDisplayOperation();
             if (operation == null)
                 return ApplyProfileResult.Busy;
+            return operation.ApplyRequestedProfile(profile, cancellationToken);
+        }
+
+        private static ApplyProfileResult ApplyRequestedProfileCore(DisplayOperation operation, ProfileItem profile,
+            CancellationToken cancellationToken, bool applyWallpaper)
+        {
             if (profile == null)
             {
-                SharedLogger.logger.Error("ProfileRepository/ApplyProfile: The requested display profile is null.");
+                SharedLogger.logger.Error("ProfileRepository/ApplyRequestedProfileCore: The requested display profile is null.");
                 return ApplyProfileResult.Error;
             }
             if (!profile.HasUsableSavedConfiguration(out string configurationError))
             {
-                SharedLogger.logger.Warn($"ProfileRepository/ApplyProfile: Cannot apply profile '{profile.Name}' ({profile.UUID}): {configurationError}");
+                SharedLogger.logger.Warn($"ProfileRepository/ApplyRequestedProfileCore: Cannot apply profile '{profile.Name}' ({profile.UUID}): {configurationError}");
                 return ApplyProfileResult.Error;
             }
 
@@ -1426,18 +1439,18 @@ namespace DisplayMagicianShared
             bool captured = current.CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback: true)
                 && current.HasUsableSavedConfiguration(out _);
             if (!captured)
-                SharedLogger.logger.Warn($"ProfileRepository/ApplyProfile: Could not capture the current display configuration before applying '{profile.Name}'; continuing with the requested profile.");
+                SharedLogger.logger.Warn($"ProfileRepository/ApplyRequestedProfileCore: Could not capture the current display configuration before applying '{profile.Name}'; continuing with the requested profile.");
             bool changeLayout = !captured || !profile.Equals(current);
             bool changeWallpaper = !captured || !Wallpaper.Matches(profile.WallpaperConfiguration, current.WallpaperConfiguration);
             if (cancellationToken.IsCancellationRequested)
                 return ApplyProfileResult.Cancelled;
             if (!changeLayout && !changeWallpaper)
             {
-                SharedLogger.logger.Info($"ProfileRepository/ApplyProfile: Profile '{profile.Name}' is already active.");
+                SharedLogger.logger.Info($"ProfileRepository/ApplyRequestedProfileCore: Profile '{profile.Name}' is already active.");
                 return ApplyProfileResult.Successful;
             }
 
-            return operation.Apply(profile, cancellationToken, changeLayout);
+            return operation.Apply(profile, cancellationToken, changeLayout, applyWallpaper);
         }
 
         private static ApplyProfileResult ApplyProfileCore(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout, bool applyWallpaper)

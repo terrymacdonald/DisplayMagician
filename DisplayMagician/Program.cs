@@ -1397,16 +1397,35 @@ namespace DisplayMagician {
             }
 
             CancellationTokenSource cancellation = null;
-            bool reportedDelay = false;
             try
             {
                 cancellation = BeginActiveOperationCancellation();
                 CancellationToken token = cancellation.Token;
                 Task<ApplyProfileResult> apply = Task.Run(() => ProfileRepository.ApplyProfile(profile, token));
+                return await WaitForDisplayProfileApplyAsync(apply, profile.Name).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, $"Program/ApplyProfileTaskAsync: Could not complete display change for {profile.Name}.");
+                return ApplyProfileResult.Error;
+            }
+            finally
+            {
+                if (cancellation != null)
+                    CompleteActiveOperationCancellation(cancellation);
+                AppBackgroundTaskSemaphoreSlim.Release();
+            }
+        }
+
+        internal static async Task<ApplyProfileResult> WaitForDisplayProfileApplyAsync(Task<ApplyProfileResult> apply, string profileName)
+        {
+            bool reportedDelay = false;
+            try
+            {
                 if (await Task.WhenAny(apply, Task.Delay(TimeSpan.FromSeconds(120))).ConfigureAwait(false) != apply)
                 {
                     reportedDelay = true;
-                    logger.Warn($"Program/ApplyProfileTaskAsync: The display change for {profile.Name} is still running.");
+                    logger.Warn($"Program/WaitForDisplayProfileApplyAsync: The display change for {profileName} is still running.");
                     UpdateProfileOperationText("DisplayMagician (Display change still running)");
                 }
 
@@ -1415,18 +1434,10 @@ namespace DisplayMagician {
                     UpdateProfileOperationText($"DisplayMagician ({ProfileRepository.CurrentProfile?.Name})");
                 return result;
             }
-            catch (Exception ex)
-            {
-                logger.Error(ex, $"Program/ApplyProfileTaskAsync: Could not complete display change for {profile.Name}.");
-                if (reportedDelay)
-                    UpdateProfileOperationText("DisplayMagician");
-                return ApplyProfileResult.Error;
-            }
             finally
             {
-                if (cancellation != null)
-                    CompleteActiveOperationCancellation(cancellation);
-                AppBackgroundTaskSemaphoreSlim.Release();
+                if (reportedDelay && !apply.IsCompletedSuccessfully)
+                    UpdateProfileOperationText("DisplayMagician");
             }
         }
 

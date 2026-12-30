@@ -1459,16 +1459,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The Name values don't equal each other");
                 return false;
             }
-            if (NativeResolutionWidth != other.NativeResolutionWidth)
-            {
-                SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The NativeResolutionWidth values don't equal each other");
-                return false;
-            }
-            if (NativeResolutionHeight != other.NativeResolutionHeight)
-            {
-                SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The NativeResolutionHeight values don't equal each other");
-                return false;
-            }
+            // Native dimensions are monitor metadata and may be unavailable; Windows verifies the requested resolution.
             if (PixelClock != other.PixelClock)
             {
                 SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The PixelClock values don't equal each other");
@@ -1622,7 +1613,7 @@ namespace DisplayMagicianShared.AMD
         {
             return HashCode.Combine(
                 HashCode.Combine(ConnectorType, Type, EDID, ManufacturerID, Name),
-                HashCode.Combine(NativeResolutionWidth, NativeResolutionHeight, PixelClock, RefreshRate, ScanType),
+                HashCode.Combine(PixelClock, RefreshRate, ScanType),
                 HashCode.Combine(UniqueID, IsSupportedColorDepth, IsSupportedColorDepth ? ColorDepth : 0, CustomColorInfo, IsSupportedFreeSync),
                 HashCode.Combine(IsSupportedFreeSync && IsEnabledFreeSync, IsSupportedGPUScaling, IsSupportedGPUScaling && IsEnabledGPUScaling,
                     IsSupportedIntegerScaling, IsSupportedIntegerScaling && IsEnabledIntegerScaling),
@@ -1694,16 +1685,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_DISPLAY/Equals: The Name values don't equal each other");
                 return false;
             }
-            if (NativeResolutionWidth  != other.NativeResolutionWidth)
-            {
-                SharedLogger.logger.Trace($"AMD_DISPLAY/Equals: The NativeResolutionWidth values don't equal each other");
-                return false;
-            }
-            if (NativeResolutionHeight != other.NativeResolutionHeight)
-            {
-                SharedLogger.logger.Trace($"AMD_DISPLAY/Equals: The NativeResolutionHeight values don't equal each other");
-                return false;
-            }
+            // Native dimensions are monitor metadata and may be unavailable; Windows verifies the requested resolution.
             if (PixelClock != other.PixelClock)
             {
                 SharedLogger.logger.Trace($"AMD_DISPLAY/Equals: The PixelClock values don't equal each other");
@@ -1731,7 +1713,7 @@ namespace DisplayMagicianShared.AMD
         {
             return HashCode.Combine(
                 HashCode.Combine(ConnectorType, Type, EDID, ManufacturerID, Name),
-                HashCode.Combine(NativeResolutionWidth, NativeResolutionHeight, PixelClock, RefreshRate, ScanType),
+                HashCode.Combine(PixelClock, RefreshRate, ScanType),
                 UniqueID);
         }
         public static bool operator ==(AMD_DISPLAY lhs, AMD_DISPLAY rhs) => lhs.Equals(rhs);
