@@ -1986,9 +1986,9 @@ namespace DisplayMagicianShared.Windows
             bool displayConfigPassedValidation = false;
             bool displayConfigAppliedSuccessfully = false;
 
-            // Get the all possible windows display configs
-            SharedLogger.logger.Trace($"WinLibrary/SetActiveConfig: Generating a list of all the current display configs");
-            WINDOWS_DISPLAY_CONFIG allWindowsDisplayConfig = GetWindowsDisplayConfig(QDC.QDC_ALL_PATHS);
+            // Preserve the DPI-awareness transitions previously performed by the all-paths read.
+            CCDImport.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            CCDImport.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT.DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED);
 
             SharedLogger.logger.Trace($"WinLibrary/SetActiveConfig: Checking whether the display configuration contains a cloned display.");
             if (displayConfig.IsCloned)

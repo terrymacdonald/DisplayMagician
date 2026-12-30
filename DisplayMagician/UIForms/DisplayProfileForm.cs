@@ -122,6 +122,7 @@ namespace DisplayMagician.UIForms
             btn_apply.Enabled = false;
             btn_apply.Update();
             cms_profiles.Items[0].Enabled = false;
+            bool selectedProfileConfirmedActive = false;
 
             try
             {
@@ -133,12 +134,15 @@ namespace DisplayMagician.UIForms
                         logger.Trace($"DisplayProfileForm/Apply_Click: The Profile {requestedProfile.Name} was successfully applied. Waiting 0.5 sec for the display to settle after the change.");
                         await Task.Delay(500);
                         logger.Trace($"DisplayProfileForm/Apply_Click: Changing the selected profile in the imagelistview to Profile {requestedProfile.Name}.");
-                        ChangeSelectedProfile(requestedProfile);
+                        selectedProfileConfirmedActive = ChangeSelectedProfile(requestedProfile);
                         MainForm myMainForm = Program.AppMainForm;
                         myMainForm.UpdateNotifyIconText($"DisplayMagician ({ProfileRepository.CurrentProfile?.Name})");
                         string warning = ProfileRepository.GetApplyWarning(result);
                         if (warning != null)
+                        {
+                            selectedProfileConfirmedActive = false;
                             MessageBox.Show(this, warning, "Display Profile Applied With Warnings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
                         return;
                     }
 
@@ -170,7 +174,9 @@ namespace DisplayMagician.UIForms
             finally
             {
                 btn_apply.Enabled = true;
-                if (_selectedProfile != null && _selectedProfile.HasUsableSavedConfiguration(out _) && !ProfileRepository.RecheckIsActiveProfile(_selectedProfile))
+                if (!(selectedProfileConfirmedActive && ReferenceEquals(_selectedProfile, requestedProfile)
+                    && !ProfileRepository.UserChangingProfiles && ProfileRepository.IsActiveProfile(_selectedProfile))
+                    && _selectedProfile != null && _selectedProfile.HasUsableSavedConfiguration(out _) && !ProfileRepository.RecheckIsActiveProfile(_selectedProfile))
                     cms_profiles.Items[0].Enabled = true;
             }
         }
@@ -460,8 +466,9 @@ namespace DisplayMagician.UIForms
         }
 
 
-        private void ChangeSelectedProfile(ProfileItem profile)
+        private bool ChangeSelectedProfile(ProfileItem profile, ProfileItem refreshedProfile = null)
         {
+            bool confirmedActive = false;
             bool isSavedProfile = ProfileRepository.ContainsProfile(profile.UUID);
             if (!isSavedProfile && profile.WallpaperConfiguration.WallpaperSettings == null)
                 profile.WallpaperConfiguration.WallpaperSettings = Wallpaper.CaptureCurrentWallpaperConfig().WallpaperSettings;
@@ -551,8 +558,13 @@ namespace DisplayMagician.UIForms
                 {
                     // Use the cached active profile first. Only query the display APIs when the cache
                     // says this profile is already active, because that is the only case where we hide Apply.
-                    if (ProfileRepository.IsActiveProfile(_selectedProfile) && ProfileRepository.RecheckIsActiveProfile(_selectedProfile))
+                    bool currentLayoutFresh = refreshedProfile != null && !ProfileRepository.UserChangingProfiles
+                        && ReferenceEquals(refreshedProfile, ProfileRepository.GetActiveProfile());
+                    if (ProfileRepository.IsActiveProfile(_selectedProfile) && (currentLayoutFresh
+                        ? ProfileRepository.IsActiveProfileWithWallpaper(_selectedProfile)
+                        : ProfileRepository.RecheckIsActiveProfile(_selectedProfile)))
                     {
+                        confirmedActive = true;
                         btn_apply.Visible = false;
                         lbl_profile_shown_subtitle.Text = Properties.Resources.CurrentProfile;
                         lbl_profile_shown_subtitle.Visible = true;
@@ -596,7 +608,7 @@ namespace DisplayMagician.UIForms
             dv_profile.Profile = profile;
             dv_profile.Refresh();
 
-
+            return confirmedActive;
         }
 
 
@@ -774,17 +786,17 @@ namespace DisplayMagician.UIForms
 
             ProfileRepository.RefreshDisplayDetectionState();
             // Reload the profiles in case we swapped to another program to change it
-            ProfileRepository.UpdateActiveProfile();
-            RefreshCurrentView();
+            ProfileRepository.TryUpdateActiveProfile(out ProfileItem refreshedProfile);
+            RefreshCurrentView(refreshedProfile);
         }
 
-        public void RefreshCurrentView()
+        public void RefreshCurrentView(ProfileItem refreshedProfile = null)
         {
             // Both the display change timer and View Current have already refreshed the repository.
             if (!btn_view_current.CanSelect || ProfileRepository.GetActiveProfile() is not ProfileItem activeProfile)
                 return;
 
-            ChangeSelectedProfile(activeProfile);
+            ChangeSelectedProfile(activeProfile, refreshedProfile);
             RefreshDisplayProfileUI();
         }
 

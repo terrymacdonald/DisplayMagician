@@ -923,14 +923,14 @@ namespace DisplayMagician.UIForms
                 return;
 
             ProfileRepository.RefreshDisplayDetectionState();
-            ProfileRepository.UpdateActiveProfile();
-            RefreshNotifyIconMenus();
+            ProfileRepository.TryUpdateActiveProfile(out ProfileItem refreshedProfile);
 
             foreach (DisplayProfileForm profileForm in OwnedForms.OfType<DisplayProfileForm>())
             {
                 if (profileForm.Visible && !profileForm.IsDisposed)
-                    profileForm.RefreshCurrentView();
+                    profileForm.RefreshCurrentView(refreshedProfile);
             }
+            RefreshNotifyIconMenus();
         }
 
         protected override void WndProc(ref Message m)

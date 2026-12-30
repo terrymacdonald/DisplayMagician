@@ -2,12 +2,16 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Windows.Forms;
 using DisplayMagician;
 using DisplayMagician.UIForms;
 using DisplayMagicianShared;
 using DisplayMagicianShared.AMD;
+using DisplayMagicianShared.Intel;
+using DisplayMagicianShared.NVIDIA;
+using DisplayMagicianShared.Windows;
 using Newtonsoft.Json.Linq;
 
 internal static class Program
@@ -37,6 +41,7 @@ internal static class Program
     {
         TestDisplayProfileStepDelay();
         TestDisplayProfileTimingLog();
+        TestShortcutDisplaySnapshot();
         AMD_SLSMAP_CONFIG saved = CreateMap();
         AMD_SLSMAP_CONFIG current = CreateMap();
         current.SLSMap.AdapterIndex = 99;
@@ -220,5 +225,117 @@ internal static class Program
         {
             SharedLogger.logger = previousLogger;
         }
+    }
+
+    private static void TestShortcutDisplaySnapshot()
+    {
+        ProfileItem profile = (ProfileItem)RuntimeHelpers.GetUninitializedObject(typeof(ProfileItem));
+        profile.Name = "Snapshot test";
+        profile.NVIDIADisplayConfig = new NVIDIA_DISPLAY_CONFIG();
+        profile.AMDDisplayConfig = new AMD_DISPLAY_CONFIG();
+        profile.IntelDisplayConfig = new INTEL_DISPLAY_CONFIG();
+        profile.WindowsDisplayConfig = new WINDOWS_DISPLAY_CONFIG
+        {
+            DisplayConfigPaths = new DISPLAYCONFIG_PATH_INFO[1]
+        };
+        profile.WallpaperConfiguration = new WallpaperConfig { WallpaperMode = Wallpaper.Mode.DoNothing };
+
+        MethodInfo core = typeof(ProfileRepository).GetMethod("ApplyRequestedProfileCore", BindingFlags.Static | BindingFlags.NonPublic);
+        int captures = 0;
+        int applies = 0;
+        bool captureSucceeded = true;
+        bool allowedFallback = false;
+        bool capturedWallpaper = false;
+        bool appliedLayout = false;
+        bool appliedWallpaper = false;
+        ProfileItem current = profile;
+        CancellationTokenSource cancelDuringCapture = null;
+        Func<bool, bool, (ProfileItem Profile, bool Captured)> capture = (wallpaper, fallback) =>
+        {
+            captures++;
+            capturedWallpaper = wallpaper;
+            allowedFallback = fallback;
+            cancelDuringCapture?.Cancel();
+            return (current, captureSucceeded);
+        };
+        Func<ProfileItem, CancellationToken, bool, bool, int, ApplyProfileResult> apply = (requested, token, layout, wallpaper, delay) =>
+        {
+            applies++;
+            appliedLayout = layout;
+            appliedWallpaper = wallpaper;
+            return ApplyProfileResult.Successful;
+        };
+
+        (ApplyProfileResult Result, ProfileItem Rollback, bool CaptureFailed, bool ApplicationStarted) Run(bool rollback, bool requireWallpaper, CancellationToken token = default)
+        {
+            object[] arguments = { profile, token, true, 300, rollback, requireWallpaper, capture, apply, null, false, false };
+            ApplyProfileResult result = (ApplyProfileResult)core.Invoke(null, arguments);
+            return (result, (ProfileItem)arguments[8], (bool)arguments[9], (bool)arguments[10]);
+        }
+
+        var outcome = Run(true, true);
+        Check("shortcut uses one strict snapshot for rollback and an already-active comparison",
+            outcome.Result == ApplyProfileResult.Successful && ReferenceEquals(outcome.Rollback, profile)
+            && !outcome.CaptureFailed && !outcome.ApplicationStarted && captures == 1 && applies == 0 && !allowedFallback && !capturedWallpaper);
+        ProfileItem originalRollback = outcome.Rollback;
+
+        captureSucceeded = false;
+        outcome = Run(true, true);
+        Check("failed rollback snapshot prevents display application",
+            outcome.Result == ApplyProfileResult.Error && outcome.Rollback == null && outcome.CaptureFailed && !outcome.ApplicationStarted && applies == 0);
+
+        captureSucceeded = true;
+        profile.WallpaperConfiguration = new WallpaperConfig { WallpaperMode = Wallpaper.Mode.Apply };
+        outcome = Run(true, true);
+        Check("temporary shortcut does not change wallpaper when rollback wallpaper is unavailable",
+            outcome.Result == ApplyProfileResult.Successful && capturedWallpaper && !allowedFallback
+            && outcome.Rollback.WallpaperConfiguration.WallpaperMode == Wallpaper.Mode.DoNothing
+            && profile.WallpaperConfiguration.WallpaperMode == Wallpaper.Mode.Apply
+            && outcome.ApplicationStarted && applies == 1 && !appliedLayout && !appliedWallpaper);
+
+        outcome = Run(true, false);
+        Check("permanent shortcut can apply wallpaper when rollback wallpaper is unavailable",
+            outcome.Result == ApplyProfileResult.Successful && applies == 2 && appliedWallpaper);
+
+        captureSucceeded = false;
+        outcome = Run(false, false);
+        Check("ordinary application retains vendor fallback and proceeds after capture failure",
+            outcome.Result == ApplyProfileResult.Successful && allowedFallback && !outcome.CaptureFailed
+            && outcome.Rollback == null && applies == 3 && appliedLayout);
+
+        captureSucceeded = true;
+        profile.WallpaperConfiguration = new WallpaperConfig { WallpaperMode = Wallpaper.Mode.DoNothing };
+        MethodInfo clone = typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic);
+        current = (ProfileItem)clone.Invoke(profile, null);
+        NVIDIA_DISPLAY_CONFIG changedNvidia = current.NVIDIADisplayConfig;
+        changedNvidia.IsCloned = true;
+        current.NVIDIADisplayConfig = changedNvidia;
+        int beforeRetry = captures;
+        outcome = Run(false, false);
+        Check("retry captures the current layout again and preserves the original rollback",
+            outcome.Result == ApplyProfileResult.Successful && captures == beforeRetry + 1 && allowedFallback
+            && outcome.Rollback == null && ReferenceEquals(originalRollback, profile) && applies == 4 && appliedLayout);
+
+        WINDOWS_DISPLAY_CONFIG invalidWindows = current.WindowsDisplayConfig;
+        invalidWindows.DisplayConfigPaths = Array.Empty<DISPLAYCONFIG_PATH_INFO>();
+        current.WindowsDisplayConfig = invalidWindows;
+        outcome = Run(true, true);
+        Check("unusable rollback snapshot prevents display application",
+            outcome.Result == ApplyProfileResult.Error && outcome.CaptureFailed && outcome.Rollback == null && applies == 4);
+
+        current = profile;
+        using CancellationTokenSource duringCapture = new CancellationTokenSource();
+        cancelDuringCapture = duringCapture;
+        outcome = Run(true, true, duringCapture.Token);
+        cancelDuringCapture = null;
+        Check("cancellation during snapshot prevents display application",
+            outcome.Result == ApplyProfileResult.Cancelled && ReferenceEquals(outcome.Rollback, profile) && !outcome.ApplicationStarted && applies == 4);
+
+        using CancellationTokenSource cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        int previousCaptures = captures;
+        outcome = Run(true, true, cancellation.Token);
+        Check("cancelled shortcut does not capture or apply a display profile",
+            outcome.Result == ApplyProfileResult.Cancelled && captures == previousCaptures && applies == 4);
     }
 }

@@ -602,8 +602,11 @@ namespace DisplayMagicianShared
 
         public static void UpdateActiveProfile() => TryUpdateActiveProfile();
 
-        private static bool TryUpdateActiveProfile()
+        public static bool TryUpdateActiveProfile() => TryUpdateActiveProfile(out _);
+
+        public static bool TryUpdateActiveProfile(out ProfileItem refreshedProfile)
         {
+            refreshedProfile = null;
             ProfileItem profile = new ProfileItem();
             if (!profile.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false))
             {
@@ -617,12 +620,14 @@ namespace DisplayMagicianShared
                 if (saved != null)
                 {
                     _currentProfile = saved;
+                    refreshedProfile = saved;
                     SharedLogger.logger.Debug($"ProfileRepository/UpdateActiveProfile: The profile '{saved.Name}' is currently active.");
                     return true;
                 }
             }
 
             _currentProfile = profile;
+            refreshedProfile = profile;
             return true;
         }
 
@@ -672,7 +677,12 @@ namespace DisplayMagicianShared
             }
 
             SharedLogger.logger.Trace($"ProfileRepository/RecheckIsActiveProfile: Refreshing the current display settings before checking whether profile {profile.Name} is active.");
-            return TryUpdateActiveProfile() && IsActiveProfile(profile)
+            return TryUpdateActiveProfile() && IsActiveProfileWithWallpaper(profile);
+        }
+
+        public static bool IsActiveProfileWithWallpaper(ProfileItem profile)
+        {
+            return IsActiveProfile(profile)
                 && (profile.WallpaperConfiguration?.WallpaperMode != Wallpaper.Mode.Apply
                     || Wallpaper.Matches(profile.WallpaperConfiguration, Wallpaper.CaptureCurrentWallpaperConfig()));
         }
@@ -1363,13 +1373,28 @@ namespace DisplayMagicianShared
                 => ApplyRequestedProfile(profile, cancellationToken, applyWallpaper, DefaultDisplayProfileStepDelayMs);
 
             public ApplyProfileResult ApplyRequestedProfile(ProfileItem profile, CancellationToken cancellationToken, bool applyWallpaper, int delayInMs)
+                => ApplyRequestedProfile(profile, cancellationToken, applyWallpaper, delayInMs, false, false, out _, out _, out _);
+
+            public ApplyProfileResult ApplyRequestedProfileWithRollback(ProfileItem profile, CancellationToken cancellationToken,
+                bool requireWallpaperRollback, int delayInMs, out ProfileItem rollbackProfile, out bool rollbackCaptureFailed, out bool applicationStarted)
+                => ApplyRequestedProfile(profile, cancellationToken, true, delayInMs, true, requireWallpaperRollback,
+                    out rollbackProfile, out rollbackCaptureFailed, out applicationStarted);
+
+            private ApplyProfileResult ApplyRequestedProfile(ProfileItem profile, CancellationToken cancellationToken, bool applyWallpaper,
+                int delayInMs, bool captureRollback, bool requireWallpaperRollback, out ProfileItem rollbackProfile, out bool rollbackCaptureFailed,
+                out bool applicationStarted)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 Stopwatch timer = Stopwatch.StartNew();
                 ApplyProfileResult? result = null;
+                rollbackProfile = null;
+                rollbackCaptureFailed = false;
+                applicationStarted = false;
                 try
                 {
-                    result = ApplyRequestedProfileCore(this, profile, cancellationToken, applyWallpaper, delayInMs);
+                    result = ApplyRequestedProfileCore(profile, cancellationToken, applyWallpaper, delayInMs,
+                        captureRollback, requireWallpaperRollback, CaptureCurrentProfile, Apply,
+                        out rollbackProfile, out rollbackCaptureFailed, out applicationStarted);
                     return result.Value;
                 }
                 finally
@@ -1448,9 +1473,21 @@ namespace DisplayMagicianShared
             return operation.ApplyRequestedProfile(profile, cancellationToken, true, delayInMs);
         }
 
-        private static ApplyProfileResult ApplyRequestedProfileCore(DisplayOperation operation, ProfileItem profile,
-            CancellationToken cancellationToken, bool applyWallpaper, int delayInMs)
+        private static (ProfileItem Profile, bool Captured) CaptureCurrentProfile(bool captureWallpaper, bool allowVendorFallback)
         {
+            ProfileItem current = new ProfileItem();
+            return (current, current.CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback));
+        }
+
+        private static ApplyProfileResult ApplyRequestedProfileCore(ProfileItem profile,
+            CancellationToken cancellationToken, bool applyWallpaper, int delayInMs, bool captureRollback, bool requireWallpaperRollback,
+            Func<bool, bool, (ProfileItem Profile, bool Captured)> captureCurrent,
+            Func<ProfileItem, CancellationToken, bool, bool, int, ApplyProfileResult> apply,
+            out ProfileItem rollbackProfile, out bool rollbackCaptureFailed, out bool applicationStarted)
+        {
+            rollbackProfile = null;
+            rollbackCaptureFailed = false;
+            applicationStarted = false;
             if (delayInMs < 0 || delayInMs > MaxDisplayProfileStepDelayMs)
             {
                 SharedLogger.logger.Error($"ProfileRepository/ApplyRequestedProfileCore: Invalid display profile step delay {delayInMs} ms.");
@@ -1471,13 +1508,33 @@ namespace DisplayMagicianShared
                 return ApplyProfileResult.Cancelled;
 
             bool captureWallpaper = profile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
-            ProfileItem current = new ProfileItem();
             Stopwatch captureTimer = Stopwatch.StartNew();
-            bool captured = current.CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback: true)
-                && current.HasUsableSavedConfiguration(out _);
+            (ProfileItem current, bool captured) = captureCurrent(captureWallpaper, !captureRollback);
+            captured = captured && current != null && current.HasUsableSavedConfiguration(out _);
             SharedLogger.logger.Debug($"ProfileRepository/ApplyRequestedProfileCore: Initial capture for '{profile.Name}' took {captureTimer.ElapsedMilliseconds} ms (success={captured}).");
             if (!captured)
+            {
+                if (captureRollback)
+                {
+                    rollbackCaptureFailed = true;
+                    SharedLogger.logger.Warn($"ProfileRepository/ApplyRequestedProfileCore: Could not capture a rollback configuration before applying '{profile.Name}'.");
+                    return ApplyProfileResult.Error;
+                }
                 SharedLogger.logger.Warn($"ProfileRepository/ApplyRequestedProfileCore: Could not capture the current display configuration before applying '{profile.Name}'; continuing with the requested profile.");
+            }
+            else if (captureRollback)
+            {
+                if (captureWallpaper && current.WallpaperConfiguration?.WallpaperSettings == null)
+                {
+                    rollbackProfile = current.WithWallpaper(new WallpaperConfig { WallpaperMode = Wallpaper.Mode.DoNothing });
+                    if (requireWallpaperRollback)
+                        applyWallpaper = false;
+                }
+                else
+                {
+                    rollbackProfile = current;
+                }
+            }
             bool changeLayout = !captured || !profile.Equals(current);
             bool changeWallpaper = !captured || !Wallpaper.Matches(profile.WallpaperConfiguration, current.WallpaperConfiguration);
             if (cancellationToken.IsCancellationRequested)
@@ -1488,7 +1545,8 @@ namespace DisplayMagicianShared
                 return ApplyProfileResult.Successful;
             }
 
-            return operation.Apply(profile, cancellationToken, changeLayout, applyWallpaper, delayInMs);
+            applicationStarted = true;
+            return apply(profile, cancellationToken, changeLayout, applyWallpaper, delayInMs);
         }
 
         private static ApplyProfileResult ApplyProfileCore(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout, bool applyWallpaper, int delayInMs)

@@ -1141,23 +1141,6 @@ namespace DisplayMagician
             using ShortcutCleanup cleanup = new ShortcutCleanup(() => FinishShortcut(gameFinished: false));
 
             bool applyWallpaper = true;
-            if (changeDisplay)
-            {
-                rollbackProfile = new ProfileItem();
-                bool captureWallpaper = displayProfile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
-                if (!rollbackProfile.CreateProfileFromCurrentDisplaySettings(captureWallpaper) || !rollbackProfile.HasUsableSavedConfiguration(out _))
-                {
-                    if (!AskToContinue("The current display layout could not be saved for restoration. Run the shortcut without changing displays?", "Display Snapshot Failed"))
-                        return RunShortcutResult.Cancelled;
-                    changeDisplay = false;
-                }
-                else if (captureWallpaper && rollbackProfile.WallpaperConfiguration?.WallpaperSettings == null)
-                {
-                    rollbackProfile.WallpaperConfiguration = new WallpaperConfig { WallpaperMode = Wallpaper.Mode.DoNothing };
-                    applyWallpaper = shortcutToUse.DisplayPermanence != ShortcutPermanence.Temporary;
-                }
-            }
-
             bool changeAudio = AudioProfileRepository.CanAccessAudioSettings
                 && !string.Equals(shortcutToUse.AudioProfileUUID, AudioProfileItem.SkipAudioProfilesChangeUUID, StringComparison.OrdinalIgnoreCase);
             if (changeAudio)
@@ -1179,13 +1162,43 @@ namespace DisplayMagician
                     restoreDisplay = true;
                     SetTrayText(myMainForm, "DisplayMagician (Changing displays)");
                     int stepDelayMs = Program.AppProgramSettings.DisplayProfileStepDelayMs;
-                    Task<ApplyProfileResult> apply = Task.Run(() => displayOperation.ApplyRequestedProfile(displayProfile, cancelToken, applyWallpaper, stepDelayMs));
+                    bool rollbackCaptureFailed = false;
+                    bool applicationStarted = rollbackProfile != null;
+                    Task<ApplyProfileResult> apply = Task.Run(() =>
+                    {
+                        if (rollbackProfile == null)
+                            return displayOperation.ApplyRequestedProfileWithRollback(displayProfile, cancelToken,
+                                shortcutToUse.DisplayPermanence == ShortcutPermanence.Temporary, stepDelayMs,
+                                out rollbackProfile, out rollbackCaptureFailed, out applicationStarted);
+                        return displayOperation.ApplyRequestedProfile(displayProfile, cancelToken, applyWallpaper, stepDelayMs);
+                    });
                     // Keep the reservation until the native operation has returned, even after cancellation.
-                    ApplyProfileResult result = Program.WaitForDisplayProfileApplyAsync(apply, displayProfile.Name).GetAwaiter().GetResult();
+                    ApplyProfileResult result;
+                    try
+                    {
+                        result = Program.WaitForDisplayProfileApplyAsync(apply, displayProfile.Name).GetAwaiter().GetResult();
+                    }
+                    finally
+                    {
+                        if (rollbackProfile == null || !applicationStarted)
+                            restoreDisplay = restorePreviousAttempt;
+                    }
                     if (result == ApplyProfileResult.AdapterUnavailable)
                         restoreDisplay = restorePreviousAttempt;
                     if (cancelToken.IsCancellationRequested || result == ApplyProfileResult.Cancelled)
                         return RunShortcutResult.Cancelled;
+
+                    if (rollbackCaptureFailed)
+                    {
+                        if (!AskToContinue("The current display layout could not be saved for restoration. Run the shortcut without changing displays?", "Display Snapshot Failed"))
+                            return RunShortcutResult.Cancelled;
+                        changeDisplay = false;
+                        break;
+                    }
+
+                    if (displayProfile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply
+                        && rollbackProfile?.WallpaperConfiguration?.WallpaperSettings == null)
+                        applyWallpaper = shortcutToUse.DisplayPermanence != ShortcutPermanence.Temporary;
 
                     if (ProfileRepository.IsLayoutApplied(result))
                     {
