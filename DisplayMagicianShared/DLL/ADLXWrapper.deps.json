@@ -6,7 +6,7 @@
   "compilationOptions": {},
   "targets": {
     ".NETCoreApp,Version=v10.0": {
-      "ADLXWrapper/1.1.29": {
+      "ADLXWrapper/1.1.30": {
         "dependencies": {
           "ClangSharp": "23.1.5",
           "ClangSharp.Interop": "23.1.5",
@@ -93,7 +93,7 @@
     }
   },
   "libraries": {
-    "ADLXWrapper/1.1.29": {
+    "ADLXWrapper/1.1.30": {
       "type": "project",
       "serviceable": false,
       "sha512": ""

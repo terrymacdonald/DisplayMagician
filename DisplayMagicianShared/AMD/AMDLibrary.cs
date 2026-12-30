@@ -59,14 +59,29 @@ namespace DisplayMagicianShared.AMD
         {
             AMD_SLSMAP_CONFIG left = ForComparison();
             AMD_SLSMAP_CONFIG right = other.ForComparison();
-            return left.SLSMap == right.SLSMap &&
-                CollectionComparer.MultisetEquals(left.SLSTargets, right.SLSTargets) &&
-                CollectionComparer.MultisetEquals(left.NativeModes, right.NativeModes) &&
-                CollectionComparer.MultisetEquals(left.NativeModeOffsets, right.NativeModeOffsets) &&
-                CollectionComparer.MultisetEquals(left.BezelModes, right.BezelModes) &&
-                CollectionComparer.MultisetEquals(left.TransientModes, right.TransientModes) &&
-                CollectionComparer.MultisetEquals(left.SLSOffsets, right.SLSOffsets) &&
-                left.BezelModePercent == right.BezelModePercent;
+            if (left.SLSMap != right.SLSMap)
+            {
+                SharedLogger.logger.Trace($"AMD_SLSMAP_CONFIG/Equals: SLS map differs: grid {left.SLSMap.Grid.SLSGridRow}x{left.SLSMap.Grid.SLSGridColumn} vs {right.SLSMap.Grid.SLSGridRow}x{right.SLSMap.Grid.SLSGridColumn}, orientation {left.SLSMap.Orientation} vs {right.SLSMap.Orientation}, value {left.SLSMap.SLSMapValue} vs {right.SLSMap.SLSMapValue}.");
+                return false;
+            }
+            if (!CollectionComparer.MultisetEquals(left.SLSTargets, right.SLSTargets))
+            {
+                SharedLogger.logger.Trace($"AMD_SLSMAP_CONFIG/Equals: SLS target membership or layout differs (saved count {left.SLSTargets.Count}, current count {right.SLSTargets.Count}).");
+                SharedLogger.logger.Trace($"AMD_SLSMAP_CONFIG/Equals: Saved targets: {string.Join("; ", left.SLSTargets.Select(target => $"{target.DisplayTarget.DisplayID.DisplayPhysicalIndex}@{target.SLSGridPositionX},{target.SLSGridPositionY} {target.ViewSize.XRes}x{target.ViewSize.YRes} orientation={target.ViewSize.Orientation}"))}; current targets: {string.Join("; ", right.SLSTargets.Select(target => $"{target.DisplayTarget.DisplayID.DisplayPhysicalIndex}@{target.SLSGridPositionX},{target.SLSGridPositionY} {target.ViewSize.XRes}x{target.ViewSize.YRes} orientation={target.ViewSize.Orientation}"))}.");
+                return false;
+            }
+            if (!CollectionComparer.MultisetEquals(left.SLSOffsets, right.SLSOffsets))
+            {
+                SharedLogger.logger.Trace($"AMD_SLSMAP_CONFIG/Equals: SLS bezel offsets differ (saved count {left.SLSOffsets.Count}, current count {right.SLSOffsets.Count}).");
+                SharedLogger.logger.Trace($"AMD_SLSMAP_CONFIG/Equals: Saved offsets: {string.Join("; ", left.SLSOffsets.Select(offset => $"{offset.DisplayID.DisplayPhysicalIndex}/mode={offset.BezelModeIndex}: {offset.BezelOffsetX},{offset.BezelOffsetY} {offset.DisplayWidth}x{offset.DisplayHeight}"))}; current offsets: {string.Join("; ", right.SLSOffsets.Select(offset => $"{offset.DisplayID.DisplayPhysicalIndex}/mode={offset.BezelModeIndex}: {offset.BezelOffsetX},{offset.BezelOffsetY} {offset.DisplayWidth}x{offset.DisplayHeight}"))}.");
+                return false;
+            }
+            if (left.BezelModePercent != right.BezelModePercent)
+            {
+                SharedLogger.logger.Trace($"AMD_SLSMAP_CONFIG/Equals: BezelModePercent differs: {left.BezelModePercent} vs {right.BezelModePercent}.");
+                return false;
+            }
+            return true;
         }
 
         private AMD_SLSMAP_CONFIG ForComparison()
@@ -81,28 +96,24 @@ namespace DisplayMagicianShared.AMD
             config.SLSMap.FirstNativeModeArrayIndex = 0;
             config.SLSMap.FirstBezelModeArrayIndex = 0;
             config.SLSMap.FirstBezelOffsetArrayIndex = 0;
+            config.SLSMap.NumNativeMode = 0;
+            config.SLSMap.NumBezelMode = 0;
+            config.SLSMap.SLSMapMask = 0;
             config.SLSMap.Grid.AdapterIndex = 0;
             config.SLSMap.Grid.SLSGridIndex = 0;
-            config.SLSTargets = SLSTargets.Select(target =>
+            config.SLSMap.Grid.SLSGridMask = 0;
+            config.SLSTargets = (SLSTargets ?? new List<ADL_SLS_TARGET>()).Select(target =>
             {
                 target.AdapterIndex = 0;
                 target.SLSMapIndex = 0;
                 target.DisplayTarget.DisplayMapIndex = 0;
                 target.DisplayTarget.DisplayID = ForComparison(target.DisplayTarget.DisplayID);
+                target.DisplayTarget.DisplayTargetMask = 0;
+                target.SLSTargetMask = 0;
                 target.ViewSize = ForComparison(target.ViewSize);
                 return target;
             }).ToList();
-            config.NativeModes = NativeModes.Select(mode =>
-            {
-                mode.AdapterIndex = 0;
-                mode.SLSMapIndex = 0;
-                mode.DisplayMode = ForComparison(mode.DisplayMode);
-                return mode;
-            }).ToList();
-            config.NativeModeOffsets = NativeModeOffsets.Select(ForComparison).ToList();
-            config.BezelModes = BezelModes.Select(ForComparison).ToList();
-            config.TransientModes = TransientModes.Select(ForComparison).ToList();
-            config.SLSOffsets = SLSOffsets.Select(ForComparison).ToList();
+            config.SLSOffsets = (SLSOffsets ?? new List<ADL_SLS_OFFSET>()).Select(ForComparison).ToList();
             return config;
         }
 
@@ -117,15 +128,8 @@ namespace DisplayMagicianShared.AMD
         {
             mode.AdapterIndex = 0;
             mode.DisplayID = ForComparison(mode.DisplayID);
-            return mode;
-        }
-
-        private static ADL_BEZEL_TRANSIENT_MODE ForComparison(ADL_BEZEL_TRANSIENT_MODE mode)
-        {
-            mode.AdapterIndex = 0;
-            mode.SLSMapIndex = 0;
-            mode.FirstBezelOffsetArrayIndex = 0;
-            mode.DisplayMode = ForComparison(mode.DisplayMode);
+            mode.RefreshRate = 0;
+            mode.ModeMask = 0;
             return mode;
         }
 
@@ -134,6 +138,7 @@ namespace DisplayMagicianShared.AMD
             offset.AdapterIndex = 0;
             offset.SLSMapIndex = 0;
             offset.DisplayID = ForComparison(offset.DisplayID);
+            offset.BezelOffsetMask = 0;
             return offset;
         }
 
@@ -142,10 +147,6 @@ namespace DisplayMagicianShared.AMD
             AMD_SLSMAP_CONFIG config = ForComparison();
             return HashCode.Combine(config.SLSMap, config.BezelModePercent,
                 CollectionComparer.UnorderedHash(config.SLSTargets),
-                CollectionComparer.UnorderedHash(config.NativeModes),
-                CollectionComparer.UnorderedHash(config.NativeModeOffsets),
-                CollectionComparer.UnorderedHash(config.BezelModes),
-                CollectionComparer.UnorderedHash(config.TransientModes),
                 CollectionComparer.UnorderedHash(config.SLSOffsets));
         }
         public static bool operator ==(AMD_SLSMAP_CONFIG lhs, AMD_SLSMAP_CONFIG rhs) => lhs.Equals(rhs);
@@ -170,11 +171,44 @@ namespace DisplayMagicianShared.AMD
         public override bool Equals(object obj) => obj is AMD_SLS_CONFIG other && this.Equals(other);
 
         public bool Equals(AMD_SLS_CONFIG other)
-        => IsSlsEnabled == other.IsSlsEnabled &&
-           CollectionComparer.MultisetEquals(SLSMapConfigs, other.SLSMapConfigs) &&
-           CollectionComparer.MultisetEquals(
-               SLSEnabledDisplayTargets?.Select(AMD_SLSMAP_CONFIG.ForComparison).ToList(),
-               other.SLSEnabledDisplayTargets?.Select(AMD_SLSMAP_CONFIG.ForComparison).ToList());
+        {
+            if (IsSlsEnabled != other.IsSlsEnabled)
+            {
+                SharedLogger.logger.Trace($"AMD_SLS_CONFIG/Equals: IsSlsEnabled differs: {IsSlsEnabled} vs {other.IsSlsEnabled}.");
+                return false;
+            }
+            if (!CollectionComparer.MultisetEquals(SLSMapConfigs, other.SLSMapConfigs))
+            {
+                SharedLogger.logger.Trace($"AMD_SLS_CONFIG/Equals: SLS map configurations differ (saved count {SLSMapConfigs?.Count ?? 0}, current count {other.SLSMapConfigs?.Count ?? 0}).");
+                return false;
+            }
+            if (!CollectionComparer.MultisetEquals(
+                SLSEnabledDisplayTargets?.Select(AMD_SLSMAP_CONFIG.ForComparison).ToList(),
+                other.SLSEnabledDisplayTargets?.Select(AMD_SLSMAP_CONFIG.ForComparison).ToList()))
+            {
+                SharedLogger.logger.Trace($"AMD_SLS_CONFIG/Equals: Enabled SLS display modes differ (saved count {SLSEnabledDisplayTargets?.Count ?? 0}, current count {other.SLSEnabledDisplayTargets?.Count ?? 0}).");
+                return false;
+            }
+            return true;
+        }
+
+        internal bool AddMatchingModes(IEnumerable<ADL_MODE> displayModes, IEnumerable<ADL_SLS_MODE> nativeModes, IEnumerable<ADL_BEZEL_TRANSIENT_MODE> bezelModes)
+        {
+            bool adapterHasMatchingMode = false;
+            foreach (ADL_MODE displayMode in displayModes)
+            {
+                bool matches = nativeModes.Any(mode => mode.DisplayMode.XRes == displayMode.XRes && mode.DisplayMode.YRes == displayMode.YRes)
+                    || bezelModes.Any(mode => mode.DisplayMode.XRes == displayMode.XRes && mode.DisplayMode.YRes == displayMode.YRes);
+                if (!matches)
+                    continue;
+
+                if (!SLSEnabledDisplayTargets.Contains(displayMode))
+                    SLSEnabledDisplayTargets.Add(displayMode);
+                adapterHasMatchingMode = true;
+                IsSlsEnabled = true;
+            }
+            return adapterHasMatchingMode;
+        }
 
         public override int GetHashCode()
         {
@@ -294,42 +328,42 @@ namespace DisplayMagicianShared.AMD
          {
              if (Row != other.Row)
              {
-                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: The Row values don't equal each other");
+                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: Row differs: {Row} vs {other.Row}.");
                  return false;
              }
              if (Column != other.Column)
              {
-                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: The Column values don't equal each other");
+                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: Column differs: {Column} vs {other.Column}.");
                  return false;
              }
              if (DisplayOrientation != other.DisplayOrientation)
              {
-                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: The DisplayOrientation values don't equal each other");
+                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: DisplayOrientation differs at {Row},{Column}: {DisplayOrientation} vs {other.DisplayOrientation}.");
                  return false;
              }
              if (DisplayWidth != other.DisplayWidth)
              {
-                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: The DisplayWidth values don't equal each other");
+                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: DisplayWidth differs at {Row},{Column}: {DisplayWidth} vs {other.DisplayWidth}.");
                  return false;
              }
              if (DisplayHeight != other.DisplayHeight)
              {
-                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: The DisplayHeight values don't equal each other");
+                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: DisplayHeight differs at {Row},{Column}: {DisplayHeight} vs {other.DisplayHeight}.");
                  return false;
              }
              if(DisplayTopLeftX != other.DisplayTopLeftX)
              {
-                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: The DisplayTopLeftX values don't equal each other");
+                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: DisplayTopLeftX differs at {Row},{Column}: {DisplayTopLeftX} vs {other.DisplayTopLeftX}.");
                  return false;
              }
              if (DisplayTopLeftY != other.DisplayTopLeftY)
              {
-                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: The DisplayTopLeftY values don't equal each other");
+                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: DisplayTopLeftY differs at {Row},{Column}: {DisplayTopLeftY} vs {other.DisplayTopLeftY}.");
                  return false;
              }
              if (DisplayUniqueId != other.DisplayUniqueId)
              {
-                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: The DisplayUniqueId values don't equal each other");
+                 SharedLogger.logger.Trace($"EYEFINITY_GRID_NODE/Equals: DisplayUniqueId differs at {Row},{Column}: {DisplayUniqueId} vs {other.DisplayUniqueId}.");
                  return false;
              }
              return true;
@@ -367,37 +401,37 @@ namespace DisplayMagicianShared.AMD
         {
             if (Rows != other.Rows)
             {
-                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: The Rows values don't equal each other");
+                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: Rows differs: {Rows} vs {other.Rows}.");
                 return false;
             }
             if (Columns != other.Columns)
             {
-                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: The Columns values don't equal each other");
+                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: Columns differs: {Columns} vs {other.Columns}.");
                 return false;
             }
             if (Orientation != other.Orientation)
             {
-                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: The Orientation values don't equal each other");
+                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: Orientation differs: {Orientation} vs {other.Orientation}.");
                 return false;
             }
             if (SizeWidth != other.SizeWidth)
             {
-                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: The SizeWidth values don't equal each other");
+                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: SizeWidth differs: {SizeWidth} vs {other.SizeWidth}.");
                 return false;
             }
             if (SizeHeight != other.SizeHeight)
             {
-                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: The SizeHeight values don't equal each other");
+                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: SizeHeight differs: {SizeHeight} vs {other.SizeHeight}.");
                 return false;
             }
             if (TopLeftX != other.TopLeftX)
             {
-                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: The TopLeftX values don't equal each other");
+                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: TopLeftX differs: {TopLeftX} vs {other.TopLeftX}.");
                 return false;
             }
             if (TopLeftY != other.TopLeftY)
             {
-                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: The TopLeftY values don't equal each other");
+                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: TopLeftY differs: {TopLeftY} vs {other.TopLeftY}.");
                 return false;
             }
             if (!((Grid ?? new List<EYEFINITY_GRID_NODE>())
@@ -409,7 +443,7 @@ namespace DisplayMagicianShared.AMD
                 .ThenBy(node => node.Column)
                 .ThenBy(node => node.DisplayUniqueId))))
             {
-                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: The Grid values don't equal each other");
+                SharedLogger.logger.Trace($"AMD_EYEFINITY_DESKTOP/Equals: Grid differs (saved count {Grid?.Count ?? 0}, current count {other.Grid?.Count ?? 0}).");
                 return false;
             }
             return true;
@@ -3132,6 +3166,7 @@ namespace DisplayMagicianShared.AMD
 
                                         // Logic cribbed from https://github.com/elitak/amd-adl-sdk/blob/master/Sample/Eyefinity/ati_eyefinity.c
                                         // Go through each display Target
+                                        bool isAdapterSlsEnabled = false;
                                         foreach (var displayTarget in displayTargetArray)
                                         {
                                             // Get the current Display Modes for this adapter/display combination
@@ -3193,54 +3228,16 @@ namespace DisplayMagicianShared.AMD
                                             // So, simply compare current display mode against all the ones listed for the
                                             // SLS native or bezel-compensated modes: if there is a match, then the mode
                                             // currently used by this adapter is an Eyefinity/SLS mode, and Eyefinity is enabled.
-                                            // First check the native SLS mode list
-                                            // Process the slsOffsetBuffer
-                                            bool isSlsEnabled = false;
-                                            foreach (var displayMode in displayModeArray)
+                                            if (myDisplayConfig.Adl2SlsConfig.AddMatchingModes(displayModeArray, nativeModeArray, bezelModeArray))
                                             {
-                                                foreach (var nativeMode in nativeModeArray)
-                                                {
-                                                    if (nativeMode.DisplayMode.XRes == displayMode.XRes && nativeMode.DisplayMode.YRes == displayMode.YRes)
-                                                    {
-                                                        isSlsEnabled = true;
-                                                        break;
-                                                    }
-
-                                                }
-
-                                                // If no match was found, check the bezel-compensated SLS mode list
-                                                if (!isSlsEnabled)
-                                                {
-                                                    foreach (var bezelMode in bezelModeArray)
-                                                    {
-                                                        if (bezelMode.DisplayMode.XRes == displayMode.XRes && bezelMode.DisplayMode.YRes == displayMode.YRes)
-                                                        {
-                                                            isSlsEnabled = true;
-                                                            break;
-                                                        }
-                                                    }
-                                                }
-
-                                                // Now we check which slot we need to put this display into
-                                                if (isSlsEnabled)
-                                                {
-                                                    // SLS is enabled for this display
-                                                    if (!myDisplayConfig.Adl2SlsConfig.SLSEnabledDisplayTargets.Contains(displayMode))
-                                                    {
-                                                        myDisplayConfig.Adl2SlsConfig.SLSEnabledDisplayTargets.Add(displayMode);
-                                                    }
-                                                    // we also update the main IsSLSEnabled so that it is indicated at the top level too
-
-                                                    myDisplayConfig.Adl2SlsConfig.IsSlsEnabled = true;
-                                                    SharedLogger.logger.Trace($"AMDLibrary/GetAMDDisplayConfig: AMD Adapter #{oneAdapter.AdapterIndex.ToString()} has a matching SLS grid set! Eyefinity (SLS) is enabled. Setting IsSlsEnabled to true");
-
-                                                }
+                                                isAdapterSlsEnabled = true;
+                                                SharedLogger.logger.Trace($"AMDLibrary/GetAMDDisplayConfig: AMD Adapter #{oneAdapter.AdapterIndex} has a matching SLS grid set; Eyefinity (SLS) is enabled.");
                                             }
 
                                         }
 
                                         // Only Add the mySLSMapConfig to the displayConfig if SLS is enabled
-                                        if (myDisplayConfig.Adl2SlsConfig.IsSlsEnabled)
+                                        if (isAdapterSlsEnabled)
                                         {
                                             myDisplayConfig.Adl2SlsConfig.SLSMapConfigs.Add(mySLSMapConfig);
                                         }
@@ -3327,7 +3324,7 @@ namespace DisplayMagicianShared.AMD
             // Read per-GPU multimedia settings
             try
             {
-                var mmServices = _adlxSystem.GetMultimediaServices();
+                using ADLXMultimediaServicesHelper mmServices = _adlxSystem.TryGetMultimediaServices(out var multimedia) ? multimedia : null;
                 if (mmServices == null)
                 {
                     SharedLogger.logger.Trace("AMDLibrary/GetAMDDisplayConfig: ADLX multimedia services are not supported, skipping per-GPU multimedia settings.");
@@ -3372,8 +3369,8 @@ namespace DisplayMagicianShared.AMD
             // Read per-GPU power tuning settings
             try
             {
-                var gpuTuningServices = _adlxSystem.GetGPUTuningServices();
-                var powerTuningServices = _adlxSystem.GetPowerTuningServices();
+                using ADLXPowerTuningServicesHelper powerTuningServices = _adlxSystem.TryGetPowerTuningServices(out var powerTuning) ? powerTuning : null;
+                using ADLXGPUTuningServicesHelper gpuTuningServices = powerTuningServices != null ? _adlxSystem.GetGPUTuningServices() : null;
                 if (gpuTuningServices == null || powerTuningServices == null)
                 {
                     SharedLogger.logger.Trace("AMDLibrary/GetAMDDisplayConfig: ADLX power tuning services are not supported, skipping per-GPU power tuning settings.");
@@ -3399,6 +3396,10 @@ namespace DisplayMagicianShared.AMD
                         myDisplayConfig.GPUs[gpuKey] = gpuSettings;
                     }
                 }
+            }
+            catch (ADLXException ex) when (ex.Result == ADLX_RESULT.ADLX_NOT_SUPPORTED)
+            {
+                SharedLogger.logger.Trace("AMDLibrary/GetAMDDisplayConfig: ADLX power tuning services are not supported, skipping per-GPU power tuning settings.");
             }
             catch (Exception ex)
             {
@@ -4408,12 +4409,18 @@ namespace DisplayMagicianShared.AMD
                 }
 
                 // Apply per-GPU multimedia settings
+                bool hasStoredMultimediaSettings = displayConfig.GPUs.Values.Any(gpu =>
+                    (gpu.HasVideoUpscale && gpu.VideoUpscale.IsSupported) ||
+                    (gpu.HasVideoSuperResolution && gpu.VideoSuperResolution.IsSupported));
                 try
                 {
-                    var mmServices = _adlxSystem.GetMultimediaServices();
+                    using ADLXMultimediaServicesHelper mmServices = _adlxSystem.TryGetMultimediaServices(out var multimedia) ? multimedia : null;
                     if (mmServices == null)
                     {
-                        SharedLogger.logger.Trace("AMDLibrary/SetActiveConfigOverride: ADLX multimedia services are not supported, skipping per-GPU multimedia settings.");
+                        if (hasStoredMultimediaSettings)
+                            SharedLogger.logger.Warn("AMDLibrary/SetActiveConfigOverride: Saved per-GPU multimedia settings could not be applied because ADLX multimedia services are not supported.");
+                        else
+                            SharedLogger.logger.Trace("AMDLibrary/SetActiveConfigOverride: ADLX multimedia services are not supported; no per-GPU multimedia settings were requested.");
                     }
                     else
                     {
@@ -4470,19 +4477,31 @@ namespace DisplayMagicianShared.AMD
                         }
                     }
                 }
+                catch (ADLXException ex) when (ex.Result == ADLX_RESULT.ADLX_NOT_SUPPORTED)
+                {
+                    if (hasStoredMultimediaSettings)
+                        SharedLogger.logger.Warn("AMDLibrary/SetActiveConfigOverride: Saved per-GPU multimedia settings could not be applied because the requested ADLX functionality is not supported.");
+                    else
+                        SharedLogger.logger.Trace("AMDLibrary/SetActiveConfigOverride: ADLX multimedia services are not supported; no per-GPU multimedia settings were requested.");
+                }
                 catch (Exception ex)
                 {
                     SharedLogger.logger.Warn(ex, "AMDLibrary/SetActiveConfigOverride: Failed to apply per-GPU multimedia settings via ADLX.");
                 }
 
                 // Apply per-GPU power tuning settings
+                bool hasStoredPowerTuningSettings = displayConfig.GPUs.Values.Any(gpu =>
+                    gpu.HasManualPowerTuning && (gpu.ManualPowerTuning.PowerLimitSupported || gpu.ManualPowerTuning.TdcLimitSupported));
                 try
                 {
-                    var gpuTuningServices = _adlxSystem.GetGPUTuningServices();
-                    var powerTuningServices = _adlxSystem.GetPowerTuningServices();
+                    using ADLXPowerTuningServicesHelper powerTuningServices = _adlxSystem.TryGetPowerTuningServices(out var powerTuning) ? powerTuning : null;
+                    using ADLXGPUTuningServicesHelper gpuTuningServices = powerTuningServices != null ? _adlxSystem.GetGPUTuningServices() : null;
                     if (gpuTuningServices == null || powerTuningServices == null)
                     {
-                        SharedLogger.logger.Trace("AMDLibrary/SetActiveConfigOverride: ADLX power tuning services are not supported, skipping per-GPU power tuning settings.");
+                        if (hasStoredPowerTuningSettings)
+                            SharedLogger.logger.Warn("AMDLibrary/SetActiveConfigOverride: Saved per-GPU power tuning settings could not be applied because ADLX power tuning services are not supported.");
+                        else
+                            SharedLogger.logger.Trace("AMDLibrary/SetActiveConfigOverride: ADLX power tuning services are not supported; no per-GPU power tuning settings were requested.");
                     }
                     else
                     {
@@ -4512,6 +4531,13 @@ namespace DisplayMagicianShared.AMD
                             }
                         }
                     }
+                }
+                catch (ADLXException ex) when (ex.Result == ADLX_RESULT.ADLX_NOT_SUPPORTED)
+                {
+                    if (hasStoredPowerTuningSettings)
+                        SharedLogger.logger.Warn("AMDLibrary/SetActiveConfigOverride: Saved per-GPU power tuning settings could not be applied because the requested ADLX functionality is not supported.");
+                    else
+                        SharedLogger.logger.Trace("AMDLibrary/SetActiveConfigOverride: ADLX power tuning services are not supported; no per-GPU power tuning settings were requested.");
                 }
                 catch (Exception ex)
                 {

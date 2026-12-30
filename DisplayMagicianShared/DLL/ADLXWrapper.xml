@@ -1861,6 +1861,15 @@
             <exception cref="T:ADLXWrapper.ADLXException">If power tuning services are unsupported or retrieval fails.</exception>
             <exception cref="T:System.ObjectDisposedException">If the helper has been disposed.</exception>
         </member>
+        <member name="M:ADLXWrapper.ADLXSystemServicesHelper.TryGetPowerTuningServices(ADLXWrapper.ADLXPowerTuningServicesHelper@)">
+            <summary>
+            Tries to create a managed power tuning helper without throwing when services are unsupported.
+            </summary>
+            <param name="helper">The helper to dispose when available; null when services are unsupported.</param>
+            <returns>True when services are available; false only when not supported.</returns>
+            <exception cref="T:ADLXWrapper.ADLXException">If retrieval fails for a reason other than unsupported services.</exception>
+            <exception cref="T:System.ObjectDisposedException">If the system helper has been disposed.</exception>
+        </member>
         <member name="M:ADLXWrapper.ADLXSystemServicesHelper.GetMultimediaServicesNative">
             <summary>
             Gets the native multimedia services interface, querying lazily if needed.
@@ -1890,6 +1899,15 @@
             <returns>Multimedia services helper wrapping native interfaces.</returns>
             <exception cref="T:ADLXWrapper.ADLXException">If multimedia services are unsupported or retrieval fails.</exception>
             <exception cref="T:System.ObjectDisposedException">If the helper has been disposed.</exception>
+        </member>
+        <member name="M:ADLXWrapper.ADLXSystemServicesHelper.TryGetMultimediaServices(ADLXWrapper.ADLXMultimediaServicesHelper@)">
+            <summary>
+            Tries to create a managed multimedia helper without throwing when services are unsupported.
+            </summary>
+            <param name="helper">The helper to dispose when available; null when services are unsupported.</param>
+            <returns>True when services are available; false only when not supported.</returns>
+            <exception cref="T:ADLXWrapper.ADLXException">If retrieval fails for a reason other than unsupported services.</exception>
+            <exception cref="T:System.ObjectDisposedException">If the system helper has been disposed.</exception>
         </member>
         <member name="M:ADLXWrapper.ADLXSystemServicesHelper.GetGPUsChangedHandlingNative">
             <summary>
