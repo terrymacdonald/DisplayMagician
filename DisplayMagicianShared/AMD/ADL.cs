@@ -475,12 +475,12 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The VendorID values don't equal each other");
                 return false;
             }
-            if(AdapterName.Equals(other.AdapterName))
+            if (!string.Equals(AdapterName, other.AdapterName))
             {
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The AdapterName values don't equal each other");
                 return false;
             }
-            if (DisplayName.Equals(other.DisplayName))
+            if (!string.Equals(DisplayName, other.DisplayName))
             {
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The DisplayName values don't equal each other");
                 return false;
@@ -495,17 +495,17 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The Exist values don't equal each other");
                 return false;
             }
-            if (DriverPath.Equals(other.DriverPath))
+            if (!string.Equals(DriverPath, other.DriverPath))
             {
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The DriverPath values don't equal each other");
                 return false;
             }
-            if (DriverPathExt.Equals(other.DriverPathExt))
+            if (!string.Equals(DriverPathExt, other.DriverPathExt))
             {
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The DriverPathExt values don't equal each other");
                 return false;
             }
-            if (PNPString.Equals(other.PNPString))
+            if (!string.Equals(PNPString, other.PNPString))
             {
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The PNPString values don't equal each other");
                 return false;
@@ -653,12 +653,12 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The VendorID values don't equal each other");
                 return false;
             }
-            if (AdapterName.Equals(other.AdapterName))
+            if (!string.Equals(AdapterName, other.AdapterName))
             {
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The AdapterName values don't equal each other");
                 return false;
             }
-            if (DisplayName.Equals(other.DisplayName))
+            if (!string.Equals(DisplayName, other.DisplayName))
             {
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The DisplayName values don't equal each other");
                 return false;
@@ -673,17 +673,17 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The Exist values don't equal each other");
                 return false;
             }
-            if (DriverPath.Equals(other.DriverPath))
+            if (!string.Equals(DriverPath, other.DriverPath))
             {
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The DriverPath values don't equal each other");
                 return false;
             }
-            if (DriverPathExt.Equals(other.DriverPathExt))
+            if (!string.Equals(DriverPathExt, other.DriverPathExt))
             {
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The DriverPathExt values don't equal each other");
                 return false;
             }
-            if (PNPString.Equals(other.PNPString))
+            if (!string.Equals(PNPString, other.PNPString))
             {
                 SharedLogger.logger.Trace($"ADL_ADAPTER_INFO/Equals: The PNPString values don't equal each other");
                 return false;
@@ -708,7 +708,7 @@ namespace DisplayMagicianShared.AMD
 
         public override int GetHashCode()
         {
-            return (Size, AdapterIndex, UDID, BusNumber, DeviceNumber, FunctionNumber, VendorID, AdapterName, DisplayName, Present, Exist, DriverPath, DriverPathExt, PNPString, OSDisplayIndex).GetHashCode();
+            return (Size, AdapterIndex, UDID, BusNumber, DeviceNumber, FunctionNumber, VendorID, AdapterName, DisplayName, Present, Exist, DriverPath, DriverPathExt, PNPString, OSDisplayIndex, InfoMask, InfoValue).GetHashCode();
         }
 
         public static bool operator ==(ADL_ADAPTER_INFOX2 lhs, ADL_ADAPTER_INFOX2 rhs) => lhs.Equals(rhs);

@@ -959,6 +959,12 @@ namespace DisplayMagicianShared
             return hash.ToHashCode();
         }
 
+        // Hash counterpart of MultisetEquals.
+        internal static int UnorderedHash<T>(IEnumerable<T> items)
+        {
+            return SequenceHash(items?.Select(item => item?.GetHashCode() ?? 0).OrderBy(hash => hash));
+        }
+
         internal static bool MultisetEquals<T>(IList<T> left, IList<T> right)
         {
             int count = left?.Count ?? 0;

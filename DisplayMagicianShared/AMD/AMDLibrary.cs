@@ -60,46 +60,93 @@ namespace DisplayMagicianShared.AMD
             AMD_SLSMAP_CONFIG left = ForComparison();
             AMD_SLSMAP_CONFIG right = other.ForComparison();
             return left.SLSMap == right.SLSMap &&
-                left.SLSTargets.SequenceEqual(right.SLSTargets) &&
-                left.NativeModes.SequenceEqual(right.NativeModes) &&
-                left.NativeModeOffsets.SequenceEqual(right.NativeModeOffsets) &&
-                left.BezelModes.SequenceEqual(right.BezelModes) &&
-                left.TransientModes.SequenceEqual(right.TransientModes) &&
-                left.SLSOffsets.SequenceEqual(right.SLSOffsets) &&
+                CollectionComparer.MultisetEquals(left.SLSTargets, right.SLSTargets) &&
+                CollectionComparer.MultisetEquals(left.NativeModes, right.NativeModes) &&
+                CollectionComparer.MultisetEquals(left.NativeModeOffsets, right.NativeModeOffsets) &&
+                CollectionComparer.MultisetEquals(left.BezelModes, right.BezelModes) &&
+                CollectionComparer.MultisetEquals(left.TransientModes, right.TransientModes) &&
+                CollectionComparer.MultisetEquals(left.SLSOffsets, right.SLSOffsets) &&
                 left.BezelModePercent == right.BezelModePercent;
         }
 
         private AMD_SLSMAP_CONFIG ForComparison()
         {
-            // ADL2 reallocates these handles when an Eyefinity group is recreated.
-            // Normalize copies only; the original handles are still needed for driver calls.
+            // ADL2 assigns adapter, map, surface and buffer indexes at runtime, so they can change without the layout changing.
+            // Normalize copies only; the original values are still needed for driver calls.
             AMD_SLSMAP_CONFIG config = this;
+            config.SLSMap.AdapterIndex = 0;
             config.SLSMap.SLSMapIndex = 0;
+            config.SLSMap.SurfaceMapIndex = 0;
+            config.SLSMap.FirstSLSTargetArrayIndex = 0;
+            config.SLSMap.FirstNativeModeArrayIndex = 0;
+            config.SLSMap.FirstBezelModeArrayIndex = 0;
+            config.SLSMap.FirstBezelOffsetArrayIndex = 0;
+            config.SLSMap.Grid.AdapterIndex = 0;
             config.SLSMap.Grid.SLSGridIndex = 0;
             config.SLSTargets = SLSTargets.Select(target =>
             {
+                target.AdapterIndex = 0;
                 target.SLSMapIndex = 0;
                 target.DisplayTarget.DisplayMapIndex = 0;
+                target.DisplayTarget.DisplayID = ForComparison(target.DisplayTarget.DisplayID);
+                target.ViewSize = ForComparison(target.ViewSize);
                 return target;
             }).ToList();
-            config.NativeModes = NativeModes.Select(mode => { mode.SLSMapIndex = 0; return mode; }).ToList();
-            config.NativeModeOffsets = NativeModeOffsets.Select(offset => { offset.SLSMapIndex = 0; return offset; }).ToList();
-            config.BezelModes = BezelModes.Select(mode => { mode.SLSMapIndex = 0; return mode; }).ToList();
-            config.TransientModes = TransientModes.Select(mode => { mode.SLSMapIndex = 0; return mode; }).ToList();
-            config.SLSOffsets = SLSOffsets.Select(offset => { offset.SLSMapIndex = 0; return offset; }).ToList();
+            config.NativeModes = NativeModes.Select(mode =>
+            {
+                mode.AdapterIndex = 0;
+                mode.SLSMapIndex = 0;
+                mode.DisplayMode = ForComparison(mode.DisplayMode);
+                return mode;
+            }).ToList();
+            config.NativeModeOffsets = NativeModeOffsets.Select(ForComparison).ToList();
+            config.BezelModes = BezelModes.Select(ForComparison).ToList();
+            config.TransientModes = TransientModes.Select(ForComparison).ToList();
+            config.SLSOffsets = SLSOffsets.Select(ForComparison).ToList();
             return config;
+        }
+
+        private static ADL_DISPLAY_ID ForComparison(ADL_DISPLAY_ID displayId)
+        {
+            displayId.DisplayLogicalAdapterIndex = 0;
+            displayId.DisplayPhysicalAdapterIndex = 0;
+            return displayId;
+        }
+
+        internal static ADL_MODE ForComparison(ADL_MODE mode)
+        {
+            mode.AdapterIndex = 0;
+            mode.DisplayID = ForComparison(mode.DisplayID);
+            return mode;
+        }
+
+        private static ADL_BEZEL_TRANSIENT_MODE ForComparison(ADL_BEZEL_TRANSIENT_MODE mode)
+        {
+            mode.AdapterIndex = 0;
+            mode.SLSMapIndex = 0;
+            mode.FirstBezelOffsetArrayIndex = 0;
+            mode.DisplayMode = ForComparison(mode.DisplayMode);
+            return mode;
+        }
+
+        private static ADL_SLS_OFFSET ForComparison(ADL_SLS_OFFSET offset)
+        {
+            offset.AdapterIndex = 0;
+            offset.SLSMapIndex = 0;
+            offset.DisplayID = ForComparison(offset.DisplayID);
+            return offset;
         }
 
         public override int GetHashCode()
         {
             AMD_SLSMAP_CONFIG config = ForComparison();
             return HashCode.Combine(config.SLSMap, config.BezelModePercent,
-                config.SLSTargets.Aggregate(0, (hash, item) => HashCode.Combine(hash, item)),
-                config.NativeModes.Aggregate(0, (hash, item) => HashCode.Combine(hash, item)),
-                config.NativeModeOffsets.Aggregate(0, (hash, item) => HashCode.Combine(hash, item)),
-                config.BezelModes.Aggregate(0, (hash, item) => HashCode.Combine(hash, item)),
-                config.TransientModes.Aggregate(0, (hash, item) => HashCode.Combine(hash, item)),
-                config.SLSOffsets.Aggregate(0, (hash, item) => HashCode.Combine(hash, item)));
+                CollectionComparer.UnorderedHash(config.SLSTargets),
+                CollectionComparer.UnorderedHash(config.NativeModes),
+                CollectionComparer.UnorderedHash(config.NativeModeOffsets),
+                CollectionComparer.UnorderedHash(config.BezelModes),
+                CollectionComparer.UnorderedHash(config.TransientModes),
+                CollectionComparer.UnorderedHash(config.SLSOffsets));
         }
         public static bool operator ==(AMD_SLSMAP_CONFIG lhs, AMD_SLSMAP_CONFIG rhs) => lhs.Equals(rhs);
 
@@ -124,12 +171,15 @@ namespace DisplayMagicianShared.AMD
 
         public bool Equals(AMD_SLS_CONFIG other)
         => IsSlsEnabled == other.IsSlsEnabled &&
-           SLSMapConfigs.SequenceEqual(other.SLSMapConfigs) &&
-           SLSEnabledDisplayTargets.SequenceEqual(other.SLSEnabledDisplayTargets);
+           CollectionComparer.MultisetEquals(SLSMapConfigs, other.SLSMapConfigs) &&
+           CollectionComparer.MultisetEquals(
+               SLSEnabledDisplayTargets?.Select(AMD_SLSMAP_CONFIG.ForComparison).ToList(),
+               other.SLSEnabledDisplayTargets?.Select(AMD_SLSMAP_CONFIG.ForComparison).ToList());
 
         public override int GetHashCode()
         {
-            return HashCode.Combine(IsSlsEnabled, CollectionComparer.SequenceHash(SLSMapConfigs), CollectionComparer.SequenceHash(SLSEnabledDisplayTargets));
+            return HashCode.Combine(IsSlsEnabled, CollectionComparer.UnorderedHash(SLSMapConfigs),
+                CollectionComparer.UnorderedHash(SLSEnabledDisplayTargets?.Select(AMD_SLSMAP_CONFIG.ForComparison)));
         }
         public static bool operator ==(AMD_SLS_CONFIG lhs, AMD_SLS_CONFIG rhs) => lhs.Equals(rhs);
 
@@ -477,38 +527,24 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_3DLUT_INFO/Equals: The IsSupportedUser3DLUT values don't equal each other");
                 return false;
             }
-            if (IsCurrentSCEDisabled != other.IsCurrentSCEDisabled)
+            if (ActiveSettings() != other.ActiveSettings())
             {
-                SharedLogger.logger.Trace($"AMD_3DLUT_INFO/Equals: The IsCurrentSCEDisabled values don't equal each other");
-                return false;
-            }
-            if (IsCurrentSCEVividGaming != other.IsCurrentSCEVividGaming)
-            {
-                SharedLogger.logger.Trace($"AMD_3DLUT_INFO/Equals: The IsCurrentSCEVividGaming values don't equal each other");
-                return false;
-            }
-            // Inactive dynamic-contrast values may not be readable after a topology change.
-            if (IsCurrentSCEDisabled || IsCurrentSCEVividGaming)
-                return true;
-            if (HasDynamicContrast != other.HasDynamicContrast)
-            {
-                SharedLogger.logger.Trace($"AMD_3DLUT_INFO/Equals: The HasDynamicContrast values don't equal each other");
-                return false;
-            }
-            if (CurrentDynamicContrastValue != other.CurrentDynamicContrastValue)
-            {
-                SharedLogger.logger.Trace($"AMD_3DLUT_INFO/Equals: The CurrentDynamicContrastValue values don't equal each other");
-                return false;
-            }
-            if (!DynamicContrastRange.Equals(other.DynamicContrastRange))
-            {
-                SharedLogger.logger.Trace($"AMD_3DLUT_INFO/Equals: The DynamicContrastRange values don't equal each other");
+                SharedLogger.logger.Trace($"AMD_3DLUT_INFO/Equals: The active SCE settings don't equal each other");
                 return false;
             }
             return true;
         }
-        public override int GetHashCode() => (IsSupportedSCE, IsSupportedSCEVividGaming, IsSupportedSCEDynamicContrast, IsSupportedUser3DLUT, IsCurrentSCEDisabled, IsCurrentSCEVividGaming,
-            IsCurrentSCEDisabled || IsCurrentSCEVividGaming ? 0 : HashCode.Combine(HasDynamicContrast, CurrentDynamicContrastValue, DynamicContrastRange)).GetHashCode();
+
+        private (bool Disabled, bool VividGaming, bool DynamicContrast, int Value) ActiveSettings()
+        {
+            bool disabled = IsSupportedSCE && IsCurrentSCEDisabled;
+            bool vividGaming = IsSupportedSCEVividGaming && IsCurrentSCEVividGaming;
+            // Inactive dynamic-contrast values may not be readable after a topology change.
+            bool dynamicContrast = !disabled && !vividGaming && IsSupportedSCEDynamicContrast && HasDynamicContrast;
+            return (disabled, vividGaming, dynamicContrast, dynamicContrast ? CurrentDynamicContrastValue : 0);
+        }
+
+        public override int GetHashCode() => (IsSupportedSCE, IsSupportedSCEVividGaming, IsSupportedSCEDynamicContrast, IsSupportedUser3DLUT, ActiveSettings()).GetHashCode();
     }
 
     /// Range helper
@@ -874,98 +910,27 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The IsGamutSupported values don't equal each other");
                 return false;
             }
-            if (IsGamutSupported && IsCurrent5000K != other.IsCurrent5000K)
+            if (!ActiveSettings().Equals(other.ActiveSettings()))
             {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The IsCurrent5000K values don't equal each other");
-                return false;
-            }
-            if (IsGamutSupported && IsCurrent6500K != other.IsCurrent6500K)
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The IsCurrent6500K values don't equal each other");
-                return false;
-            }
-            if (IsGamutSupported && IsCurrent7500K != other.IsCurrent7500K)
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The IsCurrent7500K values don't equal each other");
-                return false;
-            }
-            if (IsGamutSupported && IsCurrent9300K != other.IsCurrent9300K)
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The IsCurrent9300K values don't equal each other");
-                return false;
-            }
-            if (IsGamutSupported && IsCurrentCustomWhitePoint != other.IsCurrentCustomWhitePoint)
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The IsCurrentCustomWhitePoint values don't equal each other");
-                return false;
-            }
-            if (IsGamutSupported && IsCurrent709 != other.IsCurrent709)
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The IsCurrent709 values don't equal each other");
-                return false;
-            }
-            if (IsGamutSupported && IsCurrent601 != other.IsCurrent601)
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The IsCurrent601 values don't equal each other");
-                return false;
-            }
-            if (IsGamutSupported && IsCurrentAdobe != other.IsCurrentAdobe)
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The IsCurrentAdobe values don't equal each other");
-                return false;
-            }
-            if (IsGamutSupported && IsCurrentCieRgb != other.IsCurrentCieRgb)
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The IsCurrentCieRgb values don't equal each other");
-                return false;
-            }
-            if (IsGamutSupported && IsCurrent2020 != other.IsCurrent2020)
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The IsCurrent2020 values don't equal each other");
-                return false;
-            }
-            if (IsGamutSupported && IsCurrentCustomColorSpace != other.IsCurrentCustomColorSpace)
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The IsCurrentCustomColorSpace values don't equal each other");
-                return false;
-            }
-            if (IsGamutSupported && IsCurrentCustomColorSpace && !CurrentGamutSpace.Equals(other.CurrentGamutSpace))
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The CurrentGamutSpace values don't equal each other");
-                return false;
-            }
-            if (IsWhitePointSupported && HasWhitePoint && WhitePointX != other.WhitePointX)
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The WhitePointX values don't equal each other");
-                return false;
-            }
-            if (IsWhitePointSupported && HasWhitePoint && WhitePointY != other.WhitePointY)
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The WhitePointY values don't equal each other");
-                return false;
-            }
-            if (IsWhitePointSupported && HasWhitePoint != other.HasWhitePoint)
-            {
-                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The HasWhitePoint values don't equal each other");
+                SharedLogger.logger.Trace($"AMD_GAMUT_INFO/Equals: The active white point or colour space values don't equal each other");
                 return false;
             }
             return true;
         }
 
-        public override int GetHashCode()
+        private ((bool, bool, bool, bool, bool) WhitePoint, (bool, bool, bool, bool, bool, bool) ColorSpace, AMD_GAMUT_COLOR_SPACE CustomColorSpace, (bool, int, int) Coordinates) ActiveSettings()
         {
-            return HashCode.Combine(
-                HashCode.Combine(IsWhitePointSupported, IsGamutSupported,
-                    IsGamutSupported && IsCurrent5000K, IsGamutSupported && IsCurrent6500K, IsGamutSupported && IsCurrent7500K),
-                HashCode.Combine(IsGamutSupported && IsCurrent9300K, IsGamutSupported && IsCurrentCustomWhitePoint,
-                    IsGamutSupported && IsCurrent709, IsGamutSupported && IsCurrent601, IsGamutSupported && IsCurrentAdobe),
-                HashCode.Combine(IsGamutSupported && IsCurrentCieRgb, IsGamutSupported && IsCurrent2020,
-                    IsGamutSupported && IsCurrentCustomColorSpace,
-                    IsGamutSupported && IsCurrentCustomColorSpace ? CurrentGamutSpace.GetHashCode() : 0,
-                    IsWhitePointSupported && HasWhitePoint ? WhitePointX : 0),
-                HashCode.Combine(IsWhitePointSupported && HasWhitePoint ? WhitePointY : 0,
-                    IsWhitePointSupported && HasWhitePoint));
+            // The driver applies both white point and colour space when either one can be customised.
+            if (!IsWhitePointSupported && !IsGamutSupported)
+                return default;
+
+            return ((IsCurrent5000K, IsCurrent6500K, IsCurrent7500K, IsCurrent9300K, IsCurrentCustomWhitePoint),
+                (IsCurrent709, IsCurrent601, IsCurrentAdobe, IsCurrentCieRgb, IsCurrent2020, IsCurrentCustomColorSpace),
+                IsCurrentCustomColorSpace ? CurrentGamutSpace : default,
+                HasWhitePoint ? (true, WhitePointX, WhitePointY) : default);
         }
+
+        public override int GetHashCode() => (IsWhitePointSupported, IsGamutSupported, ActiveSettings()).GetHashCode();
     }
 
     public struct AMD_REGAMMA_COEFFICIENT : IEquatable<AMD_REGAMMA_COEFFICIENT>
@@ -1813,7 +1778,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_GPU_WITH_SETTINGS/Equals: The HasThreeDSettings values don't equal each other");
                 return false;
             }
-            if (HasThreeDSettings && !ThreeDSettings.Equals(other.ThreeDSettings))
+            if (HasThreeDSettings && !ForComparison(ThreeDSettings).Equals(ForComparison(other.ThreeDSettings)))
             {
                 SharedLogger.logger.Trace($"AMD_GPU_WITH_SETTINGS/Equals: The ThreeDSettings values don't equal each other");
                 return false;
@@ -1823,7 +1788,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_GPU_WITH_SETTINGS/Equals: The HasVideoUpscale values don't equal each other");
                 return false;
             }
-            if (HasVideoUpscale && !VideoUpscale.Equals(other.VideoUpscale))
+            if (HasVideoUpscale && !ForComparison(VideoUpscale).Equals(ForComparison(other.VideoUpscale)))
             {
                 SharedLogger.logger.Trace($"AMD_GPU_WITH_SETTINGS/Equals: The VideoUpscale values don't equal each other");
                 return false;
@@ -1833,7 +1798,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_GPU_WITH_SETTINGS/Equals: The HasVideoSuperResolution values don't equal each other");
                 return false;
             }
-            if (HasVideoSuperResolution && !VideoSuperResolution.Equals(other.VideoSuperResolution))
+            if (HasVideoSuperResolution && !ForComparison(VideoSuperResolution).Equals(ForComparison(other.VideoSuperResolution)))
             {
                 SharedLogger.logger.Trace($"AMD_GPU_WITH_SETTINGS/Equals: The VideoSuperResolution values don't equal each other");
                 return false;
@@ -1843,7 +1808,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_GPU_WITH_SETTINGS/Equals: The HasManualPowerTuning values don't equal each other");
                 return false;
             }
-            if (HasManualPowerTuning && !ManualPowerTuning.Equals(other.ManualPowerTuning))
+            if (HasManualPowerTuning && !ForComparison(ManualPowerTuning).Equals(ForComparison(other.ManualPowerTuning)))
             {
                 SharedLogger.logger.Trace($"AMD_GPU_WITH_SETTINGS/Equals: The ManualPowerTuning values don't equal each other");
                 return false;
@@ -1854,13 +1819,74 @@ namespace DisplayMagicianShared.AMD
         public override int GetHashCode()
         {
             return (HasThreeDSettings,
-                HasThreeDSettings ? ThreeDSettings.GetHashCode() : 0,
+                HasThreeDSettings ? ForComparison(ThreeDSettings).GetHashCode() : 0,
                 HasVideoUpscale,
-                HasVideoUpscale ? VideoUpscale.GetHashCode() : 0,
+                HasVideoUpscale ? ForComparison(VideoUpscale).GetHashCode() : 0,
                 HasVideoSuperResolution,
-                HasVideoSuperResolution ? VideoSuperResolution.GetHashCode() : 0,
+                HasVideoSuperResolution ? ForComparison(VideoSuperResolution).GetHashCode() : 0,
                 HasManualPowerTuning,
-                HasManualPowerTuning ? ManualPowerTuning.GetHashCode() : 0).GetHashCode();
+                HasManualPowerTuning ? ForComparison(ManualPowerTuning).GetHashCode() : 0).GetHashCode();
+        }
+
+        // Comparison copies keep only the user's active choices. Driver-reported ranges and defaults,
+        // and values belonging to unsupported or disabled features, are cleared.
+        private static All3DSettingsDto ForComparison(All3DSettingsDto settings)
+        {
+            AntiLagDto antiLag = settings.AntiLag;
+            ChillDto chill = settings.Chill;
+            BoostDto boost = settings.Boost;
+            RadeonImageSharpeningDto sharpening = settings.ImageSharpening;
+            FrameRateTargetControlDto frameRate = settings.FrameRateTargetControl;
+            FluidMotionFramesDto fluidMotion = settings.FluidMotionFrames;
+            RadeonSuperResolutionDto superResolution = settings.RadeonSuperResolution;
+            bool antiLagOn = antiLag.IsSupported && antiLag.IsEnabled;
+            bool chillOn = chill.IsSupported && chill.IsEnabled;
+            bool boostOn = boost.IsSupported && boost.IsEnabled;
+            bool sharpeningOn = sharpening.IsSupported && sharpening.IsEnabled;
+            bool frameRateOn = frameRate.IsSupported && frameRate.IsEnabled;
+            bool fluidMotionOn = fluidMotion.IsSupported && fluidMotion.IsEnabled;
+            bool superResolutionOn = superResolution.IsSupported && superResolution.IsEnabled;
+
+            return settings with
+            {
+                AntiLag = antiLag with { IsEnabled = antiLagOn, HasLevel = antiLagOn && antiLag.HasLevel, Level = antiLagOn && antiLag.HasLevel ? antiLag.Level : default },
+                Chill = chill with { IsEnabled = chillOn, MinFPS = chillOn ? chill.MinFPS : 0, MaxFPS = chillOn ? chill.MaxFPS : 0, FPSRange = default },
+                Boost = boost with { IsEnabled = boostOn, IsMinResSupported = boostOn && boost.IsMinResSupported, MinResolution = boostOn && boost.IsMinResSupported ? boost.MinResolution : 0, ResolutionRange = default },
+                ImageSharpening = sharpening with { IsEnabled = sharpeningOn, Sharpness = sharpeningOn ? sharpening.Sharpness : 0, SharpnessRange = default },
+                EnhancedSync = settings.EnhancedSync with { IsEnabled = settings.EnhancedSync.IsSupported && settings.EnhancedSync.IsEnabled },
+                WaitForVerticalRefresh = settings.WaitForVerticalRefresh.IsSupported ? settings.WaitForVerticalRefresh : default,
+                FrameRateTargetControl = frameRate with { IsEnabled = frameRateOn, Fps = frameRateOn ? frameRate.Fps : 0, FpsRange = default },
+                AntiAliasing = settings.AntiAliasing.IsSupported ? settings.AntiAliasing : default,
+                MorphologicalAntiAliasing = settings.MorphologicalAntiAliasing with { IsEnabled = settings.MorphologicalAntiAliasing.IsSupported && settings.MorphologicalAntiAliasing.IsEnabled },
+                AnisotropicFiltering = settings.AnisotropicFiltering.IsSupported ? settings.AnisotropicFiltering : default,
+                Tessellation = settings.Tessellation.IsSupported ? settings.Tessellation : default,
+                FluidMotionFrames = fluidMotionOn ? fluidMotion : fluidMotion with { IsEnabled = false, IsAlgorithmSupported = false, Algorithm = default, SearchMode = default, PerformanceMode = default, FastMotionResponse = default },
+                RadeonSuperResolution = superResolution with { IsEnabled = superResolutionOn, Sharpness = superResolutionOn ? superResolution.Sharpness : 0, SharpnessRange = default },
+                ImageSharpenDesktop = settings.ImageSharpenDesktop with { IsEnabled = settings.ImageSharpenDesktop.IsSupported && settings.ImageSharpenDesktop.IsEnabled }
+            };
+        }
+
+        private static VideoUpscaleDto ForComparison(VideoUpscaleDto upscale)
+        {
+            bool enabled = upscale.IsSupported && upscale.IsEnabled;
+            return upscale with { IsEnabled = enabled, Sharpness = enabled ? upscale.Sharpness : 0, SharpnessRange = default };
+        }
+
+        private static VideoSuperResolutionDto ForComparison(VideoSuperResolutionDto superResolution)
+        {
+            return superResolution with { IsEnabled = superResolution.IsSupported && superResolution.IsEnabled };
+        }
+
+        private static ManualPowerTuningDto ForComparison(ManualPowerTuningDto tuning)
+        {
+            return tuning with
+            {
+                PowerLimitRange = default,
+                PowerLimitValue = tuning.PowerLimitSupported ? tuning.PowerLimitValue : 0,
+                TdcLimitRange = default,
+                TdcLimitValue = tuning.TdcLimitSupported ? tuning.TdcLimitValue : 0,
+                TdcLimitDefaultValue = 0
+            };
         }
 
         public static bool operator ==(AMD_GPU_WITH_SETTINGS lhs, AMD_GPU_WITH_SETTINGS rhs) => lhs.Equals(rhs);
@@ -4504,7 +4530,7 @@ namespace DisplayMagicianShared.AMD
                                 SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: No stored GPU settings for GPU {gpuKey}, skipping power tuning.");
                                 continue;
                             }
-                            if (storedGpu.HasManualPowerTuning && storedGpu.ManualPowerTuning.PowerLimitSupported)
+                            if (storedGpu.HasManualPowerTuning && (storedGpu.ManualPowerTuning.PowerLimitSupported || storedGpu.ManualPowerTuning.TdcLimitSupported))
                             {
                                 if (powerTuningServices.TryApplyManualPowerTuning(gpu.UniqueId, gpuTuningServices, storedGpu.ManualPowerTuning))
                                 {
