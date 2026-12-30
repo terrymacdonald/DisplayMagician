@@ -493,8 +493,10 @@ namespace DisplayMagician.UIForms
             List<string> undetectedDisplays = profileHasErrors
                 ? new List<string>()
                 : _selectedProfile.GetUndetectedDisplayDescriptions();
+            bool intelRefreshNeeded = _selectedProfile.IntelDisplayConfig.IsInUse &&
+                _selectedProfile.IntelDisplayConfig.SettingsCaptureVersion == 0;
 
-            p_profile_advisory.Visible = isSavedProfile && (profileHasErrors || undetectedDisplays.Count > 0);
+            p_profile_advisory.Visible = isSavedProfile && (profileHasErrors || undetectedDisplays.Count > 0 || intelRefreshNeeded);
             if (profileHasErrors)
             {
                 p_profile_advisory.BackColor = Color.Firebrick;
@@ -503,13 +505,20 @@ namespace DisplayMagician.UIForms
                 lbl_profile_advisory_title.Text = Properties.Resources.ProfileCannotApply;
                 lbl_profile_advisory.Text = $"{profileErrorMessage}{Environment.NewLine}Please update or recreate the profile.";
             }
-            else if (undetectedDisplays.Count > 0)
+            else if (undetectedDisplays.Count > 0 || intelRefreshNeeded)
             {
                 p_profile_advisory.BackColor = Color.FromArgb(255, 193, 7);
                 lbl_profile_advisory.ForeColor = Color.Black;
                 lbl_profile_advisory_title.ForeColor = Color.Black;
-                lbl_profile_advisory_title.Text = Properties.Resources.ProfileMayNotApply;
-                lbl_profile_advisory.Text = $"• {String.Join(Environment.NewLine + "• ", undetectedDisplays)}{Environment.NewLine}{Environment.NewLine}You may still apply the profile but it may not apply as expected.";
+                lbl_profile_advisory_title.Text = undetectedDisplays.Count > 0
+                    ? Properties.Resources.ProfileMayNotApply
+                    : "Intel settings need updating";
+                List<string> warnings = new List<string>();
+                if (undetectedDisplays.Count > 0)
+                    warnings.Add($"• {String.Join(Environment.NewLine + "• ", undetectedDisplays)}{Environment.NewLine}You may still apply the profile but it may not apply as expected.");
+                if (intelRefreshNeeded)
+                    warnings.Add("Some Intel settings were not captured. You can still apply this profile, but those settings may not be restored. Apply the profile, check your settings, then select Update. Update captures the current display layout and wallpaper.");
+                lbl_profile_advisory.Text = String.Join(Environment.NewLine + Environment.NewLine, warnings);
             }
 
             ResizeProfileAdvisoryPanel();

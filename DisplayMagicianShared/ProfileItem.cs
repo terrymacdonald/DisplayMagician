@@ -2440,6 +2440,101 @@ namespace DisplayMagicianShared
             return true;
         }
 
+        internal bool MatchesLegacyIntelLayout(ProfileItem actual)
+        {
+            if (actual == null || !IntelDisplayConfig.IsInUse || IntelDisplayConfig.SettingsCaptureVersion != 0)
+                return false;
+            ProfileItem expectedCopy = (ProfileItem)MemberwiseClone();
+            ProfileItem actualCopy = (ProfileItem)actual.MemberwiseClone();
+            INTEL_DISPLAY_CONFIG expectedIntel = expectedCopy.IntelDisplayConfig;
+            INTEL_DISPLAY_CONFIG actualIntel = actualCopy.IntelDisplayConfig;
+            ProjectLegacyIntelReadback(ref expectedIntel, ref actualIntel);
+            expectedCopy.IntelDisplayConfig = expectedIntel;
+            actualCopy.IntelDisplayConfig = actualIntel;
+            return expectedCopy.Equals(actualCopy);
+        }
+
+        private static void ProjectLegacyIntelReadback(ref INTEL_DISPLAY_CONFIG expected, ref INTEL_DISPLAY_CONFIG actual)
+        {
+            if (!expected.IsInUse || expected.SettingsCaptureVersion != 0 || !actual.IsInUse ||
+                expected.PhysicalAdapters == null || actual.PhysicalAdapters == null ||
+                expected.Displays == null || actual.Displays == null)
+                return;
+
+            expected.PhysicalAdapters = new Dictionary<string, INTEL_ADAPTER>(expected.PhysicalAdapters);
+            actual.PhysicalAdapters = new Dictionary<string, INTEL_ADAPTER>(actual.PhysicalAdapters);
+            foreach (string key in expected.PhysicalAdapters.Keys.ToArray())
+            {
+                if (!actual.PhysicalAdapters.TryGetValue(key, out INTEL_ADAPTER observed))
+                    continue;
+                INTEL_ADAPTER saved = expected.PhysicalAdapters[key];
+                var savedFeatures = saved.ThreeDSettings ?? new List<ThreeDFeatureGetSetDto>();
+                var observedFeatures = observed.ThreeDSettings ?? new List<ThreeDFeatureGetSetDto>();
+                saved.ThreeDSettings = savedFeatures.Where(feature =>
+                {
+                    return !IsLegacyIntel3DValueType(feature) || observedFeatures.Any(item =>
+                        item.FeatureType == feature.FeatureType && item.ValueType == feature.ValueType);
+                }).ToList();
+                observed.ThreeDSettings = observedFeatures.Where(feature => saved.ThreeDSettings.Any(item =>
+                    item.FeatureType == feature.FeatureType && item.ValueType == feature.ValueType)).ToList();
+                if (!saved.IsSupportedThreeDSettings)
+                    observed.IsSupportedThreeDSettings = false;
+                expected.PhysicalAdapters[key] = saved;
+                actual.PhysicalAdapters[key] = observed;
+            }
+
+            actual.Displays = new Dictionary<string, INTEL_DISPLAY_WITH_SETTINGS>(actual.Displays);
+            foreach (var item in expected.Displays)
+            {
+                if (!actual.Displays.TryGetValue(item.Key, out INTEL_DISPLAY_WITH_SETTINGS observed))
+                    continue;
+                INTEL_DISPLAY_WITH_SETTINGS saved = item.Value;
+                var savedPower = saved.PowerOptimizationSettingsByFeature ?? new List<PowerOptimizationSettingsDto>();
+                var observedPower = observed.PowerOptimizationSettingsByFeature ?? new List<PowerOptimizationSettingsDto>();
+                observed.PowerOptimizationSettingsByFeature = observedPower.Where(current => savedPower.Any(desired =>
+                    current.PowerOptimizationFeature == desired.PowerOptimizationFeature &&
+                    current.PowerOptimizationPlan == desired.PowerOptimizationPlan &&
+                    current.PowerSource == desired.PowerSource)).ToList();
+                if (saved.PowerOptimizationSettings.PowerOptimizationFeature == 0)
+                {
+                    observed.PowerOptimizationSettings = saved.PowerOptimizationSettings;
+                    observed.IsEnabledPowerOptimization = saved.IsEnabledPowerOptimization;
+                }
+                else
+                {
+                    var matchingLegacyPower = observedPower.Where(current =>
+                        current.PowerOptimizationFeature == saved.PowerOptimizationSettings.PowerOptimizationFeature &&
+                        current.PowerOptimizationPlan == saved.PowerOptimizationSettings.PowerOptimizationPlan &&
+                        current.PowerSource == saved.PowerOptimizationSettings.PowerSource).ToList();
+                    if (matchingLegacyPower.Count == 1)
+                    {
+                        observed.PowerOptimizationSettings = matchingLegacyPower[0];
+                        observed.IsEnabledPowerOptimization = matchingLegacyPower[0].Enable;
+                    }
+                }
+
+                if (!saved.CustomModesCaptured)
+                {
+                    var remaining = new List<CustomSourceModeDto>(observed.CustomModes ?? new List<CustomSourceModeDto>());
+                    observed.CustomModes = new List<CustomSourceModeDto>();
+                    foreach (var mode in saved.CustomModes ?? new List<CustomSourceModeDto>())
+                        if (remaining.Remove(mode))
+                            observed.CustomModes.Add(mode);
+                    observed.CustomModeArgs = saved.CustomModeArgs;
+                }
+                actual.Displays[item.Key] = observed;
+            }
+        }
+
+        private static bool IsLegacyIntel3DValueType(ThreeDFeatureGetSetDto feature)
+        {
+            return (feature.FeatureType == ctl_3d_feature_t.CTL_3D_FEATURE_FRAME_PACING && feature.ValueType == ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_BOOL) ||
+                (feature.FeatureType == ctl_3d_feature_t.CTL_3D_FEATURE_ENDURANCE_GAMING && feature.ValueType == ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_ENUM) ||
+                (feature.FeatureType == ctl_3d_feature_t.CTL_3D_FEATURE_ADAPTIVE_TESSELLATION && feature.ValueType == ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_BOOL) ||
+                (feature.FeatureType == ctl_3d_feature_t.CTL_3D_FEATURE_SHARPENING_FILTER && feature.ValueType == ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_FLOAT) ||
+                (feature.FeatureType == ctl_3d_feature_t.CTL_3D_FEATURE_ADAPTIVE_SYNC_PLUS && feature.ValueType == ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_BOOL);
+        }
+
         internal bool MatchesRemappedLayout(ProfileItem actual, out bool vendorVerified, out string validationError)
         {
             vendorVerified = false;
@@ -2525,6 +2620,7 @@ namespace DisplayMagicianShared
 
         private static bool VendorReadbackMatches(INTEL_DISPLAY_CONFIG expected, INTEL_DISPLAY_CONFIG actual, int windowsTargets)
         {
+            ProjectLegacyIntelReadback(ref expected, ref actual);
             if (expected.Equals(actual))
                 return true;
             if (windowsTargets == 0 || expected.CombinedDisplayIsInUse || actual.CombinedDisplayIsInUse

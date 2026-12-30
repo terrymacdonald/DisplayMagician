@@ -15,6 +15,12 @@
             </summary>
             <returns>3D feature capabilities DTO, or <c>null</c> if the feature is not supported on this hardware or driver.</returns>
         </member>
+        <member name="M:IGCLWrapper.IGCL3DHelper.GetSupported3DFeatureDetails">
+            <summary>
+            Get the feature identifiers and value types reported by the driver.
+            </summary>
+            <returns>Supported feature descriptors, or <c>null</c> if unsupported.</returns>
+        </member>
         <member name="M:IGCLWrapper.IGCL3DHelper.Get3DFeature(IGCLWrapper.ThreeDFeatureGetSetDto)">
             <summary>
             Get a 3D feature using a DTO request.
@@ -260,6 +266,11 @@
             Convert this DTO to a native struct (pointers are null; pin at call site).
             </summary>
             <returns>3D feature get/set struct.</returns>
+        </member>
+        <member name="T:IGCLWrapper.ThreeDFeatureDescriptorDto">
+            <summary>
+            Driver-reported identifier and value type for a supported 3D feature.
+            </summary>
         </member>
         <member name="T:IGCLWrapper.ThreeDFeatureCapsDto">
             <summary>
@@ -1858,6 +1869,14 @@
             Get power optimization capabilities as a DTO.
             </summary>
             <returns>Power optimization capabilities DTO, or <c>null</c> if the feature is not supported on this hardware or driver.</returns>
+        </member>
+        <member name="M:IGCLWrapper.IGCLDisplayHelper.GetPowerOptimizationCaps(System.Byte)">
+            <summary>
+            Get power optimization capabilities for the requested native structure version.
+            Version 1 queries the display output instead of the adapter.
+            </summary>
+            <param name="version">Native structure version.</param>
+            <returns>Power optimization capabilities DTO, or <c>null</c> if unsupported.</returns>
         </member>
         <member name="M:IGCLWrapper.IGCLDisplayHelper.GetPowerOptimizationSetting(IGCLWrapper.PowerOptimizationSettingsDto)">
             <summary>

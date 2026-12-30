@@ -53,6 +53,7 @@ namespace DisplayMagicianShared.Intel
         public bool IsSupportedPowerOptimization;
         public bool IsEnabledPowerOptimization;
         public PowerOptimizationSettingsDto PowerOptimizationSettings;
+        public List<PowerOptimizationSettingsDto> PowerOptimizationSettingsByFeature;
         public bool IsEnabledLaceConfig;
         public LaceConfigDto LaceConfig;
 
@@ -78,6 +79,7 @@ namespace DisplayMagicianShared.Intel
         public IntelArcSyncProfileParamsDto IntelArcSyncProfile;
         public CustomModeArgsDto CustomModeArgs;
         public List<CustomSourceModeDto> CustomModes;
+        public bool CustomModesCaptured;
         public LinkedDisplayAdaptersResultDto LinkedDisplayAdapters;
         public VblankTimestampArgsDto VblankTimestamp;
         //public IntPtr ZeDeviceHandle;
@@ -111,6 +113,7 @@ namespace DisplayMagicianShared.Intel
             IsSupportedPowerOptimization = false;
             IsEnabledPowerOptimization = false;
             PowerOptimizationSettings = new PowerOptimizationSettingsDto();
+            PowerOptimizationSettingsByFeature = new List<PowerOptimizationSettingsDto>();
             IsEnabledLaceConfig = false;
             LaceConfig = new LaceConfigDto();
             IsEnabledSoftwarePsrSettings = false;
@@ -134,6 +137,7 @@ namespace DisplayMagicianShared.Intel
             IntelArcSyncProfile = new IntelArcSyncProfileParamsDto();
             CustomModeArgs = new CustomModeArgsDto();
             CustomModes = new List<CustomSourceModeDto>();
+            CustomModesCaptured = false;
             LinkedDisplayAdapters = new LinkedDisplayAdaptersResultDto();
             VblankTimestamp = new VblankTimestampArgsDto();
             //ZeDeviceHandle = IntPtr.Zero;
@@ -285,6 +289,13 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The PowerOptimizationSettings values don't equal each other");
                 return false;
             }
+            if (IsSupportedPowerOptimization &&
+                !CollectionComparer.MultisetEquals(PowerOptimizationSettingsByFeature ?? new List<PowerOptimizationSettingsDto>(),
+                    other.PowerOptimizationSettingsByFeature ?? new List<PowerOptimizationSettingsDto>()))
+            {
+                SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The PowerOptimizationSettingsByFeature values don't equal each other");
+                return false;
+            }
             if (IsEnabledLaceConfig != other.IsEnabledLaceConfig)
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The IsSupportedLaceConfig values don't equal each other");
@@ -402,10 +413,8 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The CustomModeArgs values don't equal each other");
                 return false;
             }
-            List<CustomSourceModeDto> customModes = CustomModes ?? new List<CustomSourceModeDto>();
-            List<CustomSourceModeDto> otherCustomModes = other.CustomModes ?? new List<CustomSourceModeDto>();
-            if (!customModes.OrderBy(mode => mode.SourceY).ThenBy(mode => mode.SourceX)
-                .SequenceEqual(otherCustomModes.OrderBy(mode => mode.SourceY).ThenBy(mode => mode.SourceX)))
+            if (!CollectionComparer.MultisetEquals(CustomModes ?? new List<CustomSourceModeDto>(),
+                other.CustomModes ?? new List<CustomSourceModeDto>()))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The CustomModes values don't equal each other");
                 return false;
@@ -472,6 +481,9 @@ namespace DisplayMagicianShared.Intel
             hash.Add(IsSupportedPowerOptimization
                 ? PowerOptimizationSettings.GetHashCode()
                 : 0);
+            hash.Add(IsSupportedPowerOptimization
+                ? CollectionComparer.MultisetHash(PowerOptimizationSettingsByFeature ?? new List<PowerOptimizationSettingsDto>())
+                : 0);
             hash.Add(IsEnabledLaceConfig);
             hash.Add(LaceConfig);
             hash.Add(IsEnabledSoftwarePsrSettings);
@@ -504,10 +516,7 @@ namespace DisplayMagicianShared.Intel
             hash.Add(CustomModeArgs.CustomModeOpType);
             hash.Add(CustomModeArgs.NumOfModes);
             hash.Add(CollectionComparer.MultisetHash(CustomModeArgs.Modes));
-            hash.Add(CollectionComparer.SequenceHash(
-                (CustomModes ?? new List<CustomSourceModeDto>())
-                    .OrderBy(mode => mode.SourceY)
-                    .ThenBy(mode => mode.SourceX)));
+            hash.Add(CollectionComparer.MultisetHash(CustomModes ?? new List<CustomSourceModeDto>()));
             hash.Add(RefreshRateHz);
             hash.Add(ResolutionWidth);
             hash.Add(ResolutionHeight);
@@ -661,6 +670,7 @@ namespace DisplayMagicianShared.Intel
     {
         public bool IsInUse;
         public bool CombinedDisplayIsInUse;
+        public int SettingsCaptureVersion;
         public Dictionary<string, INTEL_ADAPTER> PhysicalAdapters;  // Key is adapter ID
         public Dictionary<string, INTEL_DISPLAY_WITH_SETTINGS> Displays;  // Key is display ID
         public List<string> DisplayIdentifiers;
@@ -669,6 +679,7 @@ namespace DisplayMagicianShared.Intel
         {
             IsInUse = false;
             CombinedDisplayIsInUse = false;
+            SettingsCaptureVersion = 0;
             PhysicalAdapters = new Dictionary<string, INTEL_ADAPTER>();
             Displays = new Dictionary<string, INTEL_DISPLAY_WITH_SETTINGS>();
             DisplayIdentifiers = new List<string>();
@@ -1014,16 +1025,109 @@ namespace DisplayMagicianShared.Intel
             return GetIntelDisplayConfig(allDisplays);
         }
 
+        private static string GetAdapterBaseId(DeviceAdapterPropertiesDto properties) =>
+            $"{properties.PciVendorId:X4}_{properties.PciDeviceId:X4}_{properties.PciSubsysVendorId:X4}_{properties.PciSubsysId:X4}_{properties.RevId:X2}";
+
+        private static string GetDisplayAdapterBaseId(DeviceAdapterPropertiesDto properties) =>
+            $"VEN_{properties.PciVendorId:X4}&DEV_{properties.PciDeviceId:X4}&REV_{properties.RevId:X2}";
+
+        private static string GetBdfSuffix(DeviceAdapterPropertiesDto properties) =>
+            $"&BDF_{properties.AdapterBdf.Bus:X2}_{properties.AdapterBdf.Device:X2}_{properties.AdapterBdf.Function:X2}";
+
+        private static string GetAdapterId(DeviceAdapterPropertiesDto properties, IReadOnlyList<DeviceAdapterPropertiesDto> allProperties)
+        {
+            string baseId = GetAdapterBaseId(properties);
+            return allProperties.Count(item => GetAdapterBaseId(item) == baseId) > 1 ? baseId + GetBdfSuffix(properties) : baseId;
+        }
+
+        private static string GetDisplayId(DeviceAdapterPropertiesDto properties, DisplayPropertiesDto display,
+            IReadOnlyList<DeviceAdapterPropertiesDto> allProperties)
+        {
+            string baseId = GetDisplayAdapterBaseId(properties);
+            if (allProperties.Count(item => GetDisplayAdapterBaseId(item) == baseId) > 1)
+                baseId += GetBdfSuffix(properties);
+            return $"{baseId}-PORT_{display.OsDisplayEncoderHandle.WindowsDisplayEncoderId}";
+        }
+
+        private static bool SetPowerOptimizationSetting(IGCLDisplayHelper display, PowerOptimizationSettingsDto desired,
+            PowerOptimizationSettingsDto current, string displayId)
+        {
+            if (!desired.UsesLrr || !current.FeatureSpecificData.LrrInfo.RequirePsrDisable)
+                return display.SetPowerOptimizationSetting(desired);
+
+            var psrRequest = new PowerOptimizationSettingsDto
+            {
+                Version = desired.Version,
+                PowerOptimizationFeature = (uint)ctl_power_optimization_flag_t.CTL_POWER_OPTIMIZATION_FLAG_PSR,
+                PowerOptimizationPlan = desired.PowerOptimizationPlan,
+                PowerSource = desired.PowerSource
+            };
+            PowerOptimizationSettingsDto? psr = display.GetPowerOptimizationSetting(psrRequest);
+            if (!psr.HasValue)
+            {
+                SharedLogger.logger.Warn($"IntelLibrary/SetPowerOptimizationSetting: Cannot read PSR before changing LRR for display {displayId}.");
+                return false;
+            }
+            if (!psr.Value.Enable)
+                return display.SetPowerOptimizationSetting(desired);
+
+            var disabledPsr = psr.Value;
+            disabledPsr.Enable = false;
+            if (!display.SetPowerOptimizationSetting(disabledPsr))
+            {
+                SharedLogger.logger.Warn($"IntelLibrary/SetPowerOptimizationSetting: Cannot disable PSR before changing LRR for display {displayId}.");
+                return false;
+            }
+
+            bool restored = false;
+            bool applied;
+            try
+            {
+                applied = display.SetPowerOptimizationSetting(desired);
+            }
+            finally
+            {
+                try
+                {
+                    restored = display.SetPowerOptimizationSetting(psr.Value);
+                }
+                catch (Exception ex)
+                {
+                    SharedLogger.logger.Error(ex, $"IntelLibrary/SetPowerOptimizationSetting: Could not restore PSR after changing LRR for display {displayId}.");
+                }
+                if (!restored)
+                    SharedLogger.logger.Error($"IntelLibrary/SetPowerOptimizationSetting: PSR was not restored after changing LRR for display {displayId}.");
+            }
+            return applied && restored;
+        }
+
+        private static (List<CustomSourceModeDto> missing, List<CustomSourceModeDto> extra) GetCustomModeChanges(
+            IEnumerable<CustomSourceModeDto> savedModes, IEnumerable<CustomSourceModeDto> currentModes, bool savedCaptureComplete)
+        {
+            var remainingCurrentModes = new List<CustomSourceModeDto>(currentModes);
+            var missingModes = new List<CustomSourceModeDto>();
+            foreach (var mode in savedModes)
+            {
+                if (!remainingCurrentModes.Remove(mode))
+                    missingModes.Add(mode);
+            }
+            return (missingModes, savedCaptureComplete ? remainingCurrentModes : new List<CustomSourceModeDto>());
+        }
+
         private INTEL_DISPLAY_CONFIG GetIntelDisplayConfig(bool allDisplays = false)
         {
             // Create empty config struct so we know there are no nulls in there to break the json serializer
             INTEL_DISPLAY_CONFIG myDisplayConfig = CreateDefaultConfig();
+            bool captureComplete = true;
 
             if (_initialised && _igclApiHelper != null)
             {
                 
                 // Enumerate the Intel GPUs adapters in the sytem
                 var adapters = _igclApiHelper.EnumerateAdapters();
+                var adapterPropertiesList = adapters.Select(adapter => adapter.GetProperties()).ToList();
+                if (adapterPropertiesList.GroupBy(properties => GetDisplayAdapterBaseId(properties) + GetBdfSuffix(properties)).Any(group => group.Count() > 1))
+                    throw new IntelLibraryException("Intel adapters have indistinguishable PCI bus addresses.");
                 int adapterTotalCount = adapters.Count;
                 int adapterNum = 0;
 
@@ -1036,7 +1140,7 @@ namespace DisplayMagicianShared.Intel
                     adapterNum++;
                     // Get adapter properties
                     var adapterProperties = adapter.GetProperties();
-                    var adapterDeviceID = $"{adapterProperties.PciVendorId:X4}_{adapterProperties.PciDeviceId:X4}_{adapterProperties.PciSubsysVendorId:X4}_{adapterProperties.PciSubsysId:X4}_{adapterProperties.RevId:X2}";
+                    var adapterDeviceID = GetAdapterId(adapterProperties, adapterPropertiesList);
 
                     SharedLogger.logger.Trace($"IntelLibrary/GetIntelDisplayConfig: Processing Intel GPU adapter {adapterNum}({adapterProperties.Name}), PCI Device ID: 0x{adapterProperties.PciDeviceId:X4}, device type {adapterProperties.DeviceType} ({adapterNum}/{adapterTotalCount}");                    
 
@@ -1098,30 +1202,47 @@ namespace DisplayMagicianShared.Intel
                         if (threeDCaps.HasValue && threeDCaps.Value.NumSupportedFeatures > 0)
                         {
                             newAdapter.IsSupportedThreeDSettings = true;
-                            // Attempt to read each known settable 3D feature. Value types are based on the Intel
-                            // IGCL specification for each feature. If a feature is not supported by the current
-                            // adapter, null is returned and the feature is skipped gracefully.
-                            (ctl_3d_feature_t feature, ctl_property_value_type_t valueType)[] features3D = new[]
+                            ctl_3d_feature_t[] features3D = new[]
                             {
-                                (ctl_3d_feature_t.CTL_3D_FEATURE_FRAME_PACING,              ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_BOOL),
-                                (ctl_3d_feature_t.CTL_3D_FEATURE_ENDURANCE_GAMING,          ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_ENUM),
-                                (ctl_3d_feature_t.CTL_3D_FEATURE_FRAME_LIMIT,               ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_UINT32),
-                                (ctl_3d_feature_t.CTL_3D_FEATURE_ANISOTROPIC,               ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_ENUM),
-                                (ctl_3d_feature_t.CTL_3D_FEATURE_CMAA,                      ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_ENUM),
-                                (ctl_3d_feature_t.CTL_3D_FEATURE_TEXTURE_FILTERING_QUALITY, ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_ENUM),
-                                (ctl_3d_feature_t.CTL_3D_FEATURE_ADAPTIVE_TESSELLATION,     ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_BOOL),
-                                (ctl_3d_feature_t.CTL_3D_FEATURE_SHARPENING_FILTER,         ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_FLOAT),
-                                (ctl_3d_feature_t.CTL_3D_FEATURE_MSAA,                      ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_ENUM),
-                                (ctl_3d_feature_t.CTL_3D_FEATURE_GAMING_FLIP_MODES,         ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_ENUM),
-                                (ctl_3d_feature_t.CTL_3D_FEATURE_ADAPTIVE_SYNC_PLUS,        ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_BOOL),
-                                (ctl_3d_feature_t.CTL_3D_FEATURE_LOW_LATENCY,               ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_ENUM),
-                                (ctl_3d_feature_t.CTL_3D_FEATURE_FRAME_GENERATION,          ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_BOOL),
+                                ctl_3d_feature_t.CTL_3D_FEATURE_FRAME_PACING,
+                                ctl_3d_feature_t.CTL_3D_FEATURE_ENDURANCE_GAMING,
+                                ctl_3d_feature_t.CTL_3D_FEATURE_FRAME_LIMIT,
+                                ctl_3d_feature_t.CTL_3D_FEATURE_ANISOTROPIC,
+                                ctl_3d_feature_t.CTL_3D_FEATURE_CMAA,
+                                ctl_3d_feature_t.CTL_3D_FEATURE_TEXTURE_FILTERING_QUALITY,
+                                ctl_3d_feature_t.CTL_3D_FEATURE_ADAPTIVE_TESSELLATION,
+                                ctl_3d_feature_t.CTL_3D_FEATURE_SHARPENING_FILTER,
+                                ctl_3d_feature_t.CTL_3D_FEATURE_MSAA,
+                                ctl_3d_feature_t.CTL_3D_FEATURE_GAMING_FLIP_MODES,
+                                ctl_3d_feature_t.CTL_3D_FEATURE_ADAPTIVE_SYNC_PLUS,
+                                ctl_3d_feature_t.CTL_3D_FEATURE_LOW_LATENCY,
+                                ctl_3d_feature_t.CTL_3D_FEATURE_FRAME_GENERATION,
                             };
-                            foreach (var (featureType, valueType) in features3D)
+                            var featureDetails = threeDHelper.GetSupported3DFeatureDetails();
+                            if (featureDetails == null)
+                                throw new InvalidOperationException("The driver did not return 3D feature details.");
+                            foreach (var detail in featureDetails.Where(detail => features3D.Contains(detail.FeatureType)))
                             {
+                                var featureType = detail.FeatureType;
                                 try
                                 {
-                                    var getRequest = IGCL3DHelper.Create3DFeatureGetRequest(featureType, valueType);
+                                    var getRequest = IGCL3DHelper.Create3DFeatureGetRequest(featureType, detail.ValueType);
+                                    if (detail.ValueType == ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_CUSTOM)
+                                    {
+                                        int size = featureType switch
+                                        {
+                                            ctl_3d_feature_t.CTL_3D_FEATURE_ENDURANCE_GAMING => Marshal.SizeOf<ctl_endurance_gaming_t>(),
+                                            ctl_3d_feature_t.CTL_3D_FEATURE_ADAPTIVE_SYNC_PLUS => Marshal.SizeOf<ctl_adaptivesync_getset_t>(),
+                                            _ => 0
+                                        };
+                                        if (size == 0)
+                                        {
+                                            SharedLogger.logger.Warn($"IntelLibrary/GetIntelDisplayConfig: No custom 3D payload is known for feature {featureType} on adapter {adapterNum}.");
+                                            captureComplete = false;
+                                            continue;
+                                        }
+                                        getRequest.CustomValue = new List<byte>(new byte[size]);
+                                    }
                                     var result = threeDHelper.Get3DFeature(getRequest);
                                     if (result.HasValue)
                                     {
@@ -1130,12 +1251,14 @@ namespace DisplayMagicianShared.Intel
                                     }
                                     else
                                     {
-                                        SharedLogger.logger.Trace($"IntelLibrary/GetIntelDisplayConfig: 3D feature {featureType} not supported for adapter {adapterNum}, skipping.");
+                                        SharedLogger.logger.Warn($"IntelLibrary/GetIntelDisplayConfig: Could not capture supported 3D feature {featureType} for adapter {adapterNum}.");
+                                        captureComplete = false;
                                     }
                                 }
                                 catch (Exception ex)
                                 {
                                     SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting 3D feature {featureType} for adapter {adapterNum}.");
+                                    captureComplete = false;
                                 }
                             }
                             SharedLogger.logger.Trace($"IntelLibrary/GetIntelDisplayConfig: Got {newAdapter.ThreeDSettings.Count} 3D feature(s) for adapter {adapterNum}");
@@ -1148,10 +1271,12 @@ namespace DisplayMagicianShared.Intel
                     catch (IGCLException ex)
                     {
                         SharedLogger.logger.Warn(ex, $"IntelLibrary/GetIntelDisplayConfig: IGCLException getting 3D capabilities for adapter {adapterNum}, skipping.");
+                        captureComplete = false;
                     }
                     catch (Exception ex)
                     {
                         SharedLogger.logger.Warn(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting 3D capabilities for adapter {adapterNum}, skipping.");
+                        captureComplete = false;
                     }
 
                     //------------------------------------
@@ -1171,6 +1296,12 @@ namespace DisplayMagicianShared.Intel
                                 newAdapter.StandardColorCorrection = standardColorCorrection.Value;
                                 SharedLogger.logger.Trace($"IntelLibrary/GetIntelDisplayConfig: Got standard colour correction for adapter {adapterNum}");
                             }
+                            else if (mediaCaps.Value.Features.Any(feature =>
+                                feature.FeatureType == ctl_video_processing_feature_t.CTL_VIDEO_PROCESSING_FEATURE_STANDARD_COLOR_CORRECTION))
+                            {
+                                SharedLogger.logger.Warn($"IntelLibrary/GetIntelDisplayConfig: Could not capture supported standard colour correction for adapter {adapterNum}.");
+                                captureComplete = false;
+                            }
                             // Query only driver-reported features, using each feature's reported value type.
                             foreach (var mediaFeature in mediaCaps.Value.Features)
                             {
@@ -1189,12 +1320,14 @@ namespace DisplayMagicianShared.Intel
                                     }
                                     else
                                     {
-                                        SharedLogger.logger.Trace($"IntelLibrary/GetIntelDisplayConfig: Video processing feature {mediaFeature.FeatureType} not supported for adapter {adapterNum}, skipping.");
+                                        SharedLogger.logger.Warn($"IntelLibrary/GetIntelDisplayConfig: Could not capture supported video processing feature {mediaFeature.FeatureType} for adapter {adapterNum}.");
+                                        captureComplete = false;
                                     }
                                 }
                                 catch (Exception ex)
                                 {
                                     SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting video processing feature {mediaFeature.FeatureType} for adapter {adapterNum}.");
+                                    captureComplete = false;
                                 }
                             }
                             SharedLogger.logger.Trace($"IntelLibrary/GetIntelDisplayConfig: Got {newAdapter.VideoProcessingSettings.Count} video processing feature(s) for adapter {adapterNum}");
@@ -1207,10 +1340,12 @@ namespace DisplayMagicianShared.Intel
                     catch (IGCLException ex)
                     {
                         SharedLogger.logger.Warn(ex, $"IntelLibrary/GetIntelDisplayConfig: IGCLException getting video processing capabilities for adapter {adapterNum}, skipping.");
+                        captureComplete = false;
                     }
                     catch (Exception ex)
                     {
                         SharedLogger.logger.Warn(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting video processing capabilities for adapter {adapterNum}, skipping.");
+                        captureComplete = false;
                     }
 
                     // Add adapter to config
@@ -1236,6 +1371,7 @@ namespace DisplayMagicianShared.Intel
                         catch (Exception ex)
                         {
                             SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting display properties for display {display.Name} on adapter {adapterNum}. Skipping display.");
+                            captureComplete = false;
                             continue;
                         }
 
@@ -1467,18 +1603,82 @@ namespace DisplayMagicianShared.Intel
                         //------------------------------------
                         try
                         {
-                            var powerOptCaps = display.GetPowerOptimizationCaps();
+                            var powerOptCaps = display.GetPowerOptimizationCaps(1) ?? display.GetPowerOptimizationCaps();
                             if (powerOptCaps.HasValue)
                             {
                                 newDisplay.PowerOptimizationCaps = powerOptCaps.Value;
                                 newDisplay.IsSupportedPowerOptimization = newDisplay.PowerOptimizationCaps.SupportedFeatures != 0;
                                 if (newDisplay.IsSupportedPowerOptimization)
                                 {
-                                    var powerOptSettings = display.GetPowerOptimizationSetting(newDisplay.PowerOptimizationSettings);
-                                    if (powerOptSettings.HasValue)
+                                    var features = new[]
                                     {
-                                        newDisplay.PowerOptimizationSettings = powerOptSettings.Value;
-                                        newDisplay.IsEnabledPowerOptimization = newDisplay.PowerOptimizationSettings.Enable;
+                                        ctl_power_optimization_flag_t.CTL_POWER_OPTIMIZATION_FLAG_FBC,
+                                        ctl_power_optimization_flag_t.CTL_POWER_OPTIMIZATION_FLAG_PSR,
+                                        ctl_power_optimization_flag_t.CTL_POWER_OPTIMIZATION_FLAG_DPST,
+                                        ctl_power_optimization_flag_t.CTL_POWER_OPTIMIZATION_FLAG_LRR,
+                                        ctl_power_optimization_flag_t.CTL_POWER_OPTIMIZATION_FLAG_LACE,
+                                        ctl_power_optimization_flag_t.CTL_POWER_OPTIMIZATION_FLAG_SPH
+                                    };
+                                    uint knownFeatures = features.Aggregate(0u, (mask, feature) => mask | (uint)feature);
+                                    uint unknownFeatures = newDisplay.PowerOptimizationCaps.SupportedFeatures & ~knownFeatures;
+                                    if (unknownFeatures != 0)
+                                    {
+                                        SharedLogger.logger.Warn($"IntelLibrary/GetIntelDisplayConfig: Power feature mask 0x{unknownFeatures:X} is not handled for display {logDisplayId}.");
+                                        captureComplete = false;
+                                    }
+                                    var plans = new[]
+                                    {
+                                        ctl_power_optimization_plan_t.CTL_POWER_OPTIMIZATION_PLAN_BALANCED,
+                                        ctl_power_optimization_plan_t.CTL_POWER_OPTIMIZATION_PLAN_HIGH_PERFORMANCE,
+                                        ctl_power_optimization_plan_t.CTL_POWER_OPTIMIZATION_PLAN_POWER_SAVER
+                                    };
+                                    var sources = new[] { ctl_power_source_t.CTL_POWER_SOURCE_AC, ctl_power_source_t.CTL_POWER_SOURCE_DC };
+                                    foreach (var feature in features.Where(feature => (newDisplay.PowerOptimizationCaps.SupportedFeatures & (uint)feature) != 0))
+                                    {
+                                        int capturedCount = 0;
+                                        foreach (var plan in plans)
+                                        foreach (var source in sources)
+                                        {
+                                            if (feature == ctl_power_optimization_flag_t.CTL_POWER_OPTIMIZATION_FLAG_DPST &&
+                                                source != ctl_power_source_t.CTL_POWER_SOURCE_DC)
+                                                continue;
+                                            try
+                                            {
+                                                var request = new PowerOptimizationSettingsDto
+                                                {
+                                                    Version = newDisplay.PowerOptimizationCaps.Version,
+                                                    PowerOptimizationFeature = (uint)feature,
+                                                    PowerOptimizationPlan = plan,
+                                                    PowerSource = source
+                                                };
+                                                var result = display.GetPowerOptimizationSetting(request);
+                                                if (result.HasValue)
+                                                {
+                                                    newDisplay.PowerOptimizationSettingsByFeature.Add(result.Value);
+                                                    capturedCount++;
+                                                }
+                                                else
+                                                {
+                                                    SharedLogger.logger.Trace($"IntelLibrary/GetIntelDisplayConfig: Power feature {feature}, plan {plan}, source {source} is unavailable for display {logDisplayId}.");
+                                                }
+                                            }
+                                            catch (IGCLException ex) when (
+                                                ex.Result == ctl_result_t.CTL_RESULT_ERROR_INVALID_POWERFEATURE_OPTIMIZATION_FLAG ||
+                                                ex.Result == ctl_result_t.CTL_RESULT_ERROR_INVALID_POWERSOURCE_TYPE_FOR_DPST)
+                                            {
+                                                SharedLogger.logger.Trace($"IntelLibrary/GetIntelDisplayConfig: Power feature {feature}, plan {plan}, source {source} is unavailable for display {logDisplayId}: {ex.Result}.");
+                                            }
+                                            catch (IGCLException ex)
+                                            {
+                                                SharedLogger.logger.Warn(ex, $"IntelLibrary/GetIntelDisplayConfig: Could not capture power feature {feature}, plan {plan}, source {source} for display {logDisplayId}.");
+                                                captureComplete = false;
+                                            }
+                                        }
+                                        if (capturedCount == 0)
+                                        {
+                                            SharedLogger.logger.Warn($"IntelLibrary/GetIntelDisplayConfig: No settings captured for supported power feature {feature} on display {logDisplayId}.");
+                                            captureComplete = false;
+                                        }
                                     }
                                 }
                             }
@@ -1487,6 +1687,7 @@ namespace DisplayMagicianShared.Intel
                         catch (Exception ex)
                         {
                             SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting power optimization settings for display {logDisplayId} on adapter {adapterNum}.");
+                            captureComplete = false;
                         }
 
                         //------------------------------------
@@ -1634,12 +1835,14 @@ namespace DisplayMagicianShared.Intel
                             {
                                 newDisplay.CustomModeArgs = customModesResult.Value.Args;
                                 newDisplay.CustomModes = customModesResult.Value.Modes ?? new List<CustomSourceModeDto>();
+                                newDisplay.CustomModesCaptured = true;
                             }
                             SharedLogger.logger.Trace($"IntelLibrary/GetIntelDisplayConfig: Successfully got custom modes for display {logDisplayId} ({displayCount}/{displayTotalCount}) on adapter {adapterNum}");
                         }
                         catch (Exception ex)
                         {
                             SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting custom modes for display {logDisplayId} on adapter {adapterNum}.");
+                            captureComplete = false;
                         }
 
                         //------------------------------------
@@ -1660,7 +1863,7 @@ namespace DisplayMagicianShared.Intel
                         // 3. Create a unique Hardware PCI ID + Target ID
                         // Format: VEN_8086&DEV_XXXX&REV_XX-PORT_X
                         
-                        newDisplay.DisplayDeviceID = $"VEN_{adapterProperties.PciVendorId:X4}&DEV_{adapterProperties.PciDeviceId:X4}&REV_{adapterProperties.RevId:X2}-PORT_{displayProperties.OsDisplayEncoderHandle.WindowsDisplayEncoderId}";
+                        newDisplay.DisplayDeviceID = GetDisplayId(adapterProperties, displayProperties, adapterPropertiesList);
 
                         // Add display to configuration
                         myDisplayConfig.Displays.Add(newDisplay.DisplayDeviceID, newDisplay);
@@ -1671,6 +1874,7 @@ namespace DisplayMagicianShared.Intel
                 // Get display identifiers
                 myDisplayConfig.DisplayIdentifiers = GetCurrentDisplayIdentifiers(out bool failure);
                 myDisplayConfig.IsInUse = true;
+                myDisplayConfig.SettingsCaptureVersion = captureComplete ? 1 : 0;
             }
             else
             {
@@ -1851,6 +2055,21 @@ namespace DisplayMagicianShared.Intel
                     SharedLogger.logger.Error($"IntelLibrary/SetActiveConfig: No Intel adapters found or error getting adapter count.");
                     return false;
                 }
+                List<DeviceAdapterPropertiesDto> adapterPropertiesList;
+                try
+                {
+                    adapterPropertiesList = adapters.Select(adapter => adapter.GetProperties()).ToList();
+                }
+                catch (Exception ex)
+                {
+                    SharedLogger.logger.Error(ex, "IntelLibrary/SetActiveConfig: Could not identify the Intel adapters.");
+                    return false;
+                }
+                if (adapterPropertiesList.GroupBy(properties => GetDisplayAdapterBaseId(properties) + GetBdfSuffix(properties)).Any(group => group.Count() > 1))
+                {
+                    SharedLogger.logger.Error("IntelLibrary/SetActiveConfig: Intel adapters have indistinguishable PCI bus addresses.");
+                    return false;
+                }
 
                 int adapterNum = 0;
                 foreach (var adapter in adapters)
@@ -1858,10 +2077,18 @@ namespace DisplayMagicianShared.Intel
                     adapterNum++;
 
                     var adapterProperties = adapter.GetProperties();
-                    string adapterDeviceID = $"{adapterProperties.PciVendorId:X4}_{adapterProperties.PciDeviceId:X4}_{adapterProperties.PciSubsysVendorId:X4}_{adapterProperties.PciSubsysId:X4}_{adapterProperties.RevId:X2}";
+                    string adapterDeviceID = GetAdapterId(adapterProperties, adapterPropertiesList);
 
                     if (!displayConfig.PhysicalAdapters.TryGetValue(adapterDeviceID, out INTEL_ADAPTER desiredAdapter))
                     {
+                        string baseAdapterId = GetAdapterBaseId(adapterProperties);
+                        if ((adapterDeviceID != baseAdapterId && displayConfig.PhysicalAdapters.ContainsKey(baseAdapterId)) ||
+                            (adapterDeviceID == baseAdapterId && displayConfig.PhysicalAdapters.Keys.Any(key =>
+                                key.StartsWith(baseAdapterId + "&BDF_", StringComparison.Ordinal))))
+                        {
+                            SharedLogger.logger.Error($"IntelLibrary/SetActiveConfig: Saved adapter {baseAdapterId} cannot be matched safely after an Intel adapter change.");
+                            return false;
+                        }
                         SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfig: No stored settings found for adapter {adapterDeviceID}, skipping");
                         continue;
                     }
@@ -1874,7 +2101,7 @@ namespace DisplayMagicianShared.Intel
                     catch (Exception ex)
                     {
                         SharedLogger.logger.Error(ex, $"IntelLibrary/SetActiveConfig: Exception getting Combined Display settings for adapter {adapterNum}.");
-                        continue;
+                        return false;
                     }
 
 
@@ -1900,7 +2127,8 @@ namespace DisplayMagicianShared.Intel
 
                             try
                             {
-                                adapter.SetCombinedDisplay(disableCombinedDisplayArgs);
+                                if (!adapter.SetCombinedDisplay(disableCombinedDisplayArgs))
+                                    throw new InvalidOperationException("The driver does not support disabling the combined display.");
                                 SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfig: Disabled the current Intel Combined Display on adapter {adapterNum} before creating a new one");
                                 Thread.Sleep(delayInMs); // Wait a moment to ensure the disable takes effect
                             }
@@ -1922,7 +2150,8 @@ namespace DisplayMagicianShared.Intel
 
                         try
                         {
-                            adapter.SetCombinedDisplay(combinedDisplayArgs);
+                            if (!adapter.SetCombinedDisplay(combinedDisplayArgs))
+                                throw new InvalidOperationException("The driver does not support enabling the combined display.");
                             SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfig: Successfully created the Intel Combined Display on adapter {adapterNum}");
                         }
                         catch (Exception ex)
@@ -1944,11 +2173,13 @@ namespace DisplayMagicianShared.Intel
                             else
                             {
                                 SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfig: This new Combined Display layout is different from the one originally saved. You may need to update this desktop profile.");
+                                return false;
                             }
                         }
                         catch (Exception ex)
                         {
                             SharedLogger.logger.Error(ex, $"IntelLibrary/SetActiveConfig: Exception verifying Combined Display settings for adapter {adapterNum}.");
+                            return false;
                         }
                     }
                     else
@@ -1962,7 +2193,8 @@ namespace DisplayMagicianShared.Intel
 
                             try
                             {
-                                adapter.SetCombinedDisplay(disableCombinedDisplayArgs);
+                                if (!adapter.SetCombinedDisplay(disableCombinedDisplayArgs))
+                                    throw new InvalidOperationException("The driver does not support disabling the combined display.");
                                 SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfig: Disabled the current Intel Combined Display on adapter {adapterNum} as it is not needed in the new display layout");
                             }
                             catch (Exception ex)
@@ -1999,6 +2231,21 @@ namespace DisplayMagicianShared.Intel
                 if (adapters == null || adapters.Count == 0)
                 {
                     SharedLogger.logger.Error($"IntelLibrary/SetActiveConfigOverride: No Intel adapters found or error getting adapter count.");
+                    return false;
+                }
+                List<DeviceAdapterPropertiesDto> adapterPropertiesList;
+                try
+                {
+                    adapterPropertiesList = adapters.Select(adapter => adapter.GetProperties()).ToList();
+                }
+                catch (Exception ex)
+                {
+                    SharedLogger.logger.Error(ex, "IntelLibrary/SetActiveConfigOverride: Could not identify the Intel adapters.");
+                    return false;
+                }
+                if (adapterPropertiesList.GroupBy(properties => GetDisplayAdapterBaseId(properties) + GetBdfSuffix(properties)).Any(group => group.Count() > 1))
+                {
+                    SharedLogger.logger.Error("IntelLibrary/SetActiveConfigOverride: Intel adapters have indistinguishable PCI bus addresses.");
                     return false;
                 }
 
@@ -2052,10 +2299,20 @@ namespace DisplayMagicianShared.Intel
                             continue;
                         }
                     
-                        string displayDeviceId = $"VEN_{adapterProperties.PciVendorId:X4}&DEV_{adapterProperties.PciDeviceId:X4}&REV_{adapterProperties.RevId:X2}-PORT_{displayProperties.OsDisplayEncoderHandle.WindowsDisplayEncoderId}";
+                        string displayDeviceId = GetDisplayId(adapterProperties, displayProperties, adapterPropertiesList);
 
                         if (!displayConfig.Displays.TryGetValue(displayDeviceId, out INTEL_DISPLAY_WITH_SETTINGS storedSettings))
                         {
+                            string legacyDisplayId = $"{GetDisplayAdapterBaseId(adapterProperties)}-PORT_{displayProperties.OsDisplayEncoderHandle.WindowsDisplayEncoderId}";
+                            string displayPrefix = GetDisplayAdapterBaseId(adapterProperties) + "&BDF_";
+                            string displayPort = $"-PORT_{displayProperties.OsDisplayEncoderHandle.WindowsDisplayEncoderId}";
+                            if ((displayDeviceId != legacyDisplayId && displayConfig.Displays.ContainsKey(legacyDisplayId)) ||
+                                (displayDeviceId == legacyDisplayId && displayConfig.Displays.Keys.Any(key =>
+                                    key.StartsWith(displayPrefix, StringComparison.Ordinal) && key.EndsWith(displayPort, StringComparison.Ordinal))))
+                            {
+                                SharedLogger.logger.Error($"IntelLibrary/SetActiveConfigOverride: Saved display {legacyDisplayId} is ambiguous among identical Intel adapters.");
+                                success = false;
+                            }
                             SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: No stored settings found for display {logDisplayId} (ID {displayDeviceId}), skipping");
                             continue;
                         }
@@ -2088,7 +2345,8 @@ namespace DisplayMagicianShared.Intel
                                         retroScalingSettings.Get = false;
                                         retroScalingSettings.Enable = storedSettings.RetroScalingSettings.Enable;
                                         retroScalingSettings.RetroScalingType = storedSettings.RetroScalingSettings.RetroScalingType;
-                                        display.SetRetroScalingSettings(retroScalingSettings);
+                                        if (!display.SetRetroScalingSettings(retroScalingSettings))
+                                            throw new InvalidOperationException("The driver does not support setting integer scaling.");
                                         SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set Integer Scaling to Enabled={storedSettings.RetroScalingSettings.Enable}, Type={storedSettings.RetroScalingSettings.RetroScalingType}");
                                     }
                                     else
@@ -2098,7 +2356,8 @@ namespace DisplayMagicianShared.Intel
                                 }
                                 else
                                 {
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Integer Scaling not supported by current hardware, skipping");
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Saved integer scaling is not supported for display {logDisplayId}.");
+                                    success = false;
                                 }
                             }
                             catch (Exception ex)
@@ -2123,7 +2382,8 @@ namespace DisplayMagicianShared.Intel
                                     {
                                         scalingSettings.Enable = storedSettings.ScalingSettings.Enable;
                                         scalingSettings.ScalingType = storedSettings.ScalingSettings.ScalingType;
-                                        display.SetCurrentScaling(scalingSettings);
+                                        if (!display.SetCurrentScaling(scalingSettings))
+                                            throw new InvalidOperationException("The driver does not support setting GPU scaling.");
                                         SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set GPU Scaling to Enabled={storedSettings.ScalingSettings.Enable}, Type={storedSettings.ScalingSettings.ScalingType}");
                                     }
                                     else
@@ -2133,7 +2393,8 @@ namespace DisplayMagicianShared.Intel
                                 }
                                 else
                                 {
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: GPU Scaling not supported by current hardware, skipping");
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Saved GPU scaling is not supported for display {logDisplayId}.");
+                                    success = false;
                                 }
                             }
                             catch (Exception ex)
@@ -2160,7 +2421,8 @@ namespace DisplayMagicianShared.Intel
                                         sharpnessSettings.Enable = storedSettings.SharpnessSettings.Enable;
                                         sharpnessSettings.FilterType = storedSettings.SharpnessSettings.FilterType;
                                         sharpnessSettings.Intensity = storedSettings.SharpnessSettings.Intensity;
-                                        display.SetCurrentSharpness(sharpnessSettings);
+                                        if (!display.SetCurrentSharpness(sharpnessSettings))
+                                            throw new InvalidOperationException("The driver does not support setting image sharpening.");
                                         SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set Image Sharpening to Enabled={storedSettings.SharpnessSettings.Enable}, Intensity={storedSettings.SharpnessSettings.Intensity}");
                                     }
                                     else
@@ -2170,7 +2432,8 @@ namespace DisplayMagicianShared.Intel
                                 }
                                 else
                                 {
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Image Sharpening not supported by current hardware, skipping");
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Saved image sharpening is not supported for display {logDisplayId}.");
+                                    success = false;
                                 }
                             }
                             catch (Exception ex)
@@ -2218,7 +2481,8 @@ namespace DisplayMagicianShared.Intel
                                 }
                                 else
                                 {
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Pixel transformation is not available for display {logDisplayId}, skipping");
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Saved pixel transformation is not available for display {logDisplayId}.");
+                                    success = false;
                                 }
                             }
                             catch (Exception ex)
@@ -2234,14 +2498,20 @@ namespace DisplayMagicianShared.Intel
                         try
                         {
                             var currentDisplaySettings = currentSettings.DisplaySettings;
-                            if (currentSettings.IsSupportedDisplaySettings)
+                            if (storedSettings.IsSupportedDisplaySettings && storedSettings.DisplaySettings.ValidFlags != 0 &&
+                                currentSettings.IsSupportedDisplaySettings)
                             {
                                 if (!INTEL_DISPLAY_WITH_SETTINGS.AreDisplaySettingsEqual(currentDisplaySettings, storedSettings.DisplaySettings))
                                 {
                                     var desiredDisplaySettings = storedSettings.DisplaySettings;
                                     desiredDisplaySettings.Set = true;
-                                    display.SetDisplaySettings(desiredDisplaySettings);
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set DisplaySettings for display {logDisplayId}");
+                                    if (!display.SetDisplaySettings(desiredDisplaySettings))
+                                    {
+                                        SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: DisplaySettings could not be applied for display {logDisplayId}.");
+                                        success = false;
+                                    }
+                                    else
+                                        SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set DisplaySettings for display {logDisplayId}");
                                 }
                                 else
                                 {
@@ -2250,7 +2520,14 @@ namespace DisplayMagicianShared.Intel
                             }
                             else
                             {
-                                SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: DisplaySettings not supported by current hardware, skipping");
+                                if (storedSettings.IsSupportedDisplaySettings && storedSettings.DisplaySettings.ValidFlags != 0 &&
+                                    !currentSettings.IsSupportedDisplaySettings)
+                                {
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Saved DisplaySettings are unavailable for display {logDisplayId}.");
+                                    success = false;
+                                }
+                                else
+                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: No valid DisplaySettings were captured for display {logDisplayId}.");
                             }
                         }
                         catch (IGCLException ex)
@@ -2270,14 +2547,19 @@ namespace DisplayMagicianShared.Intel
                         try
                         {
                             var currentWireFormat = currentSettings.WireFormat;
-                            if (currentSettings.IsSupportedWireFormat)
+                            if (storedSettings.IsSupportedWireFormat && currentSettings.IsSupportedWireFormat)
                             {
-                                if (!currentWireFormat.Equals(storedSettings.WireFormat.WireFormat))
+                                if (!currentWireFormat.WireFormat.Equals(storedSettings.WireFormat.WireFormat))
                                 {
                                     var desiredWireFormat = storedSettings.WireFormat;
                                     desiredWireFormat.Operation = ctl_wire_format_operation_type_t.CTL_WIRE_FORMAT_OPERATION_TYPE_SET;
-                                    display.SetWireFormat(desiredWireFormat);
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set WireFormat for display {logDisplayId}");
+                                    if (!display.SetWireFormat(desiredWireFormat))
+                                    {
+                                        SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: WireFormat could not be applied for display {logDisplayId}.");
+                                        success = false;
+                                    }
+                                    else
+                                        SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set WireFormat for display {logDisplayId}");
                                 }
                                 else
                                 {
@@ -2286,7 +2568,13 @@ namespace DisplayMagicianShared.Intel
                             }
                             else
                             {
-                                SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: WireFormat not supported by current hardware, skipping");
+                                if (storedSettings.IsSupportedWireFormat && !currentSettings.IsSupportedWireFormat)
+                                {
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Saved WireFormat is unavailable for display {logDisplayId}.");
+                                    success = false;
+                                }
+                                else
+                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: No WireFormat was captured for display {logDisplayId}.");
                             }
                         }
                         catch (IGCLException ex)
@@ -2306,7 +2594,13 @@ namespace DisplayMagicianShared.Intel
                         try
                         {
                             var currentBrightness = currentSettings.Brightness;
-                            if (currentBrightness.TargetBrightness != storedSettings.Brightness.TargetBrightness)
+                            if (storedSettings.Brightness.Size != 0 && currentBrightness.Size == 0)
+                            {
+                                SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Saved brightness is unavailable for display {logDisplayId}.");
+                                success = false;
+                            }
+                            if (storedSettings.Brightness.Size != 0 && currentBrightness.Size != 0 &&
+                                currentBrightness.TargetBrightness != storedSettings.Brightness.TargetBrightness)
                             {
                                 var brightnessToSet = new BrightnessSetDto
                                 {
@@ -2314,11 +2608,14 @@ namespace DisplayMagicianShared.Intel
                                     SmoothTransitionTimeInMs = 0
                                 };
                                 if (!display.SetBrightnessSetting(brightnessToSet))
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Brightness not supported by current hardware, skipping");
+                                {
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Brightness could not be applied for display {logDisplayId}.");
+                                    success = false;
+                                }
                                 else
                                     SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set Brightness to {storedSettings.Brightness.TargetBrightness} for display {logDisplayId}");
                             }
-                            else
+                            else if (storedSettings.Brightness.Size != 0 && currentBrightness.Size != 0)
                             {
                                 SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Brightness already set to desired values, skipping");
                             }
@@ -2339,22 +2636,53 @@ namespace DisplayMagicianShared.Intel
                         //------------------------------------
                         try
                         {
-                            if (currentSettings.IsSupportedPowerOptimization)
+                            if (storedSettings.IsSupportedPowerOptimization && currentSettings.IsSupportedPowerOptimization)
                             {
-                                var currentPowerOptimization = currentSettings.PowerOptimizationSettings;
-                                if (!currentPowerOptimization.Equals(storedSettings.PowerOptimizationSettings))
+                                var storedPowerSettings = storedSettings.PowerOptimizationSettingsByFeature ?? new List<PowerOptimizationSettingsDto>();
+                                if (storedPowerSettings.Count == 0 && storedSettings.PowerOptimizationSettings.PowerOptimizationFeature != 0)
+                                    storedPowerSettings = new List<PowerOptimizationSettingsDto> { storedSettings.PowerOptimizationSettings };
+                                foreach (var desired in storedPowerSettings)
                                 {
-                                    display.SetPowerOptimizationSetting(storedSettings.PowerOptimizationSettings);
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set PowerOptimization settings for display {logDisplayId}");
-                                }
-                                else
-                                {
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: PowerOptimization settings already set to desired values, skipping");
+                                    var matches = (currentSettings.PowerOptimizationSettingsByFeature ?? new List<PowerOptimizationSettingsDto>())
+                                        .Where(current => current.PowerOptimizationFeature == desired.PowerOptimizationFeature &&
+                                            current.PowerOptimizationPlan == desired.PowerOptimizationPlan &&
+                                            current.PowerSource == desired.PowerSource)
+                                        .ToList();
+                                    if (matches.Count != 1)
+                                    {
+                                        SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Could not find current power feature {desired.PowerOptimizationFeature}, plan {desired.PowerOptimizationPlan}, source {desired.PowerSource} for display {logDisplayId}.");
+                                        success = false;
+                                        continue;
+                                    }
+                                    if (matches[0].Equals(desired))
+                                        continue;
+                                    uint dpstFeatures = desired.FeatureSpecificData.DpstInfo.EnabledFeatures;
+                                    uint dpstBacklightAndEpsm = (uint)ctl_power_optimization_dpst_flag_t.CTL_POWER_OPTIMIZATION_DPST_FLAG_BKLT |
+                                        (uint)ctl_power_optimization_dpst_flag_t.CTL_POWER_OPTIMIZATION_DPST_FLAG_EPSM;
+                                    // Intel's power sample explicitly uses BKLT and EPSM together.
+                                    if (desired.UsesDpst && dpstFeatures != 0 && (dpstFeatures & (dpstFeatures - 1)) != 0 &&
+                                        !(desired.Enable && dpstFeatures == dpstBacklightAndEpsm))
+                                    {
+                                        SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Cannot safely apply multiple DPST features in one request for display {logDisplayId}.");
+                                        success = false;
+                                        continue;
+                                    }
+                                    if (!SetPowerOptimizationSetting(display, desired, matches[0], logDisplayId))
+                                    {
+                                        SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Could not apply power feature {desired.PowerOptimizationFeature}, plan {desired.PowerOptimizationPlan}, source {desired.PowerSource} for display {logDisplayId}.");
+                                        success = false;
+                                    }
                                 }
                             }
                             else
                             {
-                                SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: PowerOptimization not supported by current hardware, skipping");
+                                if (storedSettings.IsSupportedPowerOptimization && !currentSettings.IsSupportedPowerOptimization &&
+                                    ((storedSettings.PowerOptimizationSettingsByFeature?.Count ?? 0) > 0 ||
+                                     storedSettings.PowerOptimizationSettings.PowerOptimizationFeature != 0))
+                                {
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Saved power optimization settings are unavailable for display {logDisplayId}.");
+                                    success = false;
+                                }
                             }
                         }
                         catch (IGCLException ex)
@@ -2374,14 +2702,23 @@ namespace DisplayMagicianShared.Intel
                         try
                         {
                             var currentLaceConfig = currentSettings.LaceConfig;
-                            if (!currentLaceConfig.Equals(storedSettings.LaceConfig))
+                            if (storedSettings.LaceConfig.Size != 0 && currentLaceConfig.Size == 0)
+                            {
+                                SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Saved LACE settings are unavailable for display {logDisplayId}.");
+                                success = false;
+                            }
+                            if (storedSettings.LaceConfig.Size != 0 && currentLaceConfig.Size != 0 &&
+                                !currentLaceConfig.Equals(storedSettings.LaceConfig))
                             {
                                 if (!display.SetLACEConfig(storedSettings.LaceConfig))
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: LACE not supported by current hardware, skipping");
+                                {
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: LACE could not be applied for display {logDisplayId}.");
+                                    success = false;
+                                }
                                 else
                                     SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set LACE config for display {logDisplayId}");
                             }
-                            else
+                            else if (storedSettings.LaceConfig.Size != 0 && currentLaceConfig.Size != 0)
                             {
                                 SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: LACE config already set to desired values, skipping");
                             }
@@ -2403,7 +2740,7 @@ namespace DisplayMagicianShared.Intel
                         try
                         {
                             var currentPsrSettings = currentSettings.SoftwarePsrSettings;
-                            if (currentPsrSettings.Supported)
+                            if (storedSettings.SoftwarePsrSettings.Supported && currentPsrSettings.Supported)
                             {
                                 if (!currentPsrSettings.Equals(storedSettings.SoftwarePsrSettings))
                                 {
@@ -2411,7 +2748,10 @@ namespace DisplayMagicianShared.Intel
                                     desiredPsrSettings.Set = true;
                                     var psrResult = display.SoftwarePSR(desiredPsrSettings);
                                     if (!psrResult.HasValue)
-                                        SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Software PSR not supported by current hardware, skipping");
+                                    {
+                                        SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Software PSR could not be applied for display {logDisplayId}.");
+                                        success = false;
+                                    }
                                     else
                                         SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set Software PSR settings for display {logDisplayId}");
                                 }
@@ -2422,7 +2762,11 @@ namespace DisplayMagicianShared.Intel
                             }
                             else
                             {
-                                SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Software PSR not supported by current hardware, skipping");
+                                if (storedSettings.SoftwarePsrSettings.Supported && !currentPsrSettings.Supported)
+                                {
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Saved software PSR is unavailable for display {logDisplayId}.");
+                                    success = false;
+                                }
                             }
                         }
                         catch (IGCLException ex)
@@ -2442,21 +2786,24 @@ namespace DisplayMagicianShared.Intel
                         try
                         {
                             var currentDceArgs = currentSettings.DynamicContrastEnhancement;
-                            if (currentSettings.IsSupportedDynamicContrastEnhancement)
+                            if (storedSettings.IsSupportedDynamicContrastEnhancement && currentSettings.IsSupportedDynamicContrastEnhancement)
                             {
                                 bool dceDifferent =
                                     currentDceArgs.Enable != storedSettings.DynamicContrastEnhancement.Enable ||
                                     currentDceArgs.TargetBrightnessPercent != storedSettings.DynamicContrastEnhancement.TargetBrightnessPercent ||
-                                    currentDceArgs.PhaseinSpeedMultiplier != storedSettings.DynamicContrastEnhancement.PhaseinSpeedMultiplier ||
-                                    currentDceArgs.NumBins != storedSettings.DynamicContrastEnhancement.NumBins;
+                                    !currentDceArgs.PhaseinSpeedMultiplier.Equals(storedSettings.DynamicContrastEnhancement.PhaseinSpeedMultiplier);
 
                                 if (dceDifferent)
                                 {
                                     var desiredDceArgs = storedSettings.DynamicContrastEnhancement;
                                     desiredDceArgs.Set = true;
-                                    var desiredHistogram = storedSettings.DynamicContrastEnhancementHistogram ?? Array.Empty<uint>();
-                                    display.SetDynamicContrastEnhancement(desiredDceArgs, desiredHistogram);
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set Dynamic Contrast Enhancement for display {logDisplayId}");
+                                    if (!display.SetDynamicContrastEnhancement(desiredDceArgs, Array.Empty<uint>()))
+                                    {
+                                        SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Dynamic Contrast Enhancement could not be applied for display {logDisplayId}.");
+                                        success = false;
+                                    }
+                                    else
+                                        SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set Dynamic Contrast Enhancement for display {logDisplayId}");
                                 }
                                 else
                                 {
@@ -2465,7 +2812,11 @@ namespace DisplayMagicianShared.Intel
                             }
                             else
                             {
-                                SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Dynamic Contrast Enhancement not supported by current hardware, skipping");
+                                if (storedSettings.IsSupportedDynamicContrastEnhancement && !currentSettings.IsSupportedDynamicContrastEnhancement)
+                                {
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Saved Dynamic Contrast Enhancement is unavailable for display {logDisplayId}.");
+                                    success = false;
+                                }
                             }
                         }
                         catch (IGCLException ex)
@@ -2484,12 +2835,13 @@ namespace DisplayMagicianShared.Intel
                         //------------------------------------
                         try
                         {
-                            if (currentSettings.IsSupportedIntelArcSync)
+                            if (storedSettings.IsSupportedIntelArcSync && currentSettings.IsSupportedIntelArcSync)
                             {
                                 var currentArcSyncProfile = currentSettings.IntelArcSyncProfile;
                                 if (!currentArcSyncProfile.Equals(storedSettings.IntelArcSyncProfile))
                                 {
-                                    display.SetIntelArcSyncProfile(storedSettings.IntelArcSyncProfile);
+                                    if (!display.SetIntelArcSyncProfile(storedSettings.IntelArcSyncProfile))
+                                        throw new InvalidOperationException("The driver does not support setting the Intel Arc Sync profile.");
                                     SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set Intel Arc Sync profile for display {logDisplayId}");
                                 }
                                 else
@@ -2499,7 +2851,11 @@ namespace DisplayMagicianShared.Intel
                             }
                             else
                             {
-                                SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Intel Arc Sync not supported by current hardware, skipping");
+                                if (storedSettings.IsSupportedIntelArcSync && !currentSettings.IsSupportedIntelArcSync)
+                                {
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Saved Intel Arc Sync is unavailable for display {logDisplayId}.");
+                                    success = false;
+                                }
                             }
                         }
                         catch (IGCLException ex)
@@ -2519,29 +2875,35 @@ namespace DisplayMagicianShared.Intel
                         try
                         {
                             var storedModes = storedSettings.CustomModes;
-                            if (storedModes != null && storedModes.Count > 0)
+                            if ((storedSettings.CustomModesCaptured || (storedModes != null && storedModes.Count > 0)) &&
+                                currentSettings.CustomModesCaptured)
                             {
-                                var currentModes = currentSettings.CustomModes;
-                                bool customModesDifferent = currentModes == null ||
-                                    currentModes.Count != storedModes.Count ||
-                                    !currentModes.SequenceEqual(storedModes);
+                                var (missingModes, extraModes) = GetCustomModeChanges(
+                                    storedModes ?? new List<CustomSourceModeDto>(),
+                                    currentSettings.CustomModes ?? new List<CustomSourceModeDto>(),
+                                    storedSettings.CustomModesCaptured);
 
-                                if (customModesDifferent)
+                                var desiredCustomModeArgs = storedSettings.CustomModeArgs;
+                                desiredCustomModeArgs.CustomModeOpType = ctl_custom_mode_operation_types_t.CTL_CUSTOM_MODE_OPERATION_TYPES_ADD_CUSTOM_SOURCE_MODE;
+                                foreach (var mode in missingModes)
                                 {
-                                    var desiredCustomModeArgs = storedSettings.CustomModeArgs;
-                                    desiredCustomModeArgs.CustomModeOpType = ctl_custom_mode_operation_types_t.CTL_CUSTOM_MODE_OPERATION_TYPES_ADD_CUSTOM_SOURCE_MODE;
-                                    desiredCustomModeArgs.NumOfModes = (uint)storedModes.Count;
-                                    display.SetCustomModes(desiredCustomModeArgs, (IReadOnlyList<CustomSourceModeDto>)storedModes);
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set Custom Modes for display {logDisplayId}");
+                                    desiredCustomModeArgs.NumOfModes = 1;
+                                    if (!display.SetCustomModes(desiredCustomModeArgs, new[] { mode }))
+                                        throw new InvalidOperationException("The driver does not support adding a custom mode.");
                                 }
-                                else
+                                if (extraModes.Count > 0)
                                 {
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Custom Modes already set to desired values, skipping");
+                                    desiredCustomModeArgs.CustomModeOpType = ctl_custom_mode_operation_types_t.CTL_CUSTOM_MODE_OPERATION_TYPES_REMOVE_CUSTOM_SOURCE_MODES;
+                                    desiredCustomModeArgs.NumOfModes = (uint)extraModes.Count;
+                                    if (!display.SetCustomModes(desiredCustomModeArgs, extraModes))
+                                        throw new InvalidOperationException("The driver does not support removing custom modes.");
                                 }
                             }
                             else
                             {
-                                SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: No Custom Modes stored for display {logDisplayId}, skipping");
+                                SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Custom modes are unavailable or were not captured for display {logDisplayId}, skipping.");
+                                if ((storedSettings.CustomModesCaptured || (storedModes?.Count ?? 0) > 0) && !currentSettings.CustomModesCaptured)
+                                    success = false;
                             }
                         }
                         catch (IGCLException ex)
@@ -2562,7 +2924,7 @@ namespace DisplayMagicianShared.Intel
                     }
 
                     // Compute the adapter device ID to look up stored adapter settings
-                    string adapterDeviceId = $"{adapterProperties.PciVendorId:X4}_{adapterProperties.PciDeviceId:X4}_{adapterProperties.PciSubsysVendorId:X4}_{adapterProperties.PciSubsysId:X4}_{adapterProperties.RevId:X2}";
+                    string adapterDeviceId = GetAdapterId(adapterProperties, adapterPropertiesList);
                     bool hasStoredAdapter = displayConfig.PhysicalAdapters.TryGetValue(adapterDeviceId, out INTEL_ADAPTER storedAdapter);
 
                     //------------------------------------
@@ -2574,22 +2936,37 @@ namespace DisplayMagicianShared.Intel
                         try
                         {
                             var threeDHelper = _igclApiHelper.Get3DHelper(adapter);
+                            var supportedFeatures = threeDHelper.GetSupported3DFeatureDetails();
+                            if (supportedFeatures == null)
+                                throw new InvalidOperationException("The driver did not return 3D feature details.");
                             foreach (var stored3DFeature in storedAdapter.ThreeDSettings)
                             {
                                 try
                                 {
+                                    if (!supportedFeatures.Any(feature => feature.FeatureType == stored3DFeature.FeatureType &&
+                                        feature.ValueType == stored3DFeature.ValueType))
+                                    {
+                                        SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Skipping 3D feature {stored3DFeature.FeatureType} on adapter {adapterNum} because its saved value type is not supported.");
+                                        if (displayConfig.SettingsCaptureVersion != 0)
+                                            success = false;
+                                        continue;
+                                    }
                                     var currentRequest = IGCL3DHelper.Create3DFeatureGetRequest(stored3DFeature.FeatureType, stored3DFeature.ValueType);
+                                    if (stored3DFeature.ValueType == ctl_property_value_type_t.CTL_PROPERTY_VALUE_TYPE_CUSTOM && stored3DFeature.CustomValue != null)
+                                        currentRequest.CustomValue = new List<byte>(new byte[stored3DFeature.CustomValue.Count]);
                                     var currentFeature = threeDHelper.Get3DFeature(currentRequest);
                                     if (!currentFeature.HasValue)
                                     {
-                                        SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: 3D feature {stored3DFeature.FeatureType} not supported by current hardware for adapter {adapterNum}, skipping");
+                                        SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Could not read saved 3D feature {stored3DFeature.FeatureType} for adapter {adapterNum}.");
+                                        success = false;
                                         continue;
                                     }
                                     if (!currentFeature.Value.Equals(stored3DFeature))
                                     {
                                         var setRequest = stored3DFeature;
                                         setRequest.Set = true;
-                                        threeDHelper.Set3DFeature(setRequest);
+                                        if (!threeDHelper.Set3DFeature(setRequest))
+                                            throw new InvalidOperationException($"The driver does not support setting 3D feature {stored3DFeature.FeatureType}.");
                                         SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set 3D feature {stored3DFeature.FeatureType} for adapter {adapterNum}");
                                     }
                                     else
@@ -2607,6 +2984,7 @@ namespace DisplayMagicianShared.Intel
                         catch (Exception ex)
                         {
                             SharedLogger.logger.Warn(ex, $"IntelLibrary/SetActiveConfigOverride: Exception applying 3D settings for adapter {adapterNum}, skipping.");
+                            success = false;
                         }
                     }
 
@@ -2627,14 +3005,16 @@ namespace DisplayMagicianShared.Intel
                                     var currentFeature = mediaHelper.GetVideoProcessingFeature(currentRequest);
                                     if (!currentFeature.HasValue)
                                     {
-                                        SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Video processing feature {storedMediaFeature.FeatureType} not supported by current hardware for adapter {adapterNum}, skipping");
+                                        SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Could not read saved video processing feature {storedMediaFeature.FeatureType} for adapter {adapterNum}.");
+                                        success = false;
                                         continue;
                                     }
                                     if (!currentFeature.Value.Equals(storedMediaFeature))
                                     {
                                         var setRequest = storedMediaFeature;
                                         setRequest.Set = true;
-                                        mediaHelper.SetVideoProcessingFeature(setRequest);
+                                        if (!mediaHelper.SetVideoProcessingFeature(setRequest))
+                                            throw new InvalidOperationException($"The driver does not support setting video processing feature {storedMediaFeature.FeatureType}.");
                                         SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set video processing feature {storedMediaFeature.FeatureType} for adapter {adapterNum}");
                                     }
                                     else
@@ -2652,6 +3032,7 @@ namespace DisplayMagicianShared.Intel
                         catch (Exception ex)
                         {
                             SharedLogger.logger.Warn(ex, $"IntelLibrary/SetActiveConfigOverride: Exception applying video processing settings for adapter {adapterNum}, skipping.");
+                            success = false;
                         }
                     }
 
@@ -2663,14 +3044,18 @@ namespace DisplayMagicianShared.Intel
                             var currentStandardColorCorrection = mediaHelper.GetStandardColorCorrection();
                             if (!currentStandardColorCorrection.HasValue)
                             {
-                                SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Standard colour correction is not supported by current hardware for adapter {adapterNum}, skipping");
+                                SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Saved standard colour correction is unavailable for adapter {adapterNum}.");
+                                success = false;
                             }
                             else if (!currentStandardColorCorrection.Value.Equals(storedAdapter.StandardColorCorrection))
                             {
                                 if (mediaHelper.SetStandardColorCorrection(storedAdapter.StandardColorCorrection))
                                     SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set standard colour correction for adapter {adapterNum}");
                                 else
-                                    SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Standard colour correction is not supported by current hardware for adapter {adapterNum}, skipping");
+                                {
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: Standard colour correction could not be applied for adapter {adapterNum}.");
+                                    success = false;
+                                }
                             }
                             else
                             {

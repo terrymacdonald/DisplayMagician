@@ -93,7 +93,8 @@ namespace DisplayMagicianShared
         public static string AppIconPath = System.IO.Path.Combine(AppDataPath, $"Icons");
         public static string AppDisplayMagicianIconFilename = System.IO.Path.Combine(AppIconPath, @"DisplayMagician.ico");
         private static readonly string AppProfileStoragePath = System.IO.Path.Combine(AppDataPath, $"Profiles");
-        private const string CurrentProfileFileVersion = "5";
+        private const string PreviousProfileFileVersion = "5";
+        private const string CurrentProfileFileVersion = "6";
         private static readonly string _profileStorageJsonFileName = "DisplayProfiles.json";
         private static readonly string _profileStorageJsonFullFileName = System.IO.Path.Combine(AppProfileStoragePath, _profileStorageJsonFileName);
 
@@ -421,7 +422,7 @@ namespace DisplayMagicianShared
 
             foreach (ProfileItem testProfile in _allProfiles)
             {
-                if (testProfile.Equals(_currentProfile))
+                if (testProfile.Equals(_currentProfile) || testProfile.MatchesLegacyIntelLayout(_currentProfile))
                 {
                     SharedLogger.logger.Debug($"ProfileRepository/ContainsProfile: Our profile repository does contain a profile called {testProfile.Name}");
                     savedProfileName = testProfile.Name;
@@ -648,7 +649,7 @@ namespace DisplayMagicianShared
                 return false;
             }
 
-            if (profile.Equals(_currentProfile))
+            if (profile.Equals(_currentProfile) || profile.MatchesLegacyIntelLayout(_currentProfile))
             {
                 SharedLogger.logger.Debug($"ProfileRepository/IsActiveProfile: The profile {profile.Name} is the currently active profile.");
                 return true;
@@ -762,6 +763,40 @@ namespace DisplayMagicianShared
             return RetireLegacyDisplayProfilesUnderLock(_profileStorageJsonFullFileName);
         }
 
+        public static bool MigrateIntelProfileCaptureVersion()
+        {
+            try
+            {
+                using IDisposable storageLock = AcquireProfileStorageLock();
+                return MigrateIntelProfileCaptureVersionUnderLock(_profileStorageJsonFullFileName);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or DecoderFallbackException or NotSupportedException or TimeoutException)
+            {
+                SharedLogger.logger.Warn(ex, $"ProfileRepository/MigrateIntelProfileCaptureVersion: Could not migrate {_profileStorageJsonFullFileName}; the existing profile recovery path remains available.");
+                return false;
+            }
+        }
+
+        private static bool MigrateIntelProfileCaptureVersionUnderLock(string profileFile)
+        {
+            if (!File.Exists(profileFile))
+                return false;
+
+            string json = File.ReadAllText(profileFile, AtomicFile.JsonEncoding);
+            JObject root = JObject.Parse(json);
+            if (GetProfileFileVersion(root) != PreviousProfileFileVersion)
+                return false;
+
+            _ = ReadProfiles(json);
+            string backup = $"{profileFile}.v5-{Guid.NewGuid():N}.bak";
+            File.Copy(profileFile, backup);
+            root[nameof(ProfileFile.ProfileFileVersion)] = CurrentProfileFileVersion;
+            AtomicFile.WriteAllText(profileFile, root.ToString(Formatting.None), AtomicFile.JsonEncoding,
+                candidate => { _ = ReadProfiles(candidate); }, preserveBackup: true);
+            SharedLogger.logger.Info($"ProfileRepository/MigrateIntelProfileCaptureVersion: Migrated display profiles and preserved version 5 at {backup}.");
+            return true;
+        }
+
         private static bool RetireLegacyDisplayProfilesUnderLock(string profileFile)
         {
             bool retired = false;
@@ -828,8 +863,8 @@ namespace DisplayMagicianShared
             if (string.IsNullOrWhiteSpace(fileVersion))
                 throw new InvalidDataException("The Display Profiles file is missing a valid profile format version.");
 
-            if (fileVersion != CurrentProfileFileVersion)
-                throw new NotSupportedException($"DisplayMagician expects display profile format {CurrentProfileFileVersion}, but found format {fileVersion}. The file has been preserved.");
+            if (fileVersion != PreviousProfileFileVersion && fileVersion != CurrentProfileFileVersion)
+                throw new NotSupportedException($"DisplayMagician expects display profile format {PreviousProfileFileVersion} or {CurrentProfileFileVersion}, but found format {fileVersion}. The file has been preserved.");
 
             JsonSerializerSettings settings = new JsonSerializerSettings
             {

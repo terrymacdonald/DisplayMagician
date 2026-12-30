@@ -86,14 +86,15 @@ namespace DisplayMagician
         public static MigrationResult RunMigrationsDetailed()
         {
             string settingsFileName = ProgramSettings.ProgramSettingsStorageJsonFullFileName;
-            if (!File.Exists(settingsFileName))
-            {
-                logger.Trace($"ConfigMigrationRunner/RunMigrationsDetailed: No settings migration is needed because {settingsFileName} does not exist.");
-                return new MigrationResult(MigrationStatus.NoSettingsFile);
-            }
-
             try
             {
+                ProfileRepository.MigrateIntelProfileCaptureVersion();
+                if (!File.Exists(settingsFileName))
+                {
+                    logger.Trace($"ConfigMigrationRunner/RunMigrationsDetailed: No settings migration is needed because {settingsFileName} does not exist.");
+                    return new MigrationResult(MigrationStatus.NoSettingsFile);
+                }
+
                 JObject settingsFile = JObject.Parse(File.ReadAllText(settingsFileName, AtomicFile.JsonEncoding));
                 string version = settingsFile["SettingsFileVersion"]?.ToString();
                 if (version != LegacyFileVersion && version != ProgramSettings.CurrentProgramSettingsFileVersion)
