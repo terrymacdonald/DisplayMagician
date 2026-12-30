@@ -1142,7 +1142,10 @@ namespace DisplayMagicianShared
                     WinLibrary.EnableAllConnectedDisplays();
                     Thread.Sleep(delayInMs);
                     winLibrary.InvalidateActiveConfig();
-                    SharedLogger.logger.Debug($"ProfileItem/SetActive: Windows topology preparation after vendor configuration for '{Name}' took {stageTimer.ElapsedMilliseconds} ms including the step delay.");
+                    // Get the current display layout so that Windows has an accurate view of the connected displays before applying the Windows layout. It will ensure that the known displays are accurately reflected.
+                    if (!winLibrary.UpdateActiveConfig())
+                        SharedLogger.logger.Warn($"ProfileItem/SetActive: Could not refresh the Windows display configuration after applying vendor settings in '{Name}'.");
+                    SharedLogger.logger.Debug($"ProfileItem/SetActive: Windows topology preparation and refresh after vendor configuration for '{Name}' took {stageTimer.ElapsedMilliseconds} ms including the step delay.");
                 }
 
                 // Then let's try to also apply the windows changes
