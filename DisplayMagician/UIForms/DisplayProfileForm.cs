@@ -131,8 +131,8 @@ namespace DisplayMagician.UIForms
                     ApplyProfileResult result = await Program.ApplyProfileTaskAsync(requestedProfile);
                     if (ProfileRepository.IsLayoutApplied(result))
                     {
-                        logger.Trace($"DisplayProfileForm/Apply_Click: The Profile {requestedProfile.Name} was successfully applied. Waiting 0.5 sec for the display to settle after the change.");
-                        await Task.Delay(500);
+                        logger.Trace($"DisplayProfileForm/Apply_Click: The Profile {requestedProfile.Name} was successfully applied. Waiting 0.05 sec for the display to settle after the change.");
+                        await Task.Delay(50);
                         logger.Trace($"DisplayProfileForm/Apply_Click: Changing the selected profile in the imagelistview to Profile {requestedProfile.Name}.");
                         selectedProfileConfirmedActive = ChangeSelectedProfile(requestedProfile);
                         MainForm myMainForm = Program.AppMainForm;
