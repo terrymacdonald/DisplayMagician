@@ -1459,17 +1459,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The Name values don't equal each other");
                 return false;
             }
-            // Native dimensions are monitor metadata and may be unavailable; Windows verifies the requested resolution.
-            if (PixelClock != other.PixelClock)
-            {
-                SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The PixelClock values don't equal each other");
-                return false;
-            }
-            if (!RefreshRate.Equals(other.RefreshRate))
-            {
-                SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The RefreshRate values don't equal each other");
-                return false;
-            }
+            // ADLX timing metadata may be unavailable; Windows verifies the requested resolution and refresh rate.
             if (ScanType != other.ScanType)
             {
                 SharedLogger.logger.Trace($"AMD_DISPLAY_WITH_SETTINGS/Equals: The ScanType values don't equal each other");
@@ -1613,7 +1603,7 @@ namespace DisplayMagicianShared.AMD
         {
             return HashCode.Combine(
                 HashCode.Combine(ConnectorType, Type, EDID, ManufacturerID, Name),
-                HashCode.Combine(PixelClock, RefreshRate, ScanType),
+                ScanType,
                 HashCode.Combine(UniqueID, IsSupportedColorDepth, IsSupportedColorDepth ? ColorDepth : 0, CustomColorInfo, IsSupportedFreeSync),
                 HashCode.Combine(IsSupportedFreeSync && IsEnabledFreeSync, IsSupportedGPUScaling, IsSupportedGPUScaling && IsEnabledGPUScaling,
                     IsSupportedIntegerScaling, IsSupportedIntegerScaling && IsEnabledIntegerScaling),
@@ -1685,17 +1675,7 @@ namespace DisplayMagicianShared.AMD
                 SharedLogger.logger.Trace($"AMD_DISPLAY/Equals: The Name values don't equal each other");
                 return false;
             }
-            // Native dimensions are monitor metadata and may be unavailable; Windows verifies the requested resolution.
-            if (PixelClock != other.PixelClock)
-            {
-                SharedLogger.logger.Trace($"AMD_DISPLAY/Equals: The PixelClock values don't equal each other");
-                return false;
-            }
-            if (!RefreshRate.Equals(other.RefreshRate))
-            {
-                SharedLogger.logger.Trace($"AMD_DISPLAY/Equals: The RefreshRate values don't equal each other");
-                return false;
-            }
+            // ADLX timing metadata may be unavailable; Windows verifies the requested resolution and refresh rate.
             if (ScanType != other.ScanType)
             {
                 SharedLogger.logger.Trace($"AMD_DISPLAY/Equals: The ScanType values don't equal each other");
@@ -1713,7 +1693,7 @@ namespace DisplayMagicianShared.AMD
         {
             return HashCode.Combine(
                 HashCode.Combine(ConnectorType, Type, EDID, ManufacturerID, Name),
-                HashCode.Combine(PixelClock, RefreshRate, ScanType),
+                ScanType,
                 UniqueID);
         }
         public static bool operator ==(AMD_DISPLAY lhs, AMD_DISPLAY rhs) => lhs.Equals(rhs);
@@ -2592,8 +2572,6 @@ namespace DisplayMagicianShared.AMD
                         newDisplay.NativeResolutionHeight = display.NativeResolutionHeight;
                         newDisplay.PixelClock = display.PixelClock;
                         newDisplay.RefreshRate = display.RefreshRate;
-                        if (!display.IsRefreshRateAvailable)
-                            SharedLogger.logger.Warn($"AMDLibrary/GetAMDDisplayConfig: Refresh rate is unavailable for '{newDisplay.Name}' ({newDisplay.UniqueID}); ADLX returned {newDisplay.RefreshRate}. Keeping the display and its raw timing value.");
                         newDisplay.ScanType = display.ScanType;
                         newDisplay.GpuUniqueID = display.GpuUniqueId;
 
@@ -2747,6 +2725,11 @@ namespace DisplayMagicianShared.AMD
                         // Get VariBright settings
                         (newDisplay.IsSupportedVariBright, newDisplay.IsEnabledVariBright, newDisplay.VariBrightMode) = display.GetVariBrightState();                                            
 
+                        if (!display.IsRefreshRateAvailable)
+                            SharedLogger.logger.Warn($"AMDLibrary/GetAMDDisplayConfig: Refresh rate is unavailable for '{newDisplay.Name}' ({newDisplay.UniqueID}); " +
+                                $"ADLX returned {newDisplay.RefreshRate}, native resolution {newDisplay.NativeResolutionWidth}x{newDisplay.NativeResolutionHeight}, pixel clock {newDisplay.PixelClock}. " +
+                                $"Reported support: custom colour={newDisplay.CustomColorInfo.IsSupported}, GPU scaling={newDisplay.IsSupportedGPUScaling}, " +
+                                $"VSR={newDisplay.IsSupportedVSR}, Vari-Bright={newDisplay.IsSupportedVariBright}. Keeping the raw readback; Windows verifies timing.");
 
                         //------------------------------------
                         // Save the Display to the main dictionary of displays with the uniqueid as the key
