@@ -36,7 +36,7 @@ This DisplayMagician release swaps from handcrafted to video libraries to a bran
 
 ### Adjustable display configuration delay
 
-General Settings now lets you adjust the delay between display configuration steps from 0 to 5,000 ms (500 ms by default), giving displays and graphics drivers more time to settle when needed.
+General Settings now lets you adjust the delay between display configuration steps from 0 to 5,000 ms (300 ms by default), giving displays and graphics drivers more time to settle when needed.
 
 ### Built for .NET 10
 

@@ -213,7 +213,7 @@ namespace DisplayMagician.UIForms
             lbl_display_profile_step_delay.Name = "lbl_display_profile_step_delay";
             lbl_display_profile_step_delay.Size = new System.Drawing.Size(337, 16);
             lbl_display_profile_step_delay.TabIndex = 0;
-            lbl_display_profile_step_delay.Text = "Delay between display configuration steps (default 500):";
+            lbl_display_profile_step_delay.Text = "Delay between display configuration steps (default 300):";
             // 
             // nud_display_profile_step_delay
             // 
@@ -222,7 +222,7 @@ namespace DisplayMagician.UIForms
             nud_display_profile_step_delay.Name = "nud_display_profile_step_delay";
             nud_display_profile_step_delay.Size = new System.Drawing.Size(60, 22);
             nud_display_profile_step_delay.TabIndex = 10;
-            nud_display_profile_step_delay.Value = new decimal(new int[] { 500, 0, 0, 0 });
+            nud_display_profile_step_delay.Value = new decimal(new int[] { 300, 0, 0, 0 });
             // 
             // lbl_display_profile_step_delay_unit
             // 

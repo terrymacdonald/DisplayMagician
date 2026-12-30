@@ -11,6 +11,7 @@ using NLog.Targets;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -737,6 +738,7 @@ namespace DisplayMagicianShared
             // If the video library isn't in use then it also fills in the defaults so that the JSON file can save properly
             // (C# Structs populate with default values which mean that arrays start with null)
 
+            Stopwatch totalTimer = Stopwatch.StartNew();
             try
             {
                 //await Program.AppBackgroundTaskSemaphoreSlim.WaitAsync(0);
@@ -745,15 +747,27 @@ namespace DisplayMagicianShared
                 IntelLibrary intelLibrary = IntelLibrary.GetLibrary();
                 WinLibrary winLibrary = WinLibrary.GetLibrary();
 
-                if (!winLibrary.UpdateActiveConfig())
+                Stopwatch stageTimer = Stopwatch.StartNew();
+                bool windowsCaptured = winLibrary.UpdateActiveConfig();
+                SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Windows capture for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={windowsCaptured}).");
+                if (!windowsCaptured)
                 {
                     SharedLogger.logger.Warn($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Could not refresh the active Windows display configuration while capturing profile '{Name}'.");
                     return false;
                 }
 
+                stageTimer.Restart();
                 bool nvidiaCaptured = !nvidiaLibrary.IsInstalled || nvidiaLibrary.UpdateActiveConfig();
+                if (nvidiaLibrary.IsInstalled)
+                    SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: NVIDIA capture for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={nvidiaCaptured}).");
+                stageTimer.Restart();
                 bool amdCaptured = !amdLibrary.IsInstalled || amdLibrary.UpdateActiveConfig();
+                if (amdLibrary.IsInstalled)
+                    SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: AMD capture for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={amdCaptured}).");
+                stageTimer.Restart();
                 bool intelCaptured = !intelLibrary.IsInstalled || intelLibrary.UpdateActiveConfig();
+                if (intelLibrary.IsInstalled)
+                    SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Intel capture for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={intelCaptured}).");
                 if (!nvidiaCaptured || !amdCaptured || !intelCaptured)
                 {
                     SharedLogger.logger.Warn($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Could not capture fresh vendor display settings for {Name}.");
@@ -769,9 +783,14 @@ namespace DisplayMagicianShared
 
                 // Capture per-monitor wallpaper settings for this profile (only when explicitly saving/updating)
                 if (captureWallpaper)
+                {
+                    stageTimer.Restart();
                     _wallpaperConfiguration = Wallpaper.CaptureCurrentWallpaperConfig();
+                    SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Wallpaper capture for '{Name}' took {stageTimer.ElapsedMilliseconds} ms.");
+                }
 
                 // Now, since the ActiveProfile has changed, we need to regenerate screen positions
+                stageTimer.Restart();
                 _screens = GetScreenPositions();
 
                 // We also need to update the ProfileIcon so that all the icons and image lists are updated
@@ -779,6 +798,7 @@ namespace DisplayMagicianShared
                 // And then update the bitmaps
                 _profileBitmap = this.ProfileIcon.ToBitmap(256, 256);
                 _profileShortcutBitmap = this.ProfileIcon.ToTightestBitmap();
+                SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Screen positions and icons for '{Name}' took {stageTimer.ElapsedMilliseconds} ms.");
 
                 return true;
                 
@@ -787,6 +807,10 @@ namespace DisplayMagicianShared
             {
                 SharedLogger.logger.Error(ex, $"ProfileItem/CreateProfileFromCurrentDisplaySettings: Exception within CreateProfileFromCurrentDisplaySettings function - {ex.Message}: {ex.StackTrace} - {ex.InnerException}");
                 return false;
+            }
+            finally
+            {
+                SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Total capture for '{Name}' took {totalTimer.ElapsedMilliseconds} ms.");
             }
         }
 
@@ -834,7 +858,7 @@ namespace DisplayMagicianShared
         }
 
         // Actually set this profile active
-        public bool SetActive(bool useADLEyefinity = false, int delayInMs = 500)
+        public bool SetActive(bool useADLEyefinity = false, int delayInMs = ProfileRepository.DefaultDisplayProfileStepDelayMs)
         {
             try
             {
@@ -854,10 +878,13 @@ namespace DisplayMagicianShared
                 bool itWorkedforAMDOverride = false;
                 bool itWorkedforIntelOverride = false;
                 bool errorApplyingSomething = false;
+                Stopwatch stageTimer = Stopwatch.StartNew();
 
                 // Wake up all attached displays in case they have gone to sleep
                 WinLibrary.WakeUpAllDisplays(delayInMs);
+                SharedLogger.logger.Debug($"ProfileItem/SetActive: Display wake-up for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (stepDelay={delayInMs} ms).");
 
+                stageTimer.Restart();
                 if (nvidiaLibrary.IsInstalled)
                 {
                     SharedLogger.logger.Trace($"ProfileItem/SetActive: The NVIDIA NvAPI DLL is available to use on this computer.");
@@ -958,6 +985,7 @@ namespace DisplayMagicianShared
                 {
                     SharedLogger.logger.Trace($"ProfileItem/SetActive: Skipping applying Intel display settings as the Intel library isn't installed.");
                 }
+                SharedLogger.logger.Debug($"ProfileItem/SetActive: Vendor eligibility checks for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (NVIDIA={applyNVIDIASettings}, AMD={applyAMDSettings}, Intel={applyIntelSettings}).");
 
                 if (applyNVIDIASettings)
                 {
@@ -968,10 +996,14 @@ namespace DisplayMagicianShared
                     if (NVIDIADisplayConfig.MosaicConfig.IsMosaicEnabled)
                     {
                         SharedLogger.logger.Trace($"ProfileItem/SetActive: NVIDIA Surround/Mosaic Display required – enabling all connected displays so NvAPI can see them as active outputs.");
+                        stageTimer.Restart();
                         WinLibrary.EnableAllConnectedDisplays();
                         Thread.Sleep(delayInMs);
+                        SharedLogger.logger.Debug($"ProfileItem/SetActive: NVIDIA topology preparation for '{Name}' took {stageTimer.ElapsedMilliseconds} ms including the step delay.");
                     }
+                    stageTimer.Restart();
                     itWorkedforNVIDIA = nvidiaLibrary.SetActiveConfig(NVIDIADisplayConfig, delayInMs);
+                    SharedLogger.logger.Debug($"ProfileItem/SetActive: NVIDIA configuration for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={itWorkedforNVIDIA}).");
                     Thread.Sleep(delayInMs); // Give it a second to wake up the displays
                     if (itWorkedforNVIDIA)
                     {
@@ -998,10 +1030,14 @@ namespace DisplayMagicianShared
                     if (AMDDisplayConfig.IsEyefinity)
                     {
                         SharedLogger.logger.Trace($"ProfileItem/SetActive: AMD Eyefinity Display required – enabling all connected displays so ADLX can see them as active outputs.");
+                        stageTimer.Restart();
                         WinLibrary.EnableAllConnectedDisplays();
                         Thread.Sleep(delayInMs);
+                        SharedLogger.logger.Debug($"ProfileItem/SetActive: AMD topology preparation for '{Name}' took {stageTimer.ElapsedMilliseconds} ms including the step delay.");
                     }
+                    stageTimer.Restart();
                     itWorkedforAMD = amdLibrary.SetActiveConfig(AMDDisplayConfig, useADLEyefinity, delayInMs);
+                    SharedLogger.logger.Debug($"ProfileItem/SetActive: AMD configuration for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={itWorkedforAMD}).");
                     Thread.Sleep(delayInMs); // Give it a second to wake up the displays
                     if (itWorkedforAMD)
                     {
@@ -1027,12 +1063,16 @@ namespace DisplayMagicianShared
                     if (IntelDisplayConfig.CombinedDisplayIsInUse)
                     {
                         SharedLogger.logger.Trace($"ProfileItem/SetActive: Intel Combined Display required – enabling all connected displays so IGCL can see them as active outputs.");
+                        stageTimer.Restart();
                         WinLibrary.EnableAllConnectedDisplays();
                         Thread.Sleep(delayInMs);
+                        SharedLogger.logger.Debug($"ProfileItem/SetActive: Intel topology preparation for '{Name}' took {stageTimer.ElapsedMilliseconds} ms including the step delay.");
                     }
 
                     SharedLogger.logger.Trace($"ProfileItem/SetActive: Attempting to apply Intel display config from {Name}...");
+                    stageTimer.Restart();
                     itWorkedforIntel = intelLibrary.SetActiveConfig(IntelDisplayConfig, delayInMs);
+                    SharedLogger.logger.Debug($"ProfileItem/SetActive: Intel configuration for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={itWorkedforIntel}).");
                     Thread.Sleep(delayInMs); // Give it a second to wake up the displays
                     if (itWorkedforIntel)
                     {
@@ -1054,6 +1094,7 @@ namespace DisplayMagicianShared
                 // matches current reality.
                 if ((intelLibrary.IsInstalled && itWorkedforIntel) || (amdLibrary.IsInstalled && itWorkedforAMD) || (nvidiaLibrary.IsInstalled && itWorkedforNVIDIA))
                 {
+                    stageTimer.Restart();
                     WinLibrary.EnableAllConnectedDisplays();
                     Thread.Sleep(delayInMs); // Give it a second to wake up the displays
                                                 // if other changes were made, then ets update the screens so Windows knows whats happening
@@ -1061,13 +1102,16 @@ namespace DisplayMagicianShared
                     SharedLogger.logger.Trace($"ProfileItem/SetActive: NVIDIA, AMD or Intel display settings within {Name} were applied successfully, so updating Windows Active Config so it knows of the changes made.");
                     if (!winLibrary.UpdateActiveConfig())
                         SharedLogger.logger.Warn($"ProfileItem/SetActive: Could not refresh the Windows display configuration after applying vendor settings in '{Name}'.");
+                    SharedLogger.logger.Debug($"ProfileItem/SetActive: Windows refresh after vendor configuration for '{Name}' took {stageTimer.ElapsedMilliseconds} ms including the step delay.");
                 }
 
                 // Then let's try to also apply the windows changes
                 // Note: we are unable to check if the Windows CCD display config is possible, as it won't match if either the current display config is a Mosaic config,
                 // or if the display config we want to change to is a Mosaic config. So we just have to assume that it will work!
                 SharedLogger.logger.Trace($"ProfileItem/SetActive: Attempting to apply Windows display config in{Name}...");
+                stageTimer.Restart();
                 itWorkedforWindows = winLibrary.SetActiveConfig(WindowsDisplayConfig, delayInMs);
+                SharedLogger.logger.Debug($"ProfileItem/SetActive: Windows configuration for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={itWorkedforWindows}).");
                 Thread.Sleep(delayInMs);
                 if (itWorkedforWindows)
                 {
@@ -1078,7 +1122,9 @@ namespace DisplayMagicianShared
                         if (itWorkedforNVIDIA)
                         {
                             SharedLogger.logger.Trace($"ProfileItem/SetActive: Attempting to apply 2nd part of the NVIDIA display config from {Name}...");
+                            stageTimer.Restart();
                             itWorkedforNVIDIAOverride = nvidiaLibrary.SetActiveConfigOverride(NVIDIADisplayConfig, delayInMs);
+                            SharedLogger.logger.Debug($"ProfileItem/SetActive: NVIDIA overrides for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={itWorkedforNVIDIAOverride}).");
                             Thread.Sleep(delayInMs);
                             if (itWorkedforNVIDIAOverride)
                             {
@@ -1112,7 +1158,9 @@ namespace DisplayMagicianShared
                         if (itWorkedforAMD)
                         {
                             SharedLogger.logger.Trace($"ProfileItem/SetActive: Attempting to apply 2nd part of the AMD display config in {Name}...");
+                            stageTimer.Restart();
                             itWorkedforAMDOverride = amdLibrary.SetActiveConfigOverride(AMDDisplayConfig, delayInMs);
+                            SharedLogger.logger.Debug($"ProfileItem/SetActive: AMD overrides for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={itWorkedforAMDOverride}).");
                             Thread.Sleep(delayInMs);
                             if (itWorkedforAMDOverride)
                             {
@@ -1147,7 +1195,9 @@ namespace DisplayMagicianShared
                         if (itWorkedforIntel)
                         {
                             SharedLogger.logger.Trace($"ProfileItem/SetActive: Attempting to apply 2nd part of the Intel display config in {Name}...");
+                            stageTimer.Restart();
                             itWorkedforIntelOverride = intelLibrary.SetActiveConfigOverride(IntelDisplayConfig, delayInMs);
+                            SharedLogger.logger.Debug($"ProfileItem/SetActive: Intel overrides for '{Name}' took {stageTimer.ElapsedMilliseconds} ms (success={itWorkedforIntelOverride}).");
                             Thread.Sleep(delayInMs);
                             if (itWorkedforIntelOverride)
                             {

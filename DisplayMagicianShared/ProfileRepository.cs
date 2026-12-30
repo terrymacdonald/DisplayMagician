@@ -74,7 +74,7 @@ namespace DisplayMagicianShared
     public static class ProfileRepository
     {
         #region Class Variables
-        public const int DefaultDisplayProfileStepDelayMs = 500;
+        public const int DefaultDisplayProfileStepDelayMs = 300;
         public const int MaxDisplayProfileStepDelayMs = 5000;
         // Common items to the class
         private static List<ProfileItem> _allProfiles = new List<ProfileItem>();
@@ -1345,7 +1345,17 @@ namespace DisplayMagicianShared
             public ApplyProfileResult Apply(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout, bool applyWallpaper, int delayInMs)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                return ApplyProfileCore(profile, cancellationToken, applyLayout, applyWallpaper, delayInMs);
+                Stopwatch timer = Stopwatch.StartNew();
+                ApplyProfileResult? result = null;
+                try
+                {
+                    result = ApplyProfileCore(profile, cancellationToken, applyLayout, applyWallpaper, delayInMs);
+                    return result.Value;
+                }
+                finally
+                {
+                    SharedLogger.logger.Debug($"ProfileRepository/Apply: Applying '{profile?.Name ?? "<null>"}' took {timer.ElapsedMilliseconds} ms (result={result?.ToString() ?? "exception"}, layout={applyLayout}, wallpaper={applyWallpaper}).");
+                }
             }
 
             // Share the already-active checks without acquiring another display-operation reservation.
@@ -1355,7 +1365,17 @@ namespace DisplayMagicianShared
             public ApplyProfileResult ApplyRequestedProfile(ProfileItem profile, CancellationToken cancellationToken, bool applyWallpaper, int delayInMs)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                return ApplyRequestedProfileCore(this, profile, cancellationToken, applyWallpaper, delayInMs);
+                Stopwatch timer = Stopwatch.StartNew();
+                ApplyProfileResult? result = null;
+                try
+                {
+                    result = ApplyRequestedProfileCore(this, profile, cancellationToken, applyWallpaper, delayInMs);
+                    return result.Value;
+                }
+                finally
+                {
+                    SharedLogger.logger.Debug($"ProfileRepository/ApplyRequestedProfile: Applying '{profile?.Name ?? "<null>"}' took {timer.ElapsedMilliseconds} ms (result={result?.ToString() ?? "exception"}, stepDelay={delayInMs} ms).");
+                }
             }
 
             // Release on the thread that acquired the reservation, after all native work returns.
@@ -1452,8 +1472,10 @@ namespace DisplayMagicianShared
 
             bool captureWallpaper = profile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
             ProfileItem current = new ProfileItem();
+            Stopwatch captureTimer = Stopwatch.StartNew();
             bool captured = current.CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback: true)
                 && current.HasUsableSavedConfiguration(out _);
+            SharedLogger.logger.Debug($"ProfileRepository/ApplyRequestedProfileCore: Initial capture for '{profile.Name}' took {captureTimer.ElapsedMilliseconds} ms (success={captured}).");
             if (!captured)
                 SharedLogger.logger.Warn($"ProfileRepository/ApplyRequestedProfileCore: Could not capture the current display configuration before applying '{profile.Name}'; continuing with the requested profile.");
             bool changeLayout = !captured || !profile.Equals(current);
@@ -1490,6 +1512,7 @@ namespace DisplayMagicianShared
             bool usedAdapterFallback = false;
             if (applyLayout && !cancellationToken.IsCancellationRequested)
             {
+                Stopwatch preparationTimer = Stopwatch.StartNew();
                 try
                 {
                     if (!WinLibrary.GetLibrary().TryPrepareDisplayConfig(profile.WindowsDisplayConfig, out WINDOWS_DISPLAY_CONFIG prepared,
@@ -1505,6 +1528,10 @@ namespace DisplayMagicianShared
                     SharedLogger.logger.Warn(ex, $"ProfileRepository/ApplyProfileCore: Could not prepare the display adapters for {profile.Name}.");
                     return ApplyProfileResult.AdapterUnavailable;
                 }
+                finally
+                {
+                    SharedLogger.logger.Debug($"ProfileRepository/ApplyProfileCore: Adapter preparation for '{profile.Name}' took {preparationTimer.ElapsedMilliseconds} ms (fallback={usedAdapterFallback}).");
+                }
             }
 
             Stopwatch timer = Stopwatch.StartNew();
@@ -1515,13 +1542,23 @@ namespace DisplayMagicianShared
                 if (applyLayout)
                 {
                     bool applied = false;
-                    for (int attempt = Math.Max(1, profile.ApplyProfileCount); attempt > 0; attempt--)
+                    int attemptCount = Math.Max(1, profile.ApplyProfileCount);
+                    for (int attempt = attemptCount; attempt > 0; attempt--)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
+                        int attemptNumber = attemptCount - attempt + 1;
+                        SharedLogger.logger.Debug($"ProfileRepository/ApplyProfileCore: Starting application {attemptNumber}/{attemptCount} for '{profile.Name}' (stepDelay={delayInMs} ms).");
+                        Stopwatch attemptTimer = Stopwatch.StartNew();
                         applied = profile.SetActive(delayInMs: delayInMs);
-                        if (attempt > 1 && profile.ApplyProfileDelay > 0 && profile.ApplyProfileDelay <= 1000
-                            && cancellationToken.WaitHandle.WaitOne(profile.ApplyProfileDelay * 1000))
-                            cancellationToken.ThrowIfCancellationRequested();
+                        SharedLogger.logger.Debug($"ProfileRepository/ApplyProfileCore: Application {attemptNumber}/{attemptCount} for '{profile.Name}' took {attemptTimer.ElapsedMilliseconds} ms (success={applied}).");
+                        if (attempt > 1 && profile.ApplyProfileDelay > 0 && profile.ApplyProfileDelay <= 1000)
+                        {
+                            Stopwatch delayTimer = Stopwatch.StartNew();
+                            bool cancelled = cancellationToken.WaitHandle.WaitOne(profile.ApplyProfileDelay * 1000);
+                            SharedLogger.logger.Debug($"ProfileRepository/ApplyProfileCore: Delay after application {attemptNumber}/{attemptCount} for '{profile.Name}' took {delayTimer.ElapsedMilliseconds} ms (configured={profile.ApplyProfileDelay} seconds, cancelled={cancelled}).");
+                            if (cancelled)
+                                cancellationToken.ThrowIfCancellationRequested();
+                        }
                     }
 
                     cancellationToken.ThrowIfCancellationRequested();
@@ -1530,14 +1567,17 @@ namespace DisplayMagicianShared
 
                     bool verified = false;
                     string verificationError = "The active display configuration could not be captured.";
+                    Stopwatch verificationTimer = Stopwatch.StartNew();
                     for (int check = 0; check < 3 && !(verified && vendorVerified); check++)
                     {
                         if (check > 0 && cancellationToken.WaitHandle.WaitOne(250))
                             cancellationToken.ThrowIfCancellationRequested();
+                        Stopwatch checkTimer = Stopwatch.StartNew();
                         ProfileItem actual = new ProfileItem();
                         if (!actual.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false, allowVendorFallback: true))
                         {
                             verified = false;
+                            SharedLogger.logger.Debug($"ProfileRepository/ApplyProfileCore: Verification check {check + 1} for '{profile.Name}' took {checkTimer.ElapsedMilliseconds} ms (capture failed).");
                             continue;
                         }
 
@@ -1553,7 +1593,9 @@ namespace DisplayMagicianShared
                             if (!verified)
                                 verificationError = currentValidationError;
                         }
+                        SharedLogger.logger.Debug($"ProfileRepository/ApplyProfileCore: Verification check {check + 1} for '{profile.Name}' took {checkTimer.ElapsedMilliseconds} ms (layout={verified}, vendor={vendorVerified}).");
                     }
+                    SharedLogger.logger.Debug($"ProfileRepository/ApplyProfileCore: Final verification for '{profile.Name}' took {verificationTimer.ElapsedMilliseconds} ms (layout={verified}, vendor={vendorVerified}).");
                     if (!verified)
                     {
                         SharedLogger.logger.Error($"ProfileRepository/ApplyProfileCore: The active display layout could not be verified for '{profile.Name}': {verificationError}");
@@ -1561,19 +1603,29 @@ namespace DisplayMagicianShared
                     }
 
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (profile.ForceExplorerRestart && !WinLibrary.GetLibrary().ForceRestartExplorer())
-                        SharedLogger.logger.Warn($"ProfileRepository/ApplyProfileCore: Could not restart Windows Explorer after applying {profile.Name}.");
+                    if (profile.ForceExplorerRestart)
+                    {
+                        Stopwatch explorerTimer = Stopwatch.StartNew();
+                        bool explorerRestarted = WinLibrary.GetLibrary().ForceRestartExplorer();
+                        SharedLogger.logger.Debug($"ProfileRepository/ApplyProfileCore: Explorer restart for '{profile.Name}' took {explorerTimer.ElapsedMilliseconds} ms (success={explorerRestarted}).");
+                        if (!explorerRestarted)
+                            SharedLogger.logger.Warn($"ProfileRepository/ApplyProfileCore: Could not restart Windows Explorer after applying {profile.Name}.");
+                    }
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
+                Stopwatch wallpaperTimer = Stopwatch.StartNew();
                 bool wallpaperApplied = profile.WallpaperConfiguration?.WallpaperMode != Wallpaper.Mode.Apply
                     || (applyWallpaper && (Wallpaper.Matches(profile.WallpaperConfiguration, Wallpaper.CaptureCurrentWallpaperConfig())
                         || Wallpaper.Apply(profile.WallpaperConfiguration)));
+                SharedLogger.logger.Debug($"ProfileRepository/ApplyProfileCore: Wallpaper handling for '{profile.Name}' took {wallpaperTimer.ElapsedMilliseconds} ms (success={wallpaperApplied}).");
                 if (!wallpaperApplied)
                     SharedLogger.logger.Warn($"ProfileRepository/ApplyProfileCore: The requested wallpaper for {profile.Name} could not be applied.");
 
                 cancellationToken.ThrowIfCancellationRequested();
+                Stopwatch updateTimer = Stopwatch.StartNew();
                 UpdateActiveProfile();
+                SharedLogger.logger.Debug($"ProfileRepository/ApplyProfileCore: Active profile refresh after applying '{profile.Name}' took {updateTimer.ElapsedMilliseconds} ms.");
                 if (!vendorVerified)
                 {
                     SharedLogger.logger.Warn($"ProfileRepository/ApplyProfileCore: Some graphics driver settings could not be verified for {profile.Name} after remapping its display adapters.");

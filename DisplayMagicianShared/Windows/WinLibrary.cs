@@ -1830,7 +1830,9 @@ namespace DisplayMagicianShared.Windows
 
             SharedLogger.logger.Trace($"WinLibrary/WakeUpAllDisplays: Attempting to wake all displays using DDC/CI low level power commands.");
             // Poke all monitors using DDC/CI to wake them up
+            Stopwatch timer = Stopwatch.StartNew();
             DdcCiHelper.WakeAllMonitors();
+            SharedLogger.logger.Debug($"WinLibrary/WakeUpAllDisplays: DDC/CI wake-up took {timer.ElapsedMilliseconds} ms.");
             Thread.Sleep(delayInMs);
 
             // Attempt to wake any displays that are asleep by emulaing a Ctrl + Shift + Windows key + B keypress to reset the windows graphic display driver.
@@ -1840,7 +1842,9 @@ namespace DisplayMagicianShared.Windows
             // - Reinitialises the display pipeline.
             // - Can "wake" sleeping or non - responding displays, including those with bad EDID or DP handshake issues.
             SharedLogger.logger.Trace($"WinLibrary/WakeUpAllDisplays: Attempting to wake all displays using emulated Ctrl + Shift + Windows key + B keypress.");
+            timer.Restart();
             GDIImport.ResetGraphicsStack();
+            SharedLogger.logger.Debug($"WinLibrary/WakeUpAllDisplays: Windows monitor-on broadcast took {timer.ElapsedMilliseconds} ms.");
             Thread.Sleep(delayInMs);
 
             /*SharedLogger.logger.Trace($"WinLibrary/WakeUpAllDisplays: Attempting to wake all displays using EnableAllConnectedDisplays");

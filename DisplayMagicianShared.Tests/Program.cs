@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Windows.Forms;
 using DisplayMagician;
 using DisplayMagician.UIForms;
@@ -34,6 +36,7 @@ internal static class Program
     private static int Main()
     {
         TestDisplayProfileStepDelay();
+        TestDisplayProfileTimingLog();
         AMD_SLSMAP_CONFIG saved = CreateMap();
         AMD_SLSMAP_CONFIG current = CreateMap();
         current.SLSMap.AdapterIndex = 99;
@@ -111,14 +114,17 @@ internal static class Program
             Control label = form.Controls.Find("lbl_display_profile_step_delay", true)[0];
             Control units = form.Controls.Find("lbl_display_profile_step_delay_unit", true)[0];
             Check("settings form exposes the step delay with the expected range and default",
-                control.Minimum == 0 && control.Maximum == 5000 && control.Value == 500);
+                control.Minimum == 0 && control.Maximum == 5000 && control.Value == 300);
             Check("step delay controls do not overlap",
                 !label.Bounds.IntersectsWith(control.Bounds) && !units.Bounds.IntersectsWith(control.Bounds));
         }
 
         MethodInfo readSettings = typeof(ProgramSettings).GetMethod("ReadSettings", BindingFlags.Static | BindingFlags.NonPublic);
+        Check("new settings default the display step delay to 300 ms", new ProgramSettings().DisplayProfileStepDelayMs == 300);
+        ProgramSettings legacy = (ProgramSettings)readSettings.Invoke(null, new object[] { "{\"SettingsFileVersion\":\"3\",\"Settings\":{}}" });
+        Check("legacy settings default the display step delay to 300 ms", legacy.DisplayProfileStepDelayMs == 300);
         ProgramSettings defaults = (ProgramSettings)readSettings.Invoke(null, new object[] { "{\"SettingsFileVersion\":\"4\",\"Settings\":{}}" });
-        Check("older settings default the display step delay to 500 ms", defaults.DisplayProfileStepDelayMs == 500);
+        Check("older settings default the display step delay to 300 ms", defaults.DisplayProfileStepDelayMs == 300);
 
         bool rejected = false;
         try { defaults.DisplayProfileStepDelayMs = 5001; }
@@ -127,11 +133,13 @@ internal static class Program
 
         string file = Path.Combine(Path.GetTempPath(), $"DisplayMagician-step-delay-{Guid.NewGuid():N}.json");
         string backup = file + ".v4-legacy.bak";
+        string explicitFile = file + ".explicit";
+        string explicitBackup = explicitFile + ".v4-legacy.bak";
         string previousSettingsFile = ProgramSettings._programSettingsStorageJsonFullFileName;
         try
         {
             ProgramSettings._programSettingsStorageJsonFullFileName = file;
-            foreach (int value in new[] { 0, 5000 })
+            foreach (int value in new[] { 0, 500, 5000 })
             {
                 defaults.DisplayProfileStepDelayMs = value;
                 bool saved = defaults.SaveSettings();
@@ -150,13 +158,22 @@ internal static class Program
                 File.ReadAllText(backup) == original && (string)migrated["SettingsFileVersion"] == "5"
                 && (bool)migrated["Settings"]["ShowSplashScreen"] == false
                 && (string)migrated["Settings"]["CustomSetting"] == "preserved"
-                && (int)migrated["Settings"]["DisplayProfileStepDelayMs"] == 500);
+                && (int)migrated["Settings"]["DisplayProfileStepDelayMs"] == 300);
+
+            string explicitOriginal = "{\"SettingsFileVersion\":\"4\",\"Settings\":{\"DisplayProfileStepDelayMs\":500}}";
+            File.WriteAllText(explicitFile, explicitOriginal);
+            JObject explicitRoot = JObject.Parse(explicitOriginal);
+            migrate.Invoke(null, new object[] { explicitFile, explicitRoot, (JObject)explicitRoot["Settings"] });
+            Check("settings migration preserves an explicit existing step delay",
+                (int)JObject.Parse(File.ReadAllText(explicitFile))["Settings"]["DisplayProfileStepDelayMs"] == 500);
 
             Type consoleProgram = Assembly.Load("DisplayMagicianConsole").GetType("DisplayMagicianConsole.Program");
             MethodInfo readConsoleDelay = consoleProgram.GetMethod("ReadDisplayProfileStepDelayMs", BindingFlags.Static | BindingFlags.NonPublic);
-            Check("console reads migrated step delay", (int)readConsoleDelay.Invoke(null, new object[] { file }) == 500);
+            Check("console reads migrated step delay", (int)readConsoleDelay.Invoke(null, new object[] { file }) == 300);
             File.WriteAllText(file, "{\"Settings\":{}}");
-            Check("console defaults older settings to 500 ms", (int)readConsoleDelay.Invoke(null, new object[] { file }) == 500);
+            Check("console defaults older settings to 300 ms", (int)readConsoleDelay.Invoke(null, new object[] { file }) == 300);
+            File.WriteAllText(file, "{\"Settings\":{\"DisplayProfileStepDelayMs\":null}}");
+            Check("console defaults a null step delay to 300 ms", (int)readConsoleDelay.Invoke(null, new object[] { file }) == 300);
             File.WriteAllText(file, "{\"Settings\":{\"DisplayProfileStepDelayMs\":0}}");
             Check("console accepts zero step delay", (int)readConsoleDelay.Invoke(null, new object[] { file }) == 0);
             File.WriteAllText(file, "{\"Settings\":{\"DisplayProfileStepDelayMs\":5000}}");
@@ -172,7 +189,36 @@ internal static class Program
             ProgramSettings._programSettingsStorageJsonFullFileName = previousSettingsFile;
             if (File.Exists(file)) File.Delete(file);
             if (File.Exists(backup)) File.Delete(backup);
+            if (File.Exists(explicitFile)) File.Delete(explicitFile);
+            if (File.Exists(explicitBackup)) File.Delete(explicitBackup);
             if (File.Exists(file + ".bak")) File.Delete(file + ".bak");
+        }
+    }
+
+    private static void TestDisplayProfileTimingLog()
+    {
+        NLog.Logger previousLogger = SharedLogger.logger;
+        using NLog.LogFactory factory = new NLog.LogFactory();
+        NLog.Targets.MemoryTarget target = new NLog.Targets.MemoryTarget("timing") { Layout = "${message}" };
+        NLog.Config.LoggingConfiguration configuration = new NLog.Config.LoggingConfiguration(factory);
+        configuration.AddRule(NLog.LogLevel.Debug, NLog.LogLevel.Fatal, target);
+        factory.Configuration = configuration;
+        try
+        {
+            SharedLogger.logger = factory.GetLogger("timing-test");
+            ConstructorInfo constructor = typeof(ProfileRepository.DisplayOperation).GetConstructor(
+                BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { typeof(Mutex) }, null);
+            Mutex mutex = new Mutex(true);
+            using ProfileRepository.DisplayOperation operation = (ProfileRepository.DisplayOperation)constructor.Invoke(new object[] { mutex });
+            ApplyProfileResult result = operation.ApplyRequestedProfile(null, CancellationToken.None, true, 300);
+            Check("failed profile application emits a timed result using the existing logger",
+                result == ApplyProfileResult.Error && target.Logs.Any(message =>
+                    message.Contains("ProfileRepository/ApplyRequestedProfile: Applying '<null>' took ")
+                    && message.Contains("result=Error") && message.Contains("stepDelay=300 ms")));
+        }
+        finally
+        {
+            SharedLogger.logger = previousLogger;
         }
     }
 }
