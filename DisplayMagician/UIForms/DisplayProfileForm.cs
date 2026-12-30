@@ -493,8 +493,11 @@ namespace DisplayMagician.UIForms
             List<string> undetectedDisplays = profileHasErrors
                 ? new List<string>()
                 : _selectedProfile.GetUndetectedDisplayDescriptions();
-            bool intelRefreshNeeded = _selectedProfile.IntelDisplayConfig.IsInUse &&
+            bool intelSettingsNotCaptured = _selectedProfile.IntelDisplayConfig.IsInUse &&
                 _selectedProfile.IntelDisplayConfig.SettingsCaptureVersion == 0;
+            bool intelLaceTableMissing = _selectedProfile.IntelDisplayConfig.IsInUse &&
+                _selectedProfile.IntelDisplayConfig.HasMissingLaceTable();
+            bool intelRefreshNeeded = intelSettingsNotCaptured || intelLaceTableMissing;
 
             p_profile_advisory.Visible = isSavedProfile && (profileHasErrors || undetectedDisplays.Count > 0 || intelRefreshNeeded);
             if (profileHasErrors)
@@ -517,7 +520,14 @@ namespace DisplayMagician.UIForms
                 if (undetectedDisplays.Count > 0)
                     warnings.Add($"• {String.Join(Environment.NewLine + "• ", undetectedDisplays)}{Environment.NewLine}You may still apply the profile but it may not apply as expected.");
                 if (intelRefreshNeeded)
-                    warnings.Add("Some Intel settings were not captured. You can still apply this profile, but those settings may not be restored. Apply the profile, check your settings, then select Update. Update captures the current display layout and wallpaper.");
+                {
+                    List<string> missingSettings = new List<string>();
+                    if (intelSettingsNotCaptured)
+                        missingSettings.Add("Some Intel settings were not captured.");
+                    if (intelLaceTableMissing)
+                        missingSettings.Add("The Intel adaptive contrast (LACE) brightness table was not captured.");
+                    warnings.Add($"{String.Join(" ", missingSettings)} You can still apply this profile, but those settings may not be restored. Apply the profile, check your settings, then select Update. Update captures the current display layout and wallpaper.");
+                }
                 lbl_profile_advisory.Text = String.Join(Environment.NewLine + Environment.NewLine, warnings);
             }
 

@@ -184,6 +184,77 @@ namespace DisplayMagicianShared.Intel
             return hash.ToHashCode();
         }
 
+        internal static bool IsCustomScaling(ScalingSettingsDto settings)
+        {
+            return settings.Enable && (settings.ScalingType & (uint)ctl_scaling_type_flag_t.CTL_SCALING_TYPE_FLAG_CUSTOM) != 0;
+        }
+
+        // HardwareModeSet and PreferredScalingType aren't saved settings, so they are ignored.
+        internal static bool AreScalingSettingsEqual(ScalingSettingsDto left, ScalingSettingsDto right)
+        {
+            return left.Size == right.Size &&
+                left.Version == right.Version &&
+                left.Enable == right.Enable &&
+                left.ScalingType == right.ScalingType &&
+                (!IsCustomScaling(left) ||
+                 (left.CustomScalingX == right.CustomScalingX && left.CustomScalingY == right.CustomScalingY));
+        }
+
+        internal static int GetScalingSettingsHash(ScalingSettingsDto settings)
+        {
+            return HashCode.Combine(settings.Size, settings.Version, settings.Enable, settings.ScalingType,
+                IsCustomScaling(settings) ? settings.CustomScalingX : 0,
+                IsCustomScaling(settings) ? settings.CustomScalingY : 0);
+        }
+
+        internal static bool IsAmbientLace(LaceConfigDto config)
+        {
+            return (config.Trigger & (uint)ctl_lace_trigger_flag_t.CTL_LACE_TRIGGER_FLAG_AMBIENT_LIGHT) != 0;
+        }
+
+        internal static bool IsLaceTableMissing(LaceConfigDto config)
+        {
+            return config.Enabled && IsAmbientLace(config) &&
+                (config.LaceConfig.AggrLevelMap.LuxToAggrMappingTable?.Count ?? 0) == 0;
+        }
+
+        // OpTypeGet and OpTypeSet are request parameters rather than saved settings.
+        internal static bool AreLaceConfigsEqual(LaceConfigDto left, LaceConfigDto right)
+        {
+            if (left.Size != right.Size || left.Version != right.Version || left.Enabled != right.Enabled)
+                return false;
+            if (!left.Enabled)
+                return true;
+            if (left.Trigger != right.Trigger)
+                return false;
+            if (!IsAmbientLace(left))
+                return left.LaceConfig.FixedAggressivenessLevelPercent == right.LaceConfig.FixedAggressivenessLevelPercent;
+
+            var leftTable = left.LaceConfig.AggrLevelMap.LuxToAggrMappingTable;
+            var rightTable = right.LaceConfig.AggrLevelMap.LuxToAggrMappingTable;
+            // Profiles saved before the table was captured can't be compared on it.
+            return leftTable == null || rightTable == null || leftTable.Count == 0 || rightTable.Count == 0 ||
+                leftTable.SequenceEqual(rightTable);
+        }
+
+        // Clock speed changes while running, and driver/firmware updates don't change any saved setting.
+        internal static DeviceAdapterPropertiesDto GetComparableAdapterProperties(DeviceAdapterPropertiesDto properties)
+        {
+            properties.Frequency = default;
+            properties.DriverVersion = default;
+            properties.FirmwareVersion = default;
+            return properties;
+        }
+
+        // These flags report live status (e.g. HDCP or PSR activity) and are never applied from a profile.
+        internal static DisplayPropertiesDto GetComparableDisplayProperties(DisplayPropertiesDto properties)
+        {
+            properties.DisplayConfigFlags = default;
+            properties.FeatureEnabledFlags = default;
+            properties.AdvancedFeatureEnabledFlags = default;
+            return properties;
+        }
+
         public override bool Equals(object obj) => obj is INTEL_DISPLAY_WITH_SETTINGS other && Equals(other);
         
         public bool Equals(INTEL_DISPLAY_WITH_SETTINGS other)
@@ -244,7 +315,7 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The PixelTransformationSettings values don't equal each other");
                 return false;
             }
-            if (IsSupportedGPUScaling && !EqualityComparer<ScalingSettingsDto>.Default.Equals(ScalingSettings, other.ScalingSettings))
+            if (IsSupportedGPUScaling && !AreScalingSettingsEqual(ScalingSettings, other.ScalingSettings))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The ScalingSettings values don't equal each other");
                 return false;
@@ -301,7 +372,7 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The IsSupportedLaceConfig values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<LaceConfigDto>.Default.Equals(LaceConfig, other.LaceConfig))
+            if (!AreLaceConfigsEqual(LaceConfig, other.LaceConfig))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The LaceConfig values don't equal each other");
                 return false;
@@ -333,12 +404,8 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The IntelArcSyncMonitorParams values don't equal each other");
                 return false;
             }
-            if (!EqualityComparer<AdapterDisplayEncoderPropertiesDto>.Default.Equals(AdapterDisplayEncoderProperties, other.AdapterDisplayEncoderProperties))
-            {
-                SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The AdapterDisplayEncoderProperties values don't equal each other");
-                return false;
-            }
-            if (!DisplayProperties.Equals(other.DisplayProperties))
+            // AdapterDisplayEncoderProperties describes hardware capabilities and is never applied, so it isn't compared.
+            if (!GetComparableDisplayProperties(DisplayProperties).Equals(GetComparableDisplayProperties(other.DisplayProperties)))
             {
                 SharedLogger.logger.Trace($"INTEL_DISPLAY_WITH_SETTINGS/Equals: The DisplayProperties values don't equal each other");
                 return false;
@@ -467,7 +534,7 @@ namespace DisplayMagicianShared.Intel
             hash.Add(IsSupportedDisplaySettings ? GetDisplaySettingsHash(DisplaySettings) : 0);
             hash.Add(IsSupportedPixelTransformation);
             hash.Add(IsSupportedPixelTransformation ? PixelTransformationSettings.GetHashCode() : 0);
-            hash.Add(IsSupportedGPUScaling ? ScalingSettings.GetHashCode() : 0);
+            hash.Add(IsSupportedGPUScaling ? GetScalingSettingsHash(ScalingSettings) : 0);
             hash.Add(IsSupportedImageSharpening ? SharpnessSettings.GetHashCode() : 0);
             hash.Add(IsSupportedIntegerScaling ? RetroScalingSettings.GetHashCode() : 0);
             hash.Add(IsSupportedDynamicContrastEnhancement);
@@ -485,7 +552,8 @@ namespace DisplayMagicianShared.Intel
                 ? CollectionComparer.MultisetHash(PowerOptimizationSettingsByFeature ?? new List<PowerOptimizationSettingsDto>())
                 : 0);
             hash.Add(IsEnabledLaceConfig);
-            hash.Add(LaceConfig);
+            hash.Add(LaceConfig.Enabled);
+            hash.Add(LaceConfig.Enabled ? LaceConfig.Trigger : 0);
             hash.Add(IsEnabledSoftwarePsrSettings);
             hash.Add(SoftwarePsrSettings.Supported);
             hash.Add(SoftwarePsrSettings.Supported
@@ -494,8 +562,7 @@ namespace DisplayMagicianShared.Intel
             hash.Add(GenlockArgs);
             hash.Add(IsSupportedIntelArcSync);
             hash.Add(IsSupportedIntelArcSync ? IntelArcSyncMonitorParams.GetHashCode() : 0);
-            hash.Add(AdapterDisplayEncoderProperties);
-            hash.Add(DisplayProperties);
+            hash.Add(GetComparableDisplayProperties(DisplayProperties));
             hash.Add(DeviceID);
             hash.Add(DisplayTiming);
             hash.Add(IsSupportedWireFormat);
@@ -586,7 +653,8 @@ namespace DisplayMagicianShared.Intel
                 SharedLogger.logger.Trace($"INTEL_ADAPTER/Equals: The AdapterIndex values don't equal each other");
                 return false;
             }
-            if (!AdapterProperties.Equals(other.AdapterProperties))
+            if (!INTEL_DISPLAY_WITH_SETTINGS.GetComparableAdapterProperties(AdapterProperties)
+                .Equals(INTEL_DISPLAY_WITH_SETTINGS.GetComparableAdapterProperties(other.AdapterProperties)))
             {
                 SharedLogger.logger.Trace($"INTEL_ADAPTER/Equals: The AdapterProperties values don't equal each other");
                 return false;
@@ -643,7 +711,7 @@ namespace DisplayMagicianShared.Intel
             hash.Add(AdapterID);
             hash.Add(Name);
             hash.Add(AdapterIndex);
-            hash.Add(AdapterProperties);
+            hash.Add(INTEL_DISPLAY_WITH_SETTINGS.GetComparableAdapterProperties(AdapterProperties));
             hash.Add(CombinedDisplayIsSupported);
             hash.Add(IsCombinedDisplay);
             hash.Add(CombinedDisplay);
@@ -683,6 +751,11 @@ namespace DisplayMagicianShared.Intel
             PhysicalAdapters = new Dictionary<string, INTEL_ADAPTER>();
             Displays = new Dictionary<string, INTEL_DISPLAY_WITH_SETTINGS>();
             DisplayIdentifiers = new List<string>();
+        }
+
+        public bool HasMissingLaceTable()
+        {
+            return Displays != null && Displays.Values.Any(display => INTEL_DISPLAY_WITH_SETTINGS.IsLaceTableMissing(display.LaceConfig));
         }
 
         public override bool Equals(object obj) => obj is INTEL_DISPLAY_CONFIG other && Equals(other);
@@ -2377,11 +2450,20 @@ namespace DisplayMagicianShared.Intel
                                 if (currentSettings.IsSupportedGPUScaling)
                                 {
                                     var scalingSettings = currentSettings.ScalingSettings;
+                                    bool customScaling = INTEL_DISPLAY_WITH_SETTINGS.IsCustomScaling(storedSettings.ScalingSettings);
                                     if (scalingSettings.Enable != storedSettings.ScalingSettings.Enable ||
-                                        scalingSettings.ScalingType != storedSettings.ScalingSettings.ScalingType)
+                                        scalingSettings.ScalingType != storedSettings.ScalingSettings.ScalingType ||
+                                        (customScaling &&
+                                         (scalingSettings.CustomScalingX != storedSettings.ScalingSettings.CustomScalingX ||
+                                          scalingSettings.CustomScalingY != storedSettings.ScalingSettings.CustomScalingY)))
                                     {
                                         scalingSettings.Enable = storedSettings.ScalingSettings.Enable;
                                         scalingSettings.ScalingType = storedSettings.ScalingSettings.ScalingType;
+                                        if (customScaling)
+                                        {
+                                            scalingSettings.CustomScalingX = storedSettings.ScalingSettings.CustomScalingX;
+                                            scalingSettings.CustomScalingY = storedSettings.ScalingSettings.CustomScalingY;
+                                        }
                                         if (!display.SetCurrentScaling(scalingSettings))
                                             throw new InvalidOperationException("The driver does not support setting GPU scaling.");
                                         SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Successfully set GPU Scaling to Enabled={storedSettings.ScalingSettings.Enable}, Type={storedSettings.ScalingSettings.ScalingType}");
@@ -2708,9 +2790,17 @@ namespace DisplayMagicianShared.Intel
                                 success = false;
                             }
                             if (storedSettings.LaceConfig.Size != 0 && currentLaceConfig.Size != 0 &&
-                                !currentLaceConfig.Equals(storedSettings.LaceConfig))
+                                !INTEL_DISPLAY_WITH_SETTINGS.AreLaceConfigsEqual(currentLaceConfig, storedSettings.LaceConfig))
                             {
-                                if (!display.SetLACEConfig(storedSettings.LaceConfig))
+                                var laceToApply = storedSettings.LaceConfig;
+                                // The saved value comes from a read, where 0 means "restore driver defaults" on a write.
+                                laceToApply.OpTypeSet = ctl_set_operation_t.CTL_SET_OPERATION_CUSTOM;
+                                if (INTEL_DISPLAY_WITH_SETTINGS.IsLaceTableMissing(laceToApply))
+                                {
+                                    SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: The saved LACE brightness table is missing for display {logDisplayId}. Please refresh the profile.");
+                                    success = false;
+                                }
+                                else if (!display.SetLACEConfig(laceToApply))
                                 {
                                     SharedLogger.logger.Warn($"IntelLibrary/SetActiveConfigOverride: LACE could not be applied for display {logDisplayId}.");
                                     success = false;

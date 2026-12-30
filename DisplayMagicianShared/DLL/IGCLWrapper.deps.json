@@ -6,7 +6,7 @@
   "compilationOptions": {},
   "targets": {
     ".NETCoreApp,Version=v10.0": {
-      "IGCLWrapper/1.1.5": {
+      "IGCLWrapper/1.1.7": {
         "dependencies": {
           "ClangSharp": "20.1.2",
           "ClangSharp.Interop": "20.1.2",
@@ -83,7 +83,7 @@
     }
   },
   "libraries": {
-    "IGCLWrapper/1.1.5": {
+    "IGCLWrapper/1.1.7": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
