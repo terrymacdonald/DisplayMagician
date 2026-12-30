@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -42,6 +44,7 @@ internal static class Program
         TestDisplayProfileStepDelay();
         TestDisplayProfileTimingLog();
         TestShortcutDisplaySnapshot();
+        TestConfigurationOnlyPresentation();
         AMD_SLSMAP_CONFIG saved = CreateMap();
         AMD_SLSMAP_CONFIG current = CreateMap();
         current.SLSMap.AdapterIndex = 99;
@@ -109,6 +112,64 @@ internal static class Program
         bool bezelMatch = (bool)add.Invoke(boxed, new object[] { new[] { mismatch }, native, matchingBezel });
         Check("bezel-compensated mode is detected", bezelMatch && ((AMD_SLS_CONFIG)boxed).SLSEnabledDisplayTargets.Count == 2);
         return _failures;
+    }
+
+    private static void TestConfigurationOnlyPresentation()
+    {
+        ProfileItem full = (ProfileItem)RuntimeHelpers.GetUninitializedObject(typeof(ProfileItem));
+        full.NVIDIADisplayConfig = new NVIDIA_DISPLAY_CONFIG();
+        full.AMDDisplayConfig = new AMD_DISPLAY_CONFIG();
+        full.IntelDisplayConfig = new INTEL_DISPLAY_CONFIG();
+        full.WindowsDisplayConfig = new WINDOWS_DISPLAY_CONFIG();
+        full.ProfileDisplayIdentifiers = new List<string> { "captured-monitor" };
+
+        MethodInfo update = typeof(ProfileItem).GetMethod("UpdateCapturedPresentation", BindingFlags.Instance | BindingFlags.NonPublic);
+        MethodInfo clone = typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic);
+        FieldInfo screens = typeof(ProfileItem).GetField("_screens", BindingFlags.Instance | BindingFlags.NonPublic);
+        FieldInfo icon = typeof(ProfileItem).GetField("_profileIcon", BindingFlags.Instance | BindingFlags.NonPublic);
+        FieldInfo bitmap = typeof(ProfileItem).GetField("_profileBitmap", BindingFlags.Instance | BindingFlags.NonPublic);
+        FieldInfo shortcutBitmap = typeof(ProfileItem).GetField("_profileShortcutBitmap", BindingFlags.Instance | BindingFlags.NonPublic);
+        int positionCaptures = 0;
+        Func<List<ScreenPosition>> capturePositions = () =>
+        {
+            positionCaptures++;
+            return new List<ScreenPosition>
+            {
+                new ScreenPosition { ScreenWidth = 1920, ScreenHeight = 1080, Colour = Color.Blue }
+            };
+        };
+
+        update.Invoke(full, new object[] { true, capturePositions });
+        Bitmap fullBitmap = (Bitmap)bitmap.GetValue(full);
+        Bitmap fullShortcutBitmap = (Bitmap)shortcutBitmap.GetValue(full);
+        Check("full capture generates screen positions and presentation",
+            positionCaptures == 1 && ((List<ScreenPosition>)screens.GetValue(full)).Count == 1 &&
+            icon.GetValue(full) != null && fullBitmap != null && fullShortcutBitmap != null);
+
+        ProfileItem configurationOnly = (ProfileItem)clone.Invoke(full, null);
+        update.Invoke(configurationOnly, new object[] { false, capturePositions });
+        Check("configuration-only capture skips screen positions and clears presentation",
+            positionCaptures == 1 && ((List<ScreenPosition>)screens.GetValue(configurationOnly)).Count == 0 &&
+            icon.GetValue(configurationOnly) == null && bitmap.GetValue(configurationOnly) == null &&
+            shortcutBitmap.GetValue(configurationOnly) == null);
+        Check("clearing a temporary snapshot does not alter shared presentation",
+            ((List<ScreenPosition>)screens.GetValue(full)).Count == 1 &&
+            ReferenceEquals(fullBitmap, bitmap.GetValue(full)) && ReferenceEquals(fullShortcutBitmap, shortcutBitmap.GetValue(full)));
+        Check("configuration-only snapshot preserves captured configuration and equality",
+            configurationOnly.ProfileDisplayIdentifiers.SequenceEqual(full.ProfileDisplayIdentifiers) && full.Equals(configurationOnly));
+
+        update.Invoke(configurationOnly, new object[] { true, capturePositions });
+        Bitmap regeneratedBitmap = (Bitmap)bitmap.GetValue(configurationOnly);
+        Bitmap regeneratedShortcutBitmap = (Bitmap)shortcutBitmap.GetValue(configurationOnly);
+        Check("a later full capture regenerates presentation",
+            positionCaptures == 2 && icon.GetValue(configurationOnly) != null &&
+            regeneratedBitmap != null && !ReferenceEquals(fullBitmap, regeneratedBitmap) &&
+            regeneratedShortcutBitmap != null && !ReferenceEquals(fullShortcutBitmap, regeneratedShortcutBitmap));
+
+        fullBitmap.Dispose();
+        fullShortcutBitmap.Dispose();
+        regeneratedBitmap.Dispose();
+        regeneratedShortcutBitmap.Dispose();
     }
 
     private static void TestDisplayProfileStepDelay()

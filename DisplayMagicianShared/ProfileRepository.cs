@@ -1476,7 +1476,7 @@ namespace DisplayMagicianShared
         private static (ProfileItem Profile, bool Captured) CaptureCurrentProfile(bool captureWallpaper, bool allowVendorFallback)
         {
             ProfileItem current = new ProfileItem();
-            return (current, current.CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback));
+            return (current, current.CaptureCurrentDisplayConfiguration(captureWallpaper, allowVendorFallback));
         }
 
         private static ApplyProfileResult ApplyRequestedProfileCore(ProfileItem profile,
@@ -1632,7 +1632,7 @@ namespace DisplayMagicianShared
                             cancellationToken.ThrowIfCancellationRequested();
                         Stopwatch checkTimer = Stopwatch.StartNew();
                         ProfileItem actual = new ProfileItem();
-                        if (!actual.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false, allowVendorFallback: true))
+                        if (!actual.CaptureCurrentDisplayConfiguration(captureWallpaper: false, allowVendorFallback: true))
                         {
                             verified = false;
                             SharedLogger.logger.Debug($"ProfileRepository/ApplyProfileCore: Verification check {check + 1} for '{profile.Name}' took {checkTimer.ElapsedMilliseconds} ms (capture failed).");

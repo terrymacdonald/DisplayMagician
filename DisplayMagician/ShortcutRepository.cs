@@ -914,7 +914,7 @@ namespace DisplayMagician
 
                 ProfileItem currentDisplayProfile = new ProfileItem();
                 bool captureWallpaper = rollbackProfile.WallpaperConfiguration?.WallpaperMode == Wallpaper.Mode.Apply;
-                bool captured = currentDisplayProfile.CreateProfileFromCurrentDisplaySettings(captureWallpaper);
+                bool captured = currentDisplayProfile.CaptureCurrentDisplayConfiguration(captureWallpaper);
                 bool restoreLayout = !captured || !rollbackProfile.Equals(currentDisplayProfile);
                 if (!restoreLayout && Wallpaper.Matches(rollbackProfile.WallpaperConfiguration, currentDisplayProfile.WallpaperConfiguration))
                     return true;

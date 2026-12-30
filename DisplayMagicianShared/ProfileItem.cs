@@ -730,9 +730,18 @@ namespace DisplayMagicianShared
 
 
         public bool CreateProfileFromCurrentDisplaySettings(bool captureWallpaper = true) =>
-            CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback: false);
+            CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback: false, includePresentation: true);
 
-        internal bool CreateProfileFromCurrentDisplaySettings(bool captureWallpaper, bool allowVendorFallback)
+        /// <summary>
+        /// Captures configuration for temporary comparisons or rollback without generating presentation images.
+        /// </summary>
+        public bool CaptureCurrentDisplayConfiguration(bool captureWallpaper = true) =>
+            CaptureCurrentDisplayConfiguration(captureWallpaper, allowVendorFallback: false);
+
+        internal bool CaptureCurrentDisplayConfiguration(bool captureWallpaper, bool allowVendorFallback) =>
+            CreateProfileFromCurrentDisplaySettings(captureWallpaper, allowVendorFallback, includePresentation: false);
+
+        private bool CreateProfileFromCurrentDisplaySettings(bool captureWallpaper, bool allowVendorFallback, bool includePresentation)
         {
             // Calling the 3 different libraries automatically gets the different configs from each of the 3 video libraries.
             // If the video library isn't in use then it also fills in the defaults so that the JSON file can save properly
@@ -789,16 +798,10 @@ namespace DisplayMagicianShared
                     SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Wallpaper capture for '{Name}' took {stageTimer.ElapsedMilliseconds} ms.");
                 }
 
-                // Now, since the ActiveProfile has changed, we need to regenerate screen positions
                 stageTimer.Restart();
-                _screens = GetScreenPositions();
-
-                // We also need to update the ProfileIcon so that all the icons and image lists are updated
-                _profileIcon = new ProfileIcon(this);
-                // And then update the bitmaps
-                _profileBitmap = this.ProfileIcon.ToBitmap(256, 256);
-                _profileShortcutBitmap = this.ProfileIcon.ToTightestBitmap();
-                SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Screen positions and icons for '{Name}' took {stageTimer.ElapsedMilliseconds} ms.");
+                UpdateCapturedPresentation(includePresentation, GetScreenPositions);
+                if (includePresentation)
+                    SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Screen positions and icons for '{Name}' took {stageTimer.ElapsedMilliseconds} ms.");
 
                 return true;
                 
@@ -812,6 +815,23 @@ namespace DisplayMagicianShared
             {
                 SharedLogger.logger.Debug($"ProfileItem/CreateProfileFromCurrentDisplaySettings: Total capture for '{Name}' took {totalTimer.ElapsedMilliseconds} ms.");
             }
+        }
+
+        private void UpdateCapturedPresentation(bool includePresentation, Func<List<ScreenPosition>> getScreenPositions)
+        {
+            if (!includePresentation)
+            {
+                _screens = new List<ScreenPosition>();
+                _profileIcon = null;
+                _profileBitmap = null;
+                _profileShortcutBitmap = null;
+                return;
+            }
+
+            _screens = getScreenPositions();
+            _profileIcon = new ProfileIcon(this);
+            _profileBitmap = ProfileIcon.ToBitmap(256, 256);
+            _profileShortcutBitmap = ProfileIcon.ToTightestBitmap();
         }
 
 
