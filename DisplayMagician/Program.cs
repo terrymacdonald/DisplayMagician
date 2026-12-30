@@ -1401,7 +1401,8 @@ namespace DisplayMagician {
             {
                 cancellation = BeginActiveOperationCancellation();
                 CancellationToken token = cancellation.Token;
-                Task<ApplyProfileResult> apply = Task.Run(() => ProfileRepository.ApplyProfile(profile, token));
+                int stepDelayMs = AppProgramSettings.DisplayProfileStepDelayMs;
+                Task<ApplyProfileResult> apply = Task.Run(() => ProfileRepository.ApplyProfile(profile, token, stepDelayMs));
                 return await WaitForDisplayProfileApplyAsync(apply, profile.Name).ConfigureAwait(false);
             }
             catch (Exception ex)

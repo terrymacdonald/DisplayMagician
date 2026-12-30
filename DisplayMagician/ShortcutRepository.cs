@@ -919,7 +919,8 @@ namespace DisplayMagician
                 if (!restoreLayout && Wallpaper.Matches(rollbackProfile.WallpaperConfiguration, currentDisplayProfile.WallpaperConfiguration))
                     return true;
 
-                ApplyProfileResult rollbackResult = displayOperation.Apply(rollbackProfile, CancellationToken.None, restoreLayout);
+                ApplyProfileResult rollbackResult = displayOperation.Apply(rollbackProfile, CancellationToken.None, restoreLayout, true,
+                    Program.AppProgramSettings.DisplayProfileStepDelayMs);
                 if (ProfileRepository.IsVendorVerificationIncomplete(rollbackResult))
                 {
                     logger.Warn($"ShortcutRepository/RunShortcut: The graphics driver settings for '{rollbackProfile.Name}' could not be verified during restoration.");
@@ -1177,7 +1178,8 @@ namespace DisplayMagician
                     bool restorePreviousAttempt = restoreDisplay;
                     restoreDisplay = true;
                     SetTrayText(myMainForm, "DisplayMagician (Changing displays)");
-                    Task<ApplyProfileResult> apply = Task.Run(() => displayOperation.ApplyRequestedProfile(displayProfile, cancelToken, applyWallpaper));
+                    int stepDelayMs = Program.AppProgramSettings.DisplayProfileStepDelayMs;
+                    Task<ApplyProfileResult> apply = Task.Run(() => displayOperation.ApplyRequestedProfile(displayProfile, cancelToken, applyWallpaper, stepDelayMs));
                     // Keep the reservation until the native operation has returned, even after cancellation.
                     ApplyProfileResult result = Program.WaitForDisplayProfileApplyAsync(apply, displayProfile.Name).GetAwaiter().GetResult();
                     if (result == ApplyProfileResult.AdapterUnavailable)

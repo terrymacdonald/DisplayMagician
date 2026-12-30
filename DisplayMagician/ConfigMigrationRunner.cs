@@ -13,6 +13,7 @@ namespace DisplayMagician
     internal static class ConfigMigrationRunner
     {
         internal const string LegacyFileVersion = "3";
+        internal const string PreviousSettingsFileVersion = "4";
 
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
         private static readonly string[] LegacyHotkeyFieldNames =
@@ -97,9 +98,9 @@ namespace DisplayMagician
 
                 JObject settingsFile = JObject.Parse(File.ReadAllText(settingsFileName, AtomicFile.JsonEncoding));
                 string version = settingsFile["SettingsFileVersion"]?.ToString();
-                if (version != LegacyFileVersion && version != ProgramSettings.CurrentProgramSettingsFileVersion)
+                if (version != LegacyFileVersion && version != PreviousSettingsFileVersion && version != ProgramSettings.CurrentProgramSettingsFileVersion)
                 {
-                    string message = $"Unsupported Settings.json file version '{version ?? "unversioned"}'. Expected '{LegacyFileVersion}' or '{ProgramSettings.CurrentProgramSettingsFileVersion}'.";
+                    string message = $"Unsupported Settings.json file version '{version ?? "unversioned"}'. Expected '{LegacyFileVersion}', '{PreviousSettingsFileVersion}' or '{ProgramSettings.CurrentProgramSettingsFileVersion}'.";
                     logger.Error($"ConfigMigrationRunner/RunMigrationsDetailed: {message} File: {settingsFileName}.");
                     return new MigrationResult(MigrationStatus.UnsupportedVersion, message);
                 }
@@ -111,9 +112,11 @@ namespace DisplayMagician
                     return new MigrationResult(MigrationStatus.MissingSettingsObject, message);
                 }
 
-                return version == LegacyFileVersion
-                    ? MigrateLegacySettings(settingsFileName, settingsFile, settings)
-                    : new MigrationResult(MigrationStatus.Success);
+                if (version == LegacyFileVersion)
+                    return MigrateLegacySettings(settingsFileName, settingsFile, settings);
+                if (version == PreviousSettingsFileVersion)
+                    MigratePreviousSettings(settingsFileName, settingsFile, settings);
+                return new MigrationResult(MigrationStatus.Success);
             }
             catch (Exception ex) when (ex is JsonReaderException or DecoderFallbackException)
             {
@@ -125,6 +128,19 @@ namespace DisplayMagician
                 logger.Error(ex, $"ConfigMigrationRunner/RunMigrationsDetailed: Could not migrate configuration from {settingsFileName}.");
                 return new MigrationResult(MigrationStatus.UnexpectedError, $"Could not migrate configuration from {settingsFileName}.");
             }
+        }
+
+        internal static void MigratePreviousSettings(string settingsFileName, JObject settingsFile, JObject settings)
+        {
+            ProgramSettings.ReadSettings(settingsFile.ToString(Formatting.None));
+            string backup = CreateLegacyBackup(settingsFileName, PreviousSettingsFileVersion);
+            logger.Info($"ConfigMigrationRunner/MigratePreviousSettings: Backed up {settingsFileName} at {backup}.");
+            if (settings[nameof(ProgramSettings.DisplayProfileStepDelayMs)] == null || settings[nameof(ProgramSettings.DisplayProfileStepDelayMs)].Type == JTokenType.Null)
+                settings[nameof(ProgramSettings.DisplayProfileStepDelayMs)] = ProfileRepository.DefaultDisplayProfileStepDelayMs;
+            settingsFile["SettingsFileVersion"] = ProgramSettings.CurrentProgramSettingsFileVersion;
+            settingsFile["LastUpdated"] = DateTime.UtcNow;
+            AtomicFile.WriteAllText(settingsFileName, settingsFile.ToString(Formatting.None), AtomicFile.JsonEncoding,
+                json => ProgramSettings.ReadSettings(json), preserveBackup: true);
         }
 
         private static MigrationResult MigrateLegacySettings(string settingsFileName, JObject settingsFile, JObject settings)
@@ -154,6 +170,8 @@ namespace DisplayMagician
             }
 
             bool profilesRetired = ProfileRepository.RetireLegacyDisplayProfiles();
+            if (settings[nameof(ProgramSettings.DisplayProfileStepDelayMs)] == null || settings[nameof(ProgramSettings.DisplayProfileStepDelayMs)].Type == JTokenType.Null)
+                settings[nameof(ProgramSettings.DisplayProfileStepDelayMs)] = ProfileRepository.DefaultDisplayProfileStepDelayMs;
             settingsFile["SettingsFileVersion"] = ProgramSettings.CurrentProgramSettingsFileVersion;
             settingsFile["LastUpdated"] = DateTime.UtcNow;
             AtomicFile.WriteAllText(settingsFileName, settingsFile.ToString(Formatting.None), AtomicFile.JsonEncoding,

@@ -74,6 +74,8 @@ namespace DisplayMagicianShared
     public static class ProfileRepository
     {
         #region Class Variables
+        public const int DefaultDisplayProfileStepDelayMs = 500;
+        public const int MaxDisplayProfileStepDelayMs = 5000;
         // Common items to the class
         private static List<ProfileItem> _allProfiles = new List<ProfileItem>();
         private static bool _profilesLoaded = false;
@@ -1338,16 +1340,22 @@ namespace DisplayMagicianShared
                 Apply(profile, cancellationToken, applyLayout, applyWallpaper: true);
 
             public ApplyProfileResult Apply(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout, bool applyWallpaper)
+                => Apply(profile, cancellationToken, applyLayout, applyWallpaper, DefaultDisplayProfileStepDelayMs);
+
+            public ApplyProfileResult Apply(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout, bool applyWallpaper, int delayInMs)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                return ApplyProfileCore(profile, cancellationToken, applyLayout, applyWallpaper);
+                return ApplyProfileCore(profile, cancellationToken, applyLayout, applyWallpaper, delayInMs);
             }
 
             // Share the already-active checks without acquiring another display-operation reservation.
             public ApplyProfileResult ApplyRequestedProfile(ProfileItem profile, CancellationToken cancellationToken = default, bool applyWallpaper = true)
+                => ApplyRequestedProfile(profile, cancellationToken, applyWallpaper, DefaultDisplayProfileStepDelayMs);
+
+            public ApplyProfileResult ApplyRequestedProfile(ProfileItem profile, CancellationToken cancellationToken, bool applyWallpaper, int delayInMs)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                return ApplyRequestedProfileCore(this, profile, cancellationToken, applyWallpaper);
+                return ApplyRequestedProfileCore(this, profile, cancellationToken, applyWallpaper, delayInMs);
             }
 
             // Release on the thread that acquired the reservation, after all native work returns.
@@ -1410,16 +1418,24 @@ namespace DisplayMagicianShared
 
 
         public static ApplyProfileResult ApplyProfile(ProfileItem profile, CancellationToken cancellationToken)
+            => ApplyProfile(profile, cancellationToken, DefaultDisplayProfileStepDelayMs);
+
+        public static ApplyProfileResult ApplyProfile(ProfileItem profile, CancellationToken cancellationToken, int delayInMs)
         {
             using DisplayOperation operation = TryBeginDisplayOperation();
             if (operation == null)
                 return ApplyProfileResult.Busy;
-            return operation.ApplyRequestedProfile(profile, cancellationToken);
+            return operation.ApplyRequestedProfile(profile, cancellationToken, true, delayInMs);
         }
 
         private static ApplyProfileResult ApplyRequestedProfileCore(DisplayOperation operation, ProfileItem profile,
-            CancellationToken cancellationToken, bool applyWallpaper)
+            CancellationToken cancellationToken, bool applyWallpaper, int delayInMs)
         {
+            if (delayInMs < 0 || delayInMs > MaxDisplayProfileStepDelayMs)
+            {
+                SharedLogger.logger.Error($"ProfileRepository/ApplyRequestedProfileCore: Invalid display profile step delay {delayInMs} ms.");
+                return ApplyProfileResult.Error;
+            }
             if (profile == null)
             {
                 SharedLogger.logger.Error("ProfileRepository/ApplyRequestedProfileCore: The requested display profile is null.");
@@ -1450,11 +1466,16 @@ namespace DisplayMagicianShared
                 return ApplyProfileResult.Successful;
             }
 
-            return operation.Apply(profile, cancellationToken, changeLayout, applyWallpaper);
+            return operation.Apply(profile, cancellationToken, changeLayout, applyWallpaper, delayInMs);
         }
 
-        private static ApplyProfileResult ApplyProfileCore(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout, bool applyWallpaper)
+        private static ApplyProfileResult ApplyProfileCore(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout, bool applyWallpaper, int delayInMs)
         {
+            if (delayInMs < 0 || delayInMs > MaxDisplayProfileStepDelayMs)
+            {
+                SharedLogger.logger.Error($"ProfileRepository/ApplyProfileCore: Invalid display profile step delay {delayInMs} ms.");
+                return ApplyProfileResult.Error;
+            }
             if (profile == null)
             {
                 SharedLogger.logger.Error("ProfileRepository/ApplyProfileCore: The requested display profile is null.");
@@ -1497,7 +1518,7 @@ namespace DisplayMagicianShared
                     for (int attempt = Math.Max(1, profile.ApplyProfileCount); attempt > 0; attempt--)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        applied = profile.SetActive();
+                        applied = profile.SetActive(delayInMs: delayInMs);
                         if (attempt > 1 && profile.ApplyProfileDelay > 0 && profile.ApplyProfileDelay <= 1000
                             && cancellationToken.WaitHandle.WaitOne(profile.ApplyProfileDelay * 1000))
                             cancellationToken.ThrowIfCancellationRequested();

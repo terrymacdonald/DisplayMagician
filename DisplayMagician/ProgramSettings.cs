@@ -44,7 +44,7 @@ namespace DisplayMagician
     {
         #region Class Variables
         // Other constants that are useful
-        public const string CurrentProgramSettingsFileVersion = "4";
+        public const string CurrentProgramSettingsFileVersion = "5";
         public const string ProgramSettingsStorageJsonFileName = "Settings.json";
         public static string ProgramSettingsStorageJsonFullFileName = Path.Combine(Program.AppDataPath, ProgramSettingsStorageJsonFileName);
         public static string _programSettingsStorageJsonFullFileName = ProgramSettingsStorageJsonFullFileName;
@@ -61,6 +61,7 @@ namespace DisplayMagician
         private bool _upgradeToPrereleases = false;
         private int _audioDeviceWaitSecs = 20;
         private int _displayProfileWaitSecs = 30;
+        private int _displayProfileStepDelayMs = ProfileRepository.DefaultDisplayProfileStepDelayMs;
         private bool _upgradeEnabled = true;
         private bool _installDesktopContextMenu = true;
         private bool _wakeUpGpus = true;
@@ -258,6 +259,18 @@ namespace DisplayMagician
             set
             {
                 _displayProfileWaitSecs = value;
+            }
+        }
+
+        [DefaultValue(ProfileRepository.DefaultDisplayProfileStepDelayMs)]
+        public int DisplayProfileStepDelayMs
+        {
+            get => _displayProfileStepDelayMs;
+            set
+            {
+                if (value < 0 || value > ProfileRepository.MaxDisplayProfileStepDelayMs)
+                    throw new ArgumentOutOfRangeException(nameof(value), value, "Display profile step delay must be between 0 and 5000 ms.");
+                _displayProfileStepDelayMs = value;
             }
         }
 
@@ -604,7 +617,7 @@ namespace DisplayMagician
         {
             JObject root = JObject.Parse(json);
             string version = root["SettingsFileVersion"]?.ToString();
-            if (version != ConfigMigrationRunner.LegacyFileVersion && version != CurrentProgramSettingsFileVersion)
+            if (version != ConfigMigrationRunner.LegacyFileVersion && version != ConfigMigrationRunner.PreviousSettingsFileVersion && version != CurrentProgramSettingsFileVersion)
                 throw new InvalidDataException($"Unsupported settings file version {version}.");
             JToken settings = root["Settings"];
             if (settings is not JObject)

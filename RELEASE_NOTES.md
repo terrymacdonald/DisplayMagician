@@ -34,6 +34,10 @@ The Intel integration uses the Intel Graphics Command Center APIs and includes i
 
 This DisplayMagician release swaps from handcrafted to video libraries to a brand new automated build process. We have build a brand new process for creating our video libraries, which allows us to quickly and (fairly) easily update our wrapper libraries to make use of any new features released by NVIDIA, AMD or Intel. The three libraries are NVAPIWrapper, ALDXWrapper and IGCLWrapper. These have been made free to use and opensource to help any other future developers build something great for people to use.
 
+### Adjustable display configuration delay
+
+General Settings now lets you adjust the delay between display configuration steps from 0 to 5,000 ms (500 ms by default), giving displays and graphics drivers more time to settle when needed.
+
 ### Built for .NET 10
 
 DisplayMagician now runs on .NET 10. The installer includes the required runtime, so no separate runtime installation should be needed. This modernises the application platform and updates the supporting display, AMD, NVIDIA, and Intel libraries. It also allows us to start monitoring modern UWP applications.

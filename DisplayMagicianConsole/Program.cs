@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -9,6 +10,8 @@ using System.Threading.Tasks;
 using DisplayMagicianShared;
 using McMaster.Extensions.CommandLineUtils;
 using McMaster.Extensions.CommandLineUtils.Validation;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using static System.Net.Mime.MediaTypeNames;
 
 namespace DisplayMagicianConsole
@@ -405,6 +408,30 @@ namespace DisplayMagicianConsole
             return errLevel;
         }
 
+        internal static int ReadDisplayProfileStepDelayMs(string settingsFileName)
+        {
+            string json;
+            try
+            {
+                json = File.ReadAllText(settingsFileName, AtomicFile.JsonEncoding);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
+            {
+                // A fresh console installation may not have a settings file yet.
+                return ProfileRepository.DefaultDisplayProfileStepDelayMs;
+            }
+
+            JObject settingsFile = JObject.Parse(json);
+            if (settingsFile["Settings"] is not JObject settings)
+                throw new InvalidDataException("Settings.json does not contain a Settings object.");
+            JToken delay = settings["DisplayProfileStepDelayMs"];
+            if (delay == null || delay.Type == JTokenType.Null)
+                return ProfileRepository.DefaultDisplayProfileStepDelayMs;
+            if (delay.Type != JTokenType.Integer || (long)delay < 0 || (long)delay > ProfileRepository.MaxDisplayProfileStepDelayMs)
+                throw new InvalidDataException("DisplayProfileStepDelayMs must be an integer between 0 and 5000.");
+            return (int)delay;
+        }
+
         public static ApplyProfileResult ApplyProfileTask(ProfileItem profile)
         {
             //Asynchronously wait to enter the Semaphore. If no-one has been granted access to the Semaphore, code execution will proceed, otherwise this thread waits here until the semaphore is released 
@@ -422,7 +449,18 @@ namespace DisplayMagicianConsole
             ApplyProfileResult result;
             try
             {
-                result = ProfileRepository.ApplyProfile(profile);
+                string settingsFileName = Path.Combine(ProfileRepository.AppDataPath, "Settings.json");
+                int stepDelayMs;
+                try
+                {
+                    stepDelayMs = ReadDisplayProfileStepDelayMs(settingsFileName);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is OverflowException || ex is DecoderFallbackException)
+                {
+                    Console.Error.WriteLine($"Program/ApplyProfileTask: Could not read the display profile step delay from {settingsFileName}: {ex.Message}");
+                    return ApplyProfileResult.Error;
+                }
+                result = ProfileRepository.ApplyProfile(profile, CancellationToken.None, stepDelayMs);
             }
             finally
             {

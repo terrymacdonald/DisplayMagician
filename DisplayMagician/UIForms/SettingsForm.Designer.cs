@@ -38,11 +38,12 @@ namespace DisplayMagician.UIForms
             label9 = new System.Windows.Forms.Label();
             nud_display_profile_wait = new System.Windows.Forms.NumericUpDown();
             label8 = new System.Windows.Forms.Label();
+            lbl_display_profile_step_delay = new System.Windows.Forms.Label();
+            nud_display_profile_step_delay = new System.Windows.Forms.NumericUpDown();
+            lbl_display_profile_step_delay_unit = new System.Windows.Forms.Label();
             label6 = new System.Windows.Forms.Label();
             cmb_notify_icon_double_click = new System.Windows.Forms.ComboBox();
             cb_wake_up_gpus = new System.Windows.Forms.CheckBox();
-            lbl_anonymous_metrics = new System.Windows.Forms.Label();
-            cb_share_anonymous_usage_metrics = new System.Windows.Forms.CheckBox();
             btn_context_menu_reinstall = new System.Windows.Forms.Button();
             cb_show_status_action = new System.Windows.Forms.CheckBox();
             cb_show_message_toasts = new System.Windows.Forms.CheckBox();
@@ -54,6 +55,8 @@ namespace DisplayMagician.UIForms
             label1 = new System.Windows.Forms.Label();
             cmb_loglevel = new System.Windows.Forms.ComboBox();
             cb_minimise_notification_area = new System.Windows.Forms.CheckBox();
+            lbl_anonymous_metrics = new System.Windows.Forms.Label();
+            cb_share_anonymous_usage_metrics = new System.Windows.Forms.CheckBox();
             gb_hotkeys = new System.Windows.Forms.GroupBox();
             lbl_hotkey_exit = new System.Windows.Forms.Label();
             btn_hotkey_exit = new System.Windows.Forms.Button();
@@ -76,6 +79,7 @@ namespace DisplayMagician.UIForms
             gb_general.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)nud_audio_device_wait).BeginInit();
             ((System.ComponentModel.ISupportInitialize)nud_display_profile_wait).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)nud_display_profile_step_delay).BeginInit();
             gb_hotkeys.SuspendLayout();
             gb_upgrades.SuspendLayout();
             gb_support.SuspendLayout();
@@ -107,6 +111,9 @@ namespace DisplayMagician.UIForms
             gb_general.Controls.Add(label9);
             gb_general.Controls.Add(nud_display_profile_wait);
             gb_general.Controls.Add(label8);
+            gb_general.Controls.Add(lbl_display_profile_step_delay);
+            gb_general.Controls.Add(nud_display_profile_step_delay);
+            gb_general.Controls.Add(lbl_display_profile_step_delay_unit);
             gb_general.Controls.Add(label6);
             gb_general.Controls.Add(cmb_notify_icon_double_click);
             gb_general.Controls.Add(cb_wake_up_gpus);
@@ -163,9 +170,9 @@ namespace DisplayMagician.UIForms
             label5.Size = new System.Drawing.Size(386, 16);
             label5.TabIndex = 0;
             label5.Text = "Max time to wait for audio device to appear (default 20 seconds):";
-            //
+            // 
             // label9
-            //
+            // 
             label9.AutoSize = true;
             label9.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             label9.ForeColor = System.Drawing.Color.Transparent;
@@ -175,34 +182,64 @@ namespace DisplayMagician.UIForms
             label9.Size = new System.Drawing.Size(59, 16);
             label9.TabIndex = 0;
             label9.Text = "seconds";
-            //
+            // 
             // nud_display_profile_wait
-            //
+            // 
             nud_display_profile_wait.Location = new System.Drawing.Point(429, 296);
             nud_display_profile_wait.Maximum = new decimal(new int[] { 120, 0, 0, 0 });
             nud_display_profile_wait.Minimum = new decimal(new int[] { 5, 0, 0, 0 });
             nud_display_profile_wait.Name = "nud_display_profile_wait";
             nud_display_profile_wait.Size = new System.Drawing.Size(60, 22);
             nud_display_profile_wait.TabIndex = 9;
-            //
+            nud_display_profile_wait.Value = new decimal(new int[] { 5, 0, 0, 0 });
+            // 
             // label8
-            //
+            // 
             label8.AutoSize = true;
             label8.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             label8.ForeColor = System.Drawing.Color.Transparent;
             label8.Location = new System.Drawing.Point(33, 298);
             label8.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             label8.Name = "label8";
-            label8.Size = new System.Drawing.Size(319, 16);
+            label8.Size = new System.Drawing.Size(361, 16);
             label8.TabIndex = 0;
             label8.Text = "Max display profile wait before recovery options (default 30):";
+            // 
+            // lbl_display_profile_step_delay
+            // 
+            lbl_display_profile_step_delay.AutoSize = true;
+            lbl_display_profile_step_delay.ForeColor = System.Drawing.Color.Transparent;
+            lbl_display_profile_step_delay.Location = new System.Drawing.Point(33, 330);
+            lbl_display_profile_step_delay.Name = "lbl_display_profile_step_delay";
+            lbl_display_profile_step_delay.Size = new System.Drawing.Size(337, 16);
+            lbl_display_profile_step_delay.TabIndex = 0;
+            lbl_display_profile_step_delay.Text = "Delay between display configuration steps (default 500):";
+            // 
+            // nud_display_profile_step_delay
+            // 
+            nud_display_profile_step_delay.Location = new System.Drawing.Point(429, 328);
+            nud_display_profile_step_delay.Maximum = new decimal(new int[] { 5000, 0, 0, 0 });
+            nud_display_profile_step_delay.Name = "nud_display_profile_step_delay";
+            nud_display_profile_step_delay.Size = new System.Drawing.Size(60, 22);
+            nud_display_profile_step_delay.TabIndex = 10;
+            nud_display_profile_step_delay.Value = new decimal(new int[] { 500, 0, 0, 0 });
+            // 
+            // lbl_display_profile_step_delay_unit
+            // 
+            lbl_display_profile_step_delay_unit.AutoSize = true;
+            lbl_display_profile_step_delay_unit.ForeColor = System.Drawing.Color.Transparent;
+            lbl_display_profile_step_delay_unit.Location = new System.Drawing.Point(492, 330);
+            lbl_display_profile_step_delay_unit.Name = "lbl_display_profile_step_delay_unit";
+            lbl_display_profile_step_delay_unit.Size = new System.Drawing.Size(25, 16);
+            lbl_display_profile_step_delay_unit.TabIndex = 0;
+            lbl_display_profile_step_delay_unit.Text = "ms";
             // 
             // label6
             // 
             label6.AutoSize = true;
             label6.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             label6.ForeColor = System.Drawing.Color.Transparent;
-            label6.Location = new System.Drawing.Point(32, 335);
+            label6.Location = new System.Drawing.Point(32, 361);
             label6.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             label6.Name = "label6";
             label6.Size = new System.Drawing.Size(308, 16);
@@ -213,7 +250,7 @@ namespace DisplayMagician.UIForms
             // 
             cmb_notify_icon_double_click.FormattingEnabled = true;
             cmb_notify_icon_double_click.ItemHeight = 16;
-            cmb_notify_icon_double_click.Location = new System.Drawing.Point(359, 332);
+            cmb_notify_icon_double_click.Location = new System.Drawing.Point(359, 358);
             cmb_notify_icon_double_click.Name = "cmb_notify_icon_double_click";
             cmb_notify_icon_double_click.Size = new System.Drawing.Size(226, 24);
             cmb_notify_icon_double_click.TabIndex = 49;
@@ -234,29 +271,6 @@ namespace DisplayMagician.UIForms
             cb_wake_up_gpus.TabIndex = 7;
             cb_wake_up_gpus.Text = "Keep GPUs awake to make laptops display changes reliable";
             cb_wake_up_gpus.UseVisualStyleBackColor = true;
-            // 
-            // lbl_anonymous_metrics
-            // 
-            lbl_anonymous_metrics.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
-            lbl_anonymous_metrics.ForeColor = System.Drawing.Color.White;
-            lbl_anonymous_metrics.Location = new System.Drawing.Point(49, 150);
-            lbl_anonymous_metrics.Name = "lbl_anonymous_metrics";
-            lbl_anonymous_metrics.Size = new System.Drawing.Size(553, 48);
-            lbl_anonymous_metrics.TabIndex = 51;
-            lbl_anonymous_metrics.Text = resources.GetString("lbl_anonymous_metrics.Text");
-            // 
-            // cb_share_anonymous_usage_metrics
-            // 
-            cb_share_anonymous_usage_metrics.AutoSize = true;
-            cb_share_anonymous_usage_metrics.Checked = true;
-            cb_share_anonymous_usage_metrics.CheckState = System.Windows.Forms.CheckState.Checked;
-            cb_share_anonymous_usage_metrics.ForeColor = System.Drawing.Color.White;
-            cb_share_anonymous_usage_metrics.Location = new System.Drawing.Point(30, 127);
-            cb_share_anonymous_usage_metrics.Name = "cb_share_anonymous_usage_metrics";
-            cb_share_anonymous_usage_metrics.Size = new System.Drawing.Size(222, 20);
-            cb_share_anonymous_usage_metrics.TabIndex = 50;
-            cb_share_anonymous_usage_metrics.Text = "Share anonymous usage metrics";
-            cb_share_anonymous_usage_metrics.UseVisualStyleBackColor = true;
             // 
             // btn_context_menu_reinstall
             // 
@@ -383,7 +397,7 @@ namespace DisplayMagician.UIForms
             label1.AutoSize = true;
             label1.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             label1.ForeColor = System.Drawing.Color.Transparent;
-            label1.Location = new System.Drawing.Point(32, 385);
+            label1.Location = new System.Drawing.Point(32, 395);
             label1.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             label1.Name = "label1";
             label1.Size = new System.Drawing.Size(136, 16);
@@ -395,7 +409,7 @@ namespace DisplayMagician.UIForms
             cmb_loglevel.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             cmb_loglevel.FormattingEnabled = true;
             cmb_loglevel.ItemHeight = 16;
-            cmb_loglevel.Location = new System.Drawing.Point(179, 382);
+            cmb_loglevel.Location = new System.Drawing.Point(179, 392);
             cmb_loglevel.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             cmb_loglevel.Name = "cmb_loglevel";
             cmb_loglevel.Size = new System.Drawing.Size(406, 24);
@@ -415,6 +429,29 @@ namespace DisplayMagician.UIForms
             cb_minimise_notification_area.TabIndex = 2;
             cb_minimise_notification_area.Text = "Start DisplayMagician minimised in notification area";
             cb_minimise_notification_area.UseVisualStyleBackColor = true;
+            // 
+            // lbl_anonymous_metrics
+            // 
+            lbl_anonymous_metrics.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
+            lbl_anonymous_metrics.ForeColor = System.Drawing.Color.White;
+            lbl_anonymous_metrics.Location = new System.Drawing.Point(49, 150);
+            lbl_anonymous_metrics.Name = "lbl_anonymous_metrics";
+            lbl_anonymous_metrics.Size = new System.Drawing.Size(553, 48);
+            lbl_anonymous_metrics.TabIndex = 51;
+            lbl_anonymous_metrics.Text = resources.GetString("lbl_anonymous_metrics.Text");
+            // 
+            // cb_share_anonymous_usage_metrics
+            // 
+            cb_share_anonymous_usage_metrics.AutoSize = true;
+            cb_share_anonymous_usage_metrics.Checked = true;
+            cb_share_anonymous_usage_metrics.CheckState = System.Windows.Forms.CheckState.Checked;
+            cb_share_anonymous_usage_metrics.ForeColor = System.Drawing.Color.White;
+            cb_share_anonymous_usage_metrics.Location = new System.Drawing.Point(30, 127);
+            cb_share_anonymous_usage_metrics.Name = "cb_share_anonymous_usage_metrics";
+            cb_share_anonymous_usage_metrics.Size = new System.Drawing.Size(222, 20);
+            cb_share_anonymous_usage_metrics.TabIndex = 50;
+            cb_share_anonymous_usage_metrics.Text = "Share anonymous usage metrics";
+            cb_share_anonymous_usage_metrics.UseVisualStyleBackColor = true;
             // 
             // gb_hotkeys
             // 
@@ -436,7 +473,7 @@ namespace DisplayMagician.UIForms
             gb_hotkeys.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             gb_hotkeys.Name = "gb_hotkeys";
             gb_hotkeys.Padding = new System.Windows.Forms.Padding(4, 3, 4, 3);
-            gb_hotkeys.Size = new System.Drawing.Size(803, 503);
+            gb_hotkeys.Size = new System.Drawing.Size(803, 535);
             gb_hotkeys.TabIndex = 0;
             gb_hotkeys.TabStop = false;
             gb_hotkeys.Text = "Hotkeys";
@@ -486,7 +523,7 @@ namespace DisplayMagician.UIForms
             lv_hotkeys.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             lv_hotkeys.Name = "lv_hotkeys";
             lv_hotkeys.ShowGroups = false;
-            lv_hotkeys.Size = new System.Drawing.Size(724, 238);
+            lv_hotkeys.Size = new System.Drawing.Size(724, 271);
             lv_hotkeys.TabIndex = 19;
             lv_hotkeys.UseCompatibleStateImageBehavior = false;
             lv_hotkeys.View = System.Windows.Forms.View.Details;
@@ -500,7 +537,7 @@ namespace DisplayMagician.UIForms
             btn_clear_all_hotkeys.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             btn_clear_all_hotkeys.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             btn_clear_all_hotkeys.ForeColor = System.Drawing.Color.White;
-            btn_clear_all_hotkeys.Location = new System.Drawing.Point(321, 437);
+            btn_clear_all_hotkeys.Location = new System.Drawing.Point(321, 469);
             btn_clear_all_hotkeys.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             btn_clear_all_hotkeys.Name = "btn_clear_all_hotkeys";
             btn_clear_all_hotkeys.Size = new System.Drawing.Size(148, 38);
@@ -713,7 +750,6 @@ namespace DisplayMagician.UIForms
             MinimizeBox = false;
             MinimumSize = new System.Drawing.Size(1544, 834);
             Name = "SettingsForm";
-            ShowIcon = true;
             SizeGripStyle = System.Windows.Forms.SizeGripStyle.Hide;
             StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             Text = "Settings";
@@ -724,6 +760,7 @@ namespace DisplayMagician.UIForms
             gb_general.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)nud_audio_device_wait).EndInit();
             ((System.ComponentModel.ISupportInitialize)nud_display_profile_wait).EndInit();
+            ((System.ComponentModel.ISupportInitialize)nud_display_profile_step_delay).EndInit();
             gb_hotkeys.ResumeLayout(false);
             gb_hotkeys.PerformLayout();
             gb_upgrades.ResumeLayout(false);
@@ -776,5 +813,8 @@ namespace DisplayMagician.UIForms
         private System.Windows.Forms.Label label9;
         private System.Windows.Forms.NumericUpDown nud_display_profile_wait;
         private System.Windows.Forms.Label label8;
+        private System.Windows.Forms.Label lbl_display_profile_step_delay;
+        private System.Windows.Forms.NumericUpDown nud_display_profile_step_delay;
+        private System.Windows.Forms.Label lbl_display_profile_step_delay_unit;
     }
 }

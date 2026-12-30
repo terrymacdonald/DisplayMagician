@@ -7,5 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\DisplayMagicianShared\DisplayMagicianShared.csproj" />
+    <ProjectReference Include="..\DisplayMagician\DisplayMagician.csproj" />
+    <ProjectReference Include="..\DisplayMagicianConsole\DisplayMagicianConsole.csproj" />
   </ItemGroup>
 </Project>

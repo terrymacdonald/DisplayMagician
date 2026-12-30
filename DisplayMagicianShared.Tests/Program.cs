@@ -1,6 +1,12 @@
 using System;
+using System.IO;
 using System.Reflection;
+using System.Windows.Forms;
+using DisplayMagician;
+using DisplayMagician.UIForms;
+using DisplayMagicianShared;
 using DisplayMagicianShared.AMD;
+using Newtonsoft.Json.Linq;
 
 internal static class Program
 {
@@ -24,8 +30,10 @@ internal static class Program
         return map;
     }
 
+    [STAThread]
     private static int Main()
     {
+        TestDisplayProfileStepDelay();
         AMD_SLSMAP_CONFIG saved = CreateMap();
         AMD_SLSMAP_CONFIG current = CreateMap();
         current.SLSMap.AdapterIndex = 99;
@@ -93,5 +101,78 @@ internal static class Program
         bool bezelMatch = (bool)add.Invoke(boxed, new object[] { new[] { mismatch }, native, matchingBezel });
         Check("bezel-compensated mode is detected", bezelMatch && ((AMD_SLS_CONFIG)boxed).SLSEnabledDisplayTargets.Count == 2);
         return _failures;
+    }
+
+    private static void TestDisplayProfileStepDelay()
+    {
+        using (SettingsForm form = new SettingsForm())
+        {
+            NumericUpDown control = (NumericUpDown)form.Controls.Find("nud_display_profile_step_delay", true)[0];
+            Control label = form.Controls.Find("lbl_display_profile_step_delay", true)[0];
+            Control units = form.Controls.Find("lbl_display_profile_step_delay_unit", true)[0];
+            Check("settings form exposes the step delay with the expected range and default",
+                control.Minimum == 0 && control.Maximum == 5000 && control.Value == 500);
+            Check("step delay controls do not overlap",
+                !label.Bounds.IntersectsWith(control.Bounds) && !units.Bounds.IntersectsWith(control.Bounds));
+        }
+
+        MethodInfo readSettings = typeof(ProgramSettings).GetMethod("ReadSettings", BindingFlags.Static | BindingFlags.NonPublic);
+        ProgramSettings defaults = (ProgramSettings)readSettings.Invoke(null, new object[] { "{\"SettingsFileVersion\":\"4\",\"Settings\":{}}" });
+        Check("older settings default the display step delay to 500 ms", defaults.DisplayProfileStepDelayMs == 500);
+
+        bool rejected = false;
+        try { defaults.DisplayProfileStepDelayMs = 5001; }
+        catch (ArgumentOutOfRangeException) { rejected = true; }
+        Check("out-of-range display step delay is rejected", rejected);
+
+        string file = Path.Combine(Path.GetTempPath(), $"DisplayMagician-step-delay-{Guid.NewGuid():N}.json");
+        string backup = file + ".v4-legacy.bak";
+        string previousSettingsFile = ProgramSettings._programSettingsStorageJsonFullFileName;
+        try
+        {
+            ProgramSettings._programSettingsStorageJsonFullFileName = file;
+            foreach (int value in new[] { 0, 5000 })
+            {
+                defaults.DisplayProfileStepDelayMs = value;
+                bool saved = defaults.SaveSettings();
+                ProgramSettings restored = ProgramSettings.LoadSettings();
+                Check($"display step delay {value} ms survives a settings save and load", saved && restored != null && restored.DisplayProfileStepDelayMs == value);
+            }
+
+            string original = "{\"SettingsFileVersion\":\"4\",\"Settings\":{\"ShowSplashScreen\":false,\"CustomSetting\":\"preserved\"}}";
+            File.WriteAllText(file, original);
+            JObject root = JObject.Parse(original);
+            Type migrator = typeof(ProgramSettings).Assembly.GetType("DisplayMagician.ConfigMigrationRunner");
+            MethodInfo migrate = migrator.GetMethod("MigratePreviousSettings", BindingFlags.Static | BindingFlags.NonPublic);
+            migrate.Invoke(null, new object[] { file, root, (JObject)root["Settings"] });
+            JObject migrated = JObject.Parse(File.ReadAllText(file));
+            Check("settings migration backs up and preserves existing settings",
+                File.ReadAllText(backup) == original && (string)migrated["SettingsFileVersion"] == "5"
+                && (bool)migrated["Settings"]["ShowSplashScreen"] == false
+                && (string)migrated["Settings"]["CustomSetting"] == "preserved"
+                && (int)migrated["Settings"]["DisplayProfileStepDelayMs"] == 500);
+
+            Type consoleProgram = Assembly.Load("DisplayMagicianConsole").GetType("DisplayMagicianConsole.Program");
+            MethodInfo readConsoleDelay = consoleProgram.GetMethod("ReadDisplayProfileStepDelayMs", BindingFlags.Static | BindingFlags.NonPublic);
+            Check("console reads migrated step delay", (int)readConsoleDelay.Invoke(null, new object[] { file }) == 500);
+            File.WriteAllText(file, "{\"Settings\":{}}");
+            Check("console defaults older settings to 500 ms", (int)readConsoleDelay.Invoke(null, new object[] { file }) == 500);
+            File.WriteAllText(file, "{\"Settings\":{\"DisplayProfileStepDelayMs\":0}}");
+            Check("console accepts zero step delay", (int)readConsoleDelay.Invoke(null, new object[] { file }) == 0);
+            File.WriteAllText(file, "{\"Settings\":{\"DisplayProfileStepDelayMs\":5000}}");
+            Check("console accepts maximum step delay", (int)readConsoleDelay.Invoke(null, new object[] { file }) == 5000);
+            File.WriteAllText(file, "{\"Settings\":{\"DisplayProfileStepDelayMs\":5001}}");
+            rejected = false;
+            try { readConsoleDelay.Invoke(null, new object[] { file }); }
+            catch (TargetInvocationException ex) when (ex.InnerException is InvalidDataException) { rejected = true; }
+            Check("console rejects out-of-range step delay", rejected);
+        }
+        finally
+        {
+            ProgramSettings._programSettingsStorageJsonFullFileName = previousSettingsFile;
+            if (File.Exists(file)) File.Delete(file);
+            if (File.Exists(backup)) File.Delete(backup);
+            if (File.Exists(file + ".bak")) File.Delete(file + ".bak");
+        }
     }
 }
