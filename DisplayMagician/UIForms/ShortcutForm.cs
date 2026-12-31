@@ -1717,7 +1717,7 @@ namespace DisplayMagician.UIForms
                     bool foundCurrentProfile = false;
                     foreach (ProfileItem profileToCheck in ProfileRepository.AllProfiles)
                     {
-                        if (profileToCheck.Equals(currentProfile))
+                        if (ProfileRepository.IsActiveProfile(profileToCheck))
                         {
                             chosenProfile = currentProfile;
                             foundCurrentProfile = true;
@@ -2086,7 +2086,7 @@ namespace DisplayMagician.UIForms
             // We also need to load the saved profile name to show the user
             lbl_profile_shown.Text = _profileToUse.Name;
 
-            if (_profileToUse.Equals(ProfileRepository.CurrentProfile))
+            if (ProfileRepository.IsActiveProfile(_profileToUse))
             {
                 lbl_profile_shown_subtitle.Text = Properties.Resources.CurrentProfile;
                 lbl_profile_shown_subtitle.Visible = true;

@@ -725,6 +725,9 @@ namespace DisplayMagicianShared.Intel
         public Dictionary<string, INTEL_DISPLAY_WITH_SETTINGS> Displays;  // Key is display ID
         public List<string> DisplayIdentifiers;
 
+        [Newtonsoft.Json.JsonIgnore]
+        internal HashSet<string> ReadFailures;
+
         public INTEL_DISPLAY_CONFIG()
         {
             IsInUse = false;
@@ -1299,6 +1302,7 @@ namespace DisplayMagicianShared.Intel
                                         if (size == 0)
                                         {
                                             SharedLogger.logger.Warn($"IntelLibrary/GetIntelDisplayConfig: No custom 3D payload is known for feature {featureType} on adapter {adapterNum}.");
+                                            (myDisplayConfig.ReadFailures ??= new()).Add(DriverSettingsComparison.IntelFeature(featureType));
                                             captureComplete = false;
                                             continue;
                                         }
@@ -1313,6 +1317,7 @@ namespace DisplayMagicianShared.Intel
                                     else
                                     {
                                         SharedLogger.logger.Warn($"IntelLibrary/GetIntelDisplayConfig: Could not capture supported 3D feature {featureType} for adapter {adapterNum}.");
+                                        (myDisplayConfig.ReadFailures ??= new()).Add(DriverSettingsComparison.IntelFeature(featureType));
                                         captureComplete = false;
                                     }
                                 }
@@ -1324,6 +1329,7 @@ namespace DisplayMagicianShared.Intel
                                 catch (Exception ex)
                                 {
                                     SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting 3D feature {featureType} for adapter {adapterNum}.");
+                                    (myDisplayConfig.ReadFailures ??= new()).Add(DriverSettingsComparison.IntelFeature(featureType));
                                     captureComplete = false;
                                 }
                             }
@@ -1337,11 +1343,13 @@ namespace DisplayMagicianShared.Intel
                     catch (IGCLException ex)
                     {
                         SharedLogger.logger.Warn(ex, $"IntelLibrary/GetIntelDisplayConfig: IGCLException getting 3D capabilities for adapter {adapterNum}, skipping.");
+                        (myDisplayConfig.ReadFailures ??= new()).Add("3D settings");
                         captureComplete = false;
                     }
                     catch (Exception ex)
                     {
                         SharedLogger.logger.Warn(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting 3D capabilities for adapter {adapterNum}, skipping.");
+                        (myDisplayConfig.ReadFailures ??= new()).Add("3D settings");
                         captureComplete = false;
                     }
 
@@ -1366,6 +1374,7 @@ namespace DisplayMagicianShared.Intel
                                 feature.FeatureType == ctl_video_processing_feature_t.CTL_VIDEO_PROCESSING_FEATURE_STANDARD_COLOR_CORRECTION))
                             {
                                 SharedLogger.logger.Warn($"IntelLibrary/GetIntelDisplayConfig: Could not capture supported standard colour correction for adapter {adapterNum}.");
+                                (myDisplayConfig.ReadFailures ??= new()).Add("colour correction");
                                 captureComplete = false;
                             }
                             // Query only driver-reported features, using each feature's reported value type.
@@ -1387,12 +1396,14 @@ namespace DisplayMagicianShared.Intel
                                     else
                                     {
                                         SharedLogger.logger.Warn($"IntelLibrary/GetIntelDisplayConfig: Could not capture supported video processing feature {mediaFeature.FeatureType} for adapter {adapterNum}.");
+                                        (myDisplayConfig.ReadFailures ??= new()).Add(DriverSettingsComparison.IntelFeature(mediaFeature.FeatureType));
                                         captureComplete = false;
                                     }
                                 }
                                 catch (Exception ex)
                                 {
                                     SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting video processing feature {mediaFeature.FeatureType} for adapter {adapterNum}.");
+                                    (myDisplayConfig.ReadFailures ??= new()).Add(DriverSettingsComparison.IntelFeature(mediaFeature.FeatureType));
                                     captureComplete = false;
                                 }
                             }
@@ -1406,11 +1417,13 @@ namespace DisplayMagicianShared.Intel
                     catch (IGCLException ex)
                     {
                         SharedLogger.logger.Warn(ex, $"IntelLibrary/GetIntelDisplayConfig: IGCLException getting video processing capabilities for adapter {adapterNum}, skipping.");
+                        (myDisplayConfig.ReadFailures ??= new()).Add("video processing");
                         captureComplete = false;
                     }
                     catch (Exception ex)
                     {
                         SharedLogger.logger.Warn(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting video processing capabilities for adapter {adapterNum}, skipping.");
+                        (myDisplayConfig.ReadFailures ??= new()).Add("video processing");
                         captureComplete = false;
                     }
 
@@ -1437,6 +1450,7 @@ namespace DisplayMagicianShared.Intel
                         catch (Exception ex)
                         {
                             SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting display properties for display {display.Name} on adapter {adapterNum}. Skipping display.");
+                            (myDisplayConfig.ReadFailures ??= new()).Add("display properties");
                             captureComplete = false;
                             continue;
                         }
@@ -1489,6 +1503,7 @@ namespace DisplayMagicianShared.Intel
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("display settings");
                             SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting display settings for display {logDisplayId} on adapter {adapterNum}.");
                         }
 
@@ -1522,6 +1537,7 @@ namespace DisplayMagicianShared.Intel
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("pixel transformation");
                             SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting pixel transformation settings for display {logDisplayId} on adapter {adapterNum}.");
                         }
 
@@ -1609,6 +1625,7 @@ namespace DisplayMagicianShared.Intel
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("integer scaling");
                             SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting retro scaling settings for display {logDisplayId} on adapter {adapterNum}.");
                         }
 
@@ -1636,6 +1653,7 @@ namespace DisplayMagicianShared.Intel
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("GPU scaling");
                             SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting scaling settings for display {logDisplayId} on adapter {adapterNum}.");
                         }
 
@@ -1660,6 +1678,7 @@ namespace DisplayMagicianShared.Intel
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("image sharpening");
                                 SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting image sharpening settings for display {logDisplayId} on adapter {adapterNum}.");
                             }
                         }
@@ -1690,6 +1709,7 @@ namespace DisplayMagicianShared.Intel
                                     if (unknownFeatures != 0)
                                     {
                                         SharedLogger.logger.Warn($"IntelLibrary/GetIntelDisplayConfig: Power feature mask 0x{unknownFeatures:X} is not handled for display {logDisplayId}.");
+                                        (myDisplayConfig.ReadFailures ??= new()).Add("power optimisation");
                                         captureComplete = false;
                                     }
                                     var plans = new[]
@@ -1737,12 +1757,14 @@ namespace DisplayMagicianShared.Intel
                                             catch (IGCLException ex)
                                             {
                                                 SharedLogger.logger.Warn(ex, $"IntelLibrary/GetIntelDisplayConfig: Could not capture power feature {feature}, plan {plan}, source {source} for display {logDisplayId}.");
+                                                (myDisplayConfig.ReadFailures ??= new()).Add("power optimisation");
                                                 captureComplete = false;
                                             }
                                         }
                                         if (capturedCount == 0)
                                         {
                                             SharedLogger.logger.Warn($"IntelLibrary/GetIntelDisplayConfig: No settings captured for supported power feature {feature} on display {logDisplayId}.");
+                                            (myDisplayConfig.ReadFailures ??= new()).Add("power optimisation");
                                             captureComplete = false;
                                         }
                                     }
@@ -1753,6 +1775,7 @@ namespace DisplayMagicianShared.Intel
                         catch (Exception ex)
                         {
                             SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting power optimization settings for display {logDisplayId} on adapter {adapterNum}.");
+                            (myDisplayConfig.ReadFailures ??= new()).Add("power optimisation");
                             captureComplete = false;
                         }
 
@@ -1768,6 +1791,7 @@ namespace DisplayMagicianShared.Intel
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("brightness");
                             SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting brightness settings for display {logDisplayId} on adapter {adapterNum}.");
                         }
 
@@ -1786,6 +1810,7 @@ namespace DisplayMagicianShared.Intel
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("adaptive contrast");
                             SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting LACE config for display {logDisplayId} on adapter {adapterNum}.");
                         }
 
@@ -1804,6 +1829,7 @@ namespace DisplayMagicianShared.Intel
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("panel self refresh");
                             SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting Software PSR settings for display {logDisplayId} on adapter {adapterNum}.");
                         }
 
@@ -1830,6 +1856,7 @@ namespace DisplayMagicianShared.Intel
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("Arc Sync");
                                 SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting Intel Arc Sync settings for display {logDisplayId} on adapter {adapterNum}.");
                             }
                         }
@@ -1866,6 +1893,7 @@ namespace DisplayMagicianShared.Intel
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("wire format");
                                 SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting wire format settings for display {logDisplayId} on adapter {adapterNum}.");
                             }
                         }
@@ -1887,6 +1915,7 @@ namespace DisplayMagicianShared.Intel
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("dynamic contrast");
                                 SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting dynamic contrast enhancement settings for display {logDisplayId} on adapter {adapterNum}.");
                             }
                         }
@@ -1908,6 +1937,7 @@ namespace DisplayMagicianShared.Intel
                         catch (Exception ex)
                         {
                             SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting custom modes for display {logDisplayId} on adapter {adapterNum}.");
+                            (myDisplayConfig.ReadFailures ??= new()).Add("custom modes");
                             captureComplete = false;
                         }
 
@@ -2292,6 +2322,7 @@ namespace DisplayMagicianShared.Intel
             {
                 SharedLogger.logger.Trace($"IntelLibrary/SetActiveConfigOverride: Applying display settings stored in the display configuration");
                 var currentDisplayConfig = GetIntelDisplayConfig();
+                new DriverSettingsComparison().Compare(ref displayConfig, ref currentDisplayConfig);
 
                 var adapters = _igclApiHelper.EnumerateAdapters();
                 if (adapters == null || adapters.Count == 0)
@@ -3166,7 +3197,11 @@ namespace DisplayMagicianShared.Intel
         public bool IsActiveConfig(INTEL_DISPLAY_CONFIG displayConfig)
         {
             SharedLogger.logger.Trace($"IntelLibrary/IsActiveConfig: Checking whether the display configuration is already being used.");
-            if (displayConfig.Equals(_activeDisplayConfig))
+            if (!_activeDisplayConfig.HasValue)
+                return false;
+            var live = _activeDisplayConfig.Value;
+            new DriverSettingsComparison().Compare(ref displayConfig, ref live);
+            if (displayConfig.Equals(live))
             {
                 SharedLogger.logger.Trace($"IntelLibrary/IsActiveConfig: The display configuration is already being used");
                 return true;

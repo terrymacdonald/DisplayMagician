@@ -1904,6 +1904,9 @@ namespace DisplayMagicianShared.AMD
         public List<string> DisplayIdentifiers;
         public Dictionary<string, AMD_GPU_WITH_SETTINGS> GPUs;
 
+        [Newtonsoft.Json.JsonIgnore]
+        internal HashSet<string> ReadFailures;
+
         public AMD_DISPLAY_CONFIG()
         {
             IsInUse = false;
@@ -2635,6 +2638,7 @@ namespace DisplayMagicianShared.AMD
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("gamut");
                                 SharedLogger.logger.Error(ex, $"AMDLibrary/GetAMDDisplayConfig: Exception getting Gamut info for display {display.UniqueId}.");
                             }
                         }
@@ -2648,6 +2652,7 @@ namespace DisplayMagicianShared.AMD
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("connectivity");
                                 SharedLogger.logger.Error(ex, $"AMDLibrary/GetAMDDisplayConfig: Exception getting Connectivity Experience for display {display.UniqueId}.");
                             }
                         }
@@ -2661,6 +2666,7 @@ namespace DisplayMagicianShared.AMD
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("3D LUT");
                                 SharedLogger.logger.Error(ex, $"AMDLibrary/GetAMDDisplayConfig: Exception getting 3DLUT settings for display {display.UniqueId}.");
                             }
                         }
@@ -2678,6 +2684,7 @@ namespace DisplayMagicianShared.AMD
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("colour depth");
                                 SharedLogger.logger.Error(ex, $"AMDLibrary/GetAMDDisplayConfig: Exception getting Color Depth for display {display.UniqueId}.");
                             }
                         }
@@ -2691,6 +2698,7 @@ namespace DisplayMagicianShared.AMD
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("FreeSync");
                                 SharedLogger.logger.Error(ex, $"AMDLibrary/GetAMDDisplayConfig: Exception getting FreeSync state for display {display.UniqueId}.");
                             }
                         }
@@ -2704,6 +2712,7 @@ namespace DisplayMagicianShared.AMD
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("FreeSync colour accuracy");
                                 SharedLogger.logger.Error(ex, $"AMDLibrary/GetAMDDisplayConfig: Exception getting FreeSync Color Accuracy state for display {display.UniqueId}.");
                             }
                         }
@@ -2717,6 +2726,7 @@ namespace DisplayMagicianShared.AMD
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("dynamic refresh rate");
                                 SharedLogger.logger.Error(ex, $"AMDLibrary/GetAMDDisplayConfig: Exception getting Dynamic Refresh Rate Control state for display {display.UniqueId}.");
                             }
                         }
@@ -2739,6 +2749,7 @@ namespace DisplayMagicianShared.AMD
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("pixel format");
                                 SharedLogger.logger.Error(ex, $"AMDLibrary/GetAMDDisplayConfig: Exception getting Pixel Format for display {display.UniqueId}.");
                             }
                         }                        
@@ -2758,6 +2769,7 @@ namespace DisplayMagicianShared.AMD
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("HDCP");
                                 SharedLogger.logger.Error(ex, $"AMDLibrary/GetAMDDisplayConfig: Exception getting HDCP state for display {display.UniqueId}.");
                             }
                         }
@@ -3324,6 +3336,7 @@ namespace DisplayMagicianShared.AMD
             }
             catch (Exception ex)
             {
+                (myDisplayConfig.ReadFailures ??= new()).Add("3D settings");
                 SharedLogger.logger.Warn(ex, "AMDLibrary/GetAMDDisplayConfig: Failed to read per-GPU 3D settings via ADLX.");
             }
 
@@ -3369,6 +3382,7 @@ namespace DisplayMagicianShared.AMD
             }
             catch (Exception ex)
             {
+                (myDisplayConfig.ReadFailures ??= new()).Add("multimedia");
                 SharedLogger.logger.Warn(ex, "AMDLibrary/GetAMDDisplayConfig: Failed to read per-GPU multimedia settings via ADLX.");
             }
 
@@ -3409,6 +3423,7 @@ namespace DisplayMagicianShared.AMD
             }
             catch (Exception ex)
             {
+                (myDisplayConfig.ReadFailures ??= new()).Add("power tuning");
                 SharedLogger.logger.Warn(ex, "AMDLibrary/GetAMDDisplayConfig: Failed to read per-GPU power tuning settings via ADLX.");
             }
 
@@ -3951,6 +3966,11 @@ namespace DisplayMagicianShared.AMD
         {
             if (_initialised)
             {
+                if (!UpdateActiveConfig())
+                    return false;
+                var current = ActiveDisplayConfig;
+                new DriverSettingsComparison().Compare(ref displayConfig, ref current);
+
                 // Get the current list of all displays available on the system
                 var displaysList = _adlxSystem.EnumerateDisplays().ToList();
                 if (displaysList.Count == 0)
@@ -3972,7 +3992,7 @@ namespace DisplayMagicianShared.AMD
                     {
                         // Color depth
                         var currentColorDepth = display.GetColorDepthState();
-                        if (currentColorDepth.supported)
+                        if (stored.IsSupportedColorDepth && currentColorDepth.supported)
                         {
                             SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: ColorDepth is supported for display {display.UniqueId}.");
                             if (currentColorDepth.current != stored.ColorDepth)
@@ -3995,7 +4015,7 @@ namespace DisplayMagicianShared.AMD
 
                         // Custom color (includes support flags inside AMD_CUSTOM_COLOR_INFO)
                         var currentCustomColor = new AMD_CUSTOM_COLOR_INFO(display.GetCustomColor());
-                        if (!currentCustomColor.Equals(stored.CustomColorInfo))
+                        if (stored.CustomColorInfo.IsSupported && currentCustomColor.IsSupported && !currentCustomColor.Equals(stored.CustomColorInfo))
                         {
                             SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: CustomColor differs for display {display.UniqueId}, applying stored values.");
                             if (!display.TryApplyCustomColor(stored.CustomColorInfo.ToCustomColorDto()))
@@ -4106,7 +4126,7 @@ namespace DisplayMagicianShared.AMD
 
                         // FreeSync
                         var currentFreeSync = display.GetFreeSyncState();
-                        if (currentFreeSync.supported)
+                        if (stored.IsSupportedFreeSync && currentFreeSync.supported)
                         {
                             SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: FreeSync supported for display {display.UniqueId}.");
                             if (currentFreeSync.enabled != stored.IsEnabledFreeSync)
@@ -4129,7 +4149,7 @@ namespace DisplayMagicianShared.AMD
 
                         // FreeSync Color Accuracy
                         var currentFsColorAcc = display.GetFreeSyncColorAccuracyState();
-                        if (currentFsColorAcc.supported)
+                        if (stored.IsSupportedFreeSyncColorAccuracy && currentFsColorAcc.supported)
                         {
                             SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: FreeSync Color Accuracy supported for display {display.UniqueId}.");
                             if (currentFsColorAcc.enabled != stored.IsEnabledFreeSyncColorAccuracy)
@@ -4152,7 +4172,7 @@ namespace DisplayMagicianShared.AMD
 
                         // Dynamic Refresh Rate Control
                         var currentDrrc = display.GetDynamicRefreshRateControlState();
-                        if (currentDrrc.supported)
+                        if (stored.IsSupportedDynamicRefreshRateControl && currentDrrc.supported)
                         {
                             SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: DRRC supported for display {display.UniqueId}.");
                             if (currentDrrc.enabled != stored.IsEnabledDynamicRefreshRateControl)
@@ -4175,7 +4195,7 @@ namespace DisplayMagicianShared.AMD
 
                         // Display blanking
                         var currentBlanking = display.GetDisplayBlankingState();
-                        if (currentBlanking.supported)
+                        if (stored.IsSupportedDisplayBlanking && currentBlanking.supported)
                         {
                             SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: Display blanking supported for display {display.UniqueId}.");
                             if (currentBlanking.blanked != stored.IsEnabledDisplayBlanking)
@@ -4198,7 +4218,7 @@ namespace DisplayMagicianShared.AMD
 
                         // GPU scaling
                         var currentGpuScaling = display.GetGpuScalingState();
-                        if (currentGpuScaling.supported)
+                        if (stored.IsSupportedGPUScaling && currentGpuScaling.supported)
                         {
                             SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: GPU scaling supported for display {display.UniqueId}.");
                             if (currentGpuScaling.enabled != stored.IsEnabledGPUScaling)
@@ -4221,7 +4241,7 @@ namespace DisplayMagicianShared.AMD
 
                         // Integer scaling
                         var currentIntScaling = display.GetIntegerScalingState();
-                        if (currentIntScaling.supported)
+                        if (stored.IsSupportedIntegerScaling && currentIntScaling.supported)
                         {
                             SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: Integer scaling supported for display {display.UniqueId}.");
                             if (currentIntScaling.enabled != stored.IsEnabledIntegerScaling)
@@ -4244,7 +4264,7 @@ namespace DisplayMagicianShared.AMD
 
                         // Pixel format
                         var currentPixelFormat = display.GetPixelFormatState();
-                        if (currentPixelFormat.supported)
+                        if (stored.IsSupportedPixelFormat && currentPixelFormat.supported)
                         {
                             SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: Pixel format supported for display {display.UniqueId}.");
                             if (currentPixelFormat.current != stored.CurrentPixelFormat)
@@ -4267,7 +4287,7 @@ namespace DisplayMagicianShared.AMD
 
                         // Scaling mode
                         var currentScalingMode = display.GetScalingMode();
-                        if (currentScalingMode.supported)
+                        if (stored.IsSupportedScalingMode && currentScalingMode.supported)
                         {
                             SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: Scaling mode supported for display {display.UniqueId}.");
                             if (currentScalingMode.mode != stored.CurrentScalingMode)
@@ -4290,7 +4310,7 @@ namespace DisplayMagicianShared.AMD
 
                         // Virtual Super Resolution
                         var currentVsr = display.GetVirtualSuperResolutionState();
-                        if (currentVsr.supported)
+                        if (stored.IsSupportedVSR && currentVsr.supported)
                         {
                             SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: VSR supported for display {display.UniqueId}.");
                             if (currentVsr.enabled != stored.IsEnabledVSR)
@@ -4313,7 +4333,7 @@ namespace DisplayMagicianShared.AMD
 
                         // HDCP
                         var currentHdcp = display.GetHdcpState();
-                        if (currentHdcp.supported)
+                        if (stored.IsSupportedHDCP && currentHdcp.supported)
                         {
                             SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: HDCP supported for display {display.UniqueId}.");
                             if (currentHdcp.enabled != stored.IsEnabledHDCP)
@@ -4336,7 +4356,7 @@ namespace DisplayMagicianShared.AMD
 
                         // VariBright
                         var currentVariBright = display.GetVariBrightState();
-                        if (currentVariBright.supported)
+                        if (stored.IsSupportedVariBright && currentVariBright.supported)
                         {
                             SharedLogger.logger.Trace($"AMDLibrary/SetActiveConfigOverride: VariBright supported for display {display.UniqueId}.");
                             if (currentVariBright.enabled != stored.IsEnabledVariBright || currentVariBright.mode != stored.VariBrightMode)
@@ -4566,7 +4586,11 @@ namespace DisplayMagicianShared.AMD
 
             // Check whether the display config is in use now
             SharedLogger.logger.Trace($"AMDLibrary/IsActiveConfig: Checking whether the display configuration is already being used.");
-            if (displayConfig.Equals(_activeDisplayConfig))
+            if (!_activeDisplayConfig.HasValue)
+                return false;
+            var live = _activeDisplayConfig.Value;
+            new DriverSettingsComparison().Compare(ref displayConfig, ref live);
+            if (displayConfig.Equals(live))
             {
                 SharedLogger.logger.Trace($"AMDLibrary/IsActiveConfig: The display configuration is already being used (supplied displayConfig Equals currentWindowsDisplayConfig)");
                 return true;

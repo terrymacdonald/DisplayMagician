@@ -522,7 +522,20 @@ namespace DisplayMagician.UIForms
                 _selectedProfile.IntelDisplayConfig.HasMissingLaceTable();
             bool intelRefreshNeeded = intelSettingsNotCaptured || intelLaceTableMissing;
 
-            p_profile_advisory.Visible = isSavedProfile && (profileHasErrors || undetectedDisplays.Count > 0 || intelRefreshNeeded);
+            // Refresh before building the advisory so it describes the same capture as the active badge.
+            if (isSavedProfile && !profileHasErrors && ProfileRepository.IsActiveProfile(_selectedProfile))
+            {
+                bool currentLayoutFresh = refreshedProfile != null && !ProfileRepository.UserChangingProfiles
+                    && ReferenceEquals(refreshedProfile, ProfileRepository.GetActiveProfile());
+                confirmedActive = currentLayoutFresh
+                    ? ProfileRepository.IsActiveProfileWithWallpaper(_selectedProfile)
+                    : ProfileRepository.RecheckIsActiveProfile(_selectedProfile);
+            }
+            List<string> driverWarnings = isSavedProfile && !profileHasErrors
+                ? ProfileRepository.GetDriverSettingsAdvisories(_selectedProfile)
+                : new List<string>();
+
+            p_profile_advisory.Visible = isSavedProfile && (profileHasErrors || undetectedDisplays.Count > 0 || intelRefreshNeeded || driverWarnings.Count > 0);
             if (profileHasErrors)
             {
                 p_profile_advisory.BackColor = Color.Firebrick;
@@ -531,14 +544,14 @@ namespace DisplayMagician.UIForms
                 lbl_profile_advisory_title.Text = Properties.Resources.ProfileCannotApply;
                 lbl_profile_advisory.Text = $"{profileErrorMessage}{Environment.NewLine}Please update or recreate the profile.";
             }
-            else if (undetectedDisplays.Count > 0 || intelRefreshNeeded)
+            else if (undetectedDisplays.Count > 0 || intelRefreshNeeded || driverWarnings.Count > 0)
             {
                 p_profile_advisory.BackColor = Color.FromArgb(255, 193, 7);
                 lbl_profile_advisory.ForeColor = Color.Black;
                 lbl_profile_advisory_title.ForeColor = Color.Black;
                 lbl_profile_advisory_title.Text = undetectedDisplays.Count > 0
                     ? Properties.Resources.ProfileMayNotApply
-                    : "Intel settings need updating";
+                    : driverWarnings.Count > 0 ? "Graphics driver settings need attention" : "Intel settings need updating";
                 List<string> warnings = new List<string>();
                 if (undetectedDisplays.Count > 0)
                     warnings.Add($"• {String.Join(Environment.NewLine + "• ", undetectedDisplays)}{Environment.NewLine}You may still apply the profile but it may not apply as expected.");
@@ -551,6 +564,7 @@ namespace DisplayMagician.UIForms
                         missingSettings.Add("The Intel adaptive contrast (LACE) brightness table was not captured.");
                     warnings.Add($"{String.Join(" ", missingSettings)} You can still apply this profile, but those settings may not be restored. Apply the profile, check your settings, then select Update. Update captures the current display layout and wallpaper.");
                 }
+                warnings.AddRange(driverWarnings);
                 lbl_profile_advisory.Text = String.Join(Environment.NewLine + Environment.NewLine, warnings);
             }
 
@@ -572,15 +586,8 @@ namespace DisplayMagician.UIForms
                 }
                 else
                 {
-                    // Use the cached active profile first. Only query the display APIs when the cache
-                    // says this profile is already active, because that is the only case where we hide Apply.
-                    bool currentLayoutFresh = refreshedProfile != null && !ProfileRepository.UserChangingProfiles
-                        && ReferenceEquals(refreshedProfile, ProfileRepository.GetActiveProfile());
-                    if (ProfileRepository.IsActiveProfile(_selectedProfile) && (currentLayoutFresh
-                        ? ProfileRepository.IsActiveProfileWithWallpaper(_selectedProfile)
-                        : ProfileRepository.RecheckIsActiveProfile(_selectedProfile)))
+                    if (confirmedActive)
                     {
-                        confirmedActive = true;
                         btn_apply.Visible = false;
                         lbl_profile_shown_subtitle.Text = Properties.Resources.CurrentProfile;
                         lbl_profile_shown_subtitle.Visible = true;

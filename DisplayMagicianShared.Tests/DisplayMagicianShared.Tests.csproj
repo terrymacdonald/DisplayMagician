@@ -7,6 +7,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\DisplayMagicianShared\DisplayMagicianShared.csproj" />
+    <Reference Include="IGCLWrapper" HintPath="..\DisplayMagicianShared\DLL\IGCLWrapper.dll" />
+    <Reference Include="NVAPIWrapper" HintPath="..\DisplayMagicianShared\DLL\NVAPIWrapper.dll" />
+    <Reference Include="ADLXWrapper" HintPath="..\DisplayMagicianShared\DLL\ADLXWrapper.dll" />
     <ProjectReference Include="..\DisplayMagician\DisplayMagician.csproj" />
     <ProjectReference Include="..\DisplayMagicianConsole\DisplayMagicianConsole.csproj" />
   </ItemGroup>

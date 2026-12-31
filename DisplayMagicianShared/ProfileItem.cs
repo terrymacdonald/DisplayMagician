@@ -267,10 +267,7 @@ namespace DisplayMagicianShared
             get
             {
                 
-                if (this.Equals(ProfileRepository.CurrentProfile))
-                    return true;
-                else
-                    return false;
+                return ProfileRepository.IsActiveProfile(this);
 
             }
         }
@@ -2515,7 +2512,7 @@ namespace DisplayMagicianShared
         internal bool MatchesAppliedLayout(ProfileItem actual, out string validationError)
         {
             validationError = null;
-            if (Equals(actual))
+            if (MatchesCurrentLayout(actual))
                 return true;
             if (!WindowsDisplayConfig.MatchesVerifiedLayout(actual.WindowsDisplayConfig))
             {
@@ -2537,18 +2534,31 @@ namespace DisplayMagicianShared
             return true;
         }
 
-        internal bool MatchesLegacyIntelLayout(ProfileItem actual)
+        public bool MatchesCurrentLayout(ProfileItem actual) => MatchesCurrentLayout(actual, out _);
+
+        internal bool MatchesCurrentLayout(ProfileItem actual, out bool unverified)
         {
-            if (actual == null || !IntelDisplayConfig.IsInUse || IntelDisplayConfig.SettingsCaptureVersion != 0)
+            unverified = false;
+            if (actual == null)
                 return false;
-            ProfileItem expectedCopy = (ProfileItem)MemberwiseClone();
-            ProfileItem actualCopy = (ProfileItem)actual.MemberwiseClone();
-            INTEL_DISPLAY_CONFIG expectedIntel = expectedCopy.IntelDisplayConfig;
-            INTEL_DISPLAY_CONFIG actualIntel = actualCopy.IntelDisplayConfig;
-            ProjectLegacyIntelReadback(ref expectedIntel, ref actualIntel);
-            expectedCopy.IntelDisplayConfig = expectedIntel;
-            actualCopy.IntelDisplayConfig = actualIntel;
-            return expectedCopy.Equals(actualCopy);
+            if (actual._intelDisplayConfig.ReadFailures == null && actual._amdDisplayConfig.ReadFailures == null
+                && actual._nvidiaDisplayConfig.ReadFailures == null && Equals(actual))
+                return true;
+
+            unverified = CompareDriverSettings(actual, out ProfileItem saved, out ProfileItem live).Unverified;
+            ProjectLegacyIntelReadback(ref saved._intelDisplayConfig, ref live._intelDisplayConfig);
+            return saved.Equals(live);
+        }
+
+        internal DriverSettingsComparison CompareDriverSettings(ProfileItem actual, out ProfileItem saved, out ProfileItem live)
+        {
+            saved = (ProfileItem)MemberwiseClone();
+            live = (ProfileItem)actual.MemberwiseClone();
+            DriverSettingsComparison comparison = new();
+            comparison.Compare(ref saved._intelDisplayConfig, ref live._intelDisplayConfig);
+            comparison.Compare(ref saved._nvidiaDisplayConfig, ref live._nvidiaDisplayConfig);
+            comparison.Compare(ref saved._amdDisplayConfig, ref live._amdDisplayConfig);
+            return comparison;
         }
 
         private static void ProjectLegacyIntelReadback(ref INTEL_DISPLAY_CONFIG expected, ref INTEL_DISPLAY_CONFIG actual)

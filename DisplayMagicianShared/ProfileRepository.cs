@@ -83,6 +83,16 @@ namespace DisplayMagicianShared
         private static string _loadedProfileJson;
         private static (DateTime LastWriteUtc, long Length)? _loadedProfileFileStamp;
         private static ProfileItem _currentProfile;
+        // The active profile can be a saved item. Preserve the readback for capability advisories.
+        private static ProfileItem _liveProfile;
+
+        public static List<string> GetDriverSettingsAdvisories(ProfileItem saved)
+        {
+            ProfileItem live = _liveProfile;
+            if (saved == null || live == null)
+                return new List<string>();
+            return saved.CompareDriverSettings(live, out _, out _).Describe();
+        }
         private static List<string> _connectedDisplayIdentifiers = new List<string>();
 
         private static volatile bool _userChangingProfiles = false;
@@ -163,6 +173,7 @@ namespace DisplayMagicianShared
             {
                 if (value is ProfileItem)
                 {
+                    _liveProfile = value;
                     _currentProfile = value;
                     // And if we have the _originalBitmap we can also save the Bitmap overlay, but only if the ProfileToUse is set
                     //if (_originalBitmap is Bitmap)
@@ -424,7 +435,7 @@ namespace DisplayMagicianShared
 
             foreach (ProfileItem testProfile in _allProfiles)
             {
-                if (testProfile.Equals(_currentProfile) || testProfile.MatchesLegacyIntelLayout(_currentProfile))
+                if (testProfile.MatchesCurrentLayout(_liveProfile ?? _currentProfile))
                 {
                     SharedLogger.logger.Debug($"ProfileRepository/ContainsProfile: Our profile repository does contain a profile called {testProfile.Name}");
                     savedProfileName = testProfile.Name;
@@ -617,13 +628,16 @@ namespace DisplayMagicianShared
                 : profile.CreateProfileFromCurrentDisplaySettings(captureWallpaper: false);
             if (!captured)
             {
+                _liveProfile = null;
                 _currentProfile ??= profile;
                 return false;
             }
 
+            _liveProfile = profile;
             if (_profilesLoaded)
             {
-                ProfileItem saved = AllProfiles.FirstOrDefault(loaded => loaded.Equals(profile));
+                ProfileItem saved = AllProfiles.FirstOrDefault(loaded => loaded.Equals(profile))
+                    ?? AllProfiles.FirstOrDefault(loaded => loaded.MatchesCurrentLayout(profile));
                 if (saved != null)
                 {
                     _currentProfile = saved;
@@ -687,7 +701,7 @@ namespace DisplayMagicianShared
                 return false;
             }
 
-            if (profile.Equals(_currentProfile) || profile.MatchesLegacyIntelLayout(_currentProfile))
+            if (profile.MatchesCurrentLayout(_liveProfile ?? _currentProfile))
             {
                 SharedLogger.logger.Debug($"ProfileRepository/IsActiveProfile: The profile {profile.Name} is the currently active profile.");
                 return true;
@@ -1566,18 +1580,22 @@ namespace DisplayMagicianShared
                     rollbackProfile = current;
                 }
             }
-            bool changeLayout = !captured || !profile.Equals(current);
+            bool unverified = false;
+            bool changeLayout = !captured || !profile.MatchesCurrentLayout(current, out unverified);
             bool changeWallpaper = !captured || !Wallpaper.Matches(profile.WallpaperConfiguration, current.WallpaperConfiguration);
             if (cancellationToken.IsCancellationRequested)
                 return ApplyProfileResult.Cancelled;
             if (!changeLayout && !changeWallpaper)
             {
                 SharedLogger.logger.Info($"ProfileRepository/ApplyRequestedProfileCore: Profile '{profile.Name}' is already active.");
-                return ApplyProfileResult.Successful;
+                return unverified ? ApplyProfileResult.VendorVerificationIncomplete : ApplyProfileResult.Successful;
             }
 
             applicationStarted = true;
-            return apply(profile, cancellationToken, changeLayout, applyWallpaper, delayInMs);
+            ApplyProfileResult result = apply(profile, cancellationToken, changeLayout, applyWallpaper, delayInMs);
+            if (!changeLayout && unverified && result == ApplyProfileResult.Successful)
+                return ApplyProfileResult.VendorVerificationIncomplete;
+            return result;
         }
 
         private static ApplyProfileResult ApplyProfileCore(ProfileItem profile, CancellationToken cancellationToken, bool applyLayout, bool applyWallpaper, int delayInMs)
@@ -1670,15 +1688,18 @@ namespace DisplayMagicianShared
                             continue;
                         }
 
+                        DriverSettingsComparison settings = profile.CompareDriverSettings(actual, out ProfileItem expected, out ProfileItem observed);
                         if (usedAdapterFallback)
                         {
-                            verified = profile.MatchesRemappedLayout(actual, out vendorVerified, out string currentValidationError);
+                            verified = expected.MatchesRemappedLayout(observed, out vendorVerified, out string currentValidationError);
+                            vendorVerified &= !settings.Unverified;
                             if (!verified)
                                 verificationError = currentValidationError;
                         }
                         else
                         {
-                            verified = profile.MatchesAppliedLayout(actual, out string currentValidationError);
+                            verified = expected.MatchesAppliedLayout(observed, out string currentValidationError);
+                            vendorVerified = !settings.Unverified;
                             if (!verified)
                                 verificationError = currentValidationError;
                         }

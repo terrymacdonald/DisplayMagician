@@ -614,8 +614,7 @@ namespace DisplayMagicianShared.NVIDIA
             hash.Add(HasNvHdrEnabled);
             hash.Add(HdrCapabilities);
             hash.Add(HdrColorData);
-            hash.Add(HasAdaptiveSync);
-            hash.Add(AdaptiveSyncConfig);
+            // Adaptive Sync readback is excluded by Equals.
             hash.Add(HasColorData);
             hash.Add(ColorData);
             hash.Add(HasCustomDisplay);
@@ -935,7 +934,9 @@ namespace DisplayMagicianShared.NVIDIA
                     return false;
                 }
 
-                if (!CollectionComparer.AreEquivalent(Displays, other.Displays))
+                // The reflection comparer only sees properties. Display settings are fields.
+                if (!Displays.OrderBy(x => x.Key, StringComparer.Ordinal)
+                    .SequenceEqual(other.Displays.OrderBy(x => x.Key, StringComparer.Ordinal)))
                 {
                     SharedLogger.logger.Debug($"NVIDIA_PER_ADAPTER_CONFIG/Equals: The Displays dictionaries don't match!");
                     return false;
@@ -988,9 +989,7 @@ namespace DisplayMagicianShared.NVIDIA
             hash.Add(BoardInfoForComparison());
             hash.Add(HdcpSupportStatus);
             hash.Add(DisplayCount);
-            // AreEquivalent compares dictionary keys and public properties, not the
-            // per-display fields used by NVIDIA_PER_DISPLAY_CONFIG.Equals.
-            hash.Add(CollectionComparer.SequenceHash(Displays?.Keys.Order(StringComparer.Ordinal)));
+            hash.Add(CollectionComparer.SequenceHash(Displays?.OrderBy(x => x.Key, StringComparer.Ordinal)));
             return hash.ToHashCode();
         }
         public static bool operator ==(NVIDIA_PER_ADAPTER_CONFIG lhs, NVIDIA_PER_ADAPTER_CONFIG rhs) => lhs.Equals(rhs);
@@ -1014,6 +1013,9 @@ namespace DisplayMagicianShared.NVIDIA
         public Dictionary<string, string> DisplayNames;
         public List<string> DisplayIdentifiers;
         public int DisplayCount;
+
+        [Newtonsoft.Json.JsonIgnore]
+        internal HashSet<string> ReadFailures;
 
         public NVIDIA_DISPLAY_CONFIG()
         {
@@ -1896,6 +1898,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("colour");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting color data for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -1917,6 +1920,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("HDR");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting HDR capabilities for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -1947,6 +1951,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("HDR");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting HDR color data for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -1970,6 +1975,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("Adaptive Sync");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting Adaptive Sync data for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -1992,6 +1998,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("DisplayPort");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting DisplayPort info for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -2014,6 +2021,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("virtual refresh rate");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting Virtual Refresh Rate data for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -2034,6 +2042,7 @@ namespace DisplayMagicianShared.NVIDIA
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("stereo");
                             SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting Preferred Stereo Display for Display {displayNum} on Adapter {adapterNum}.");
                         }
 
@@ -2055,6 +2064,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("source colour space");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting Source Color Space for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -2077,6 +2087,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("source HDR metadata");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting Source HDR Metadata for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -2099,6 +2110,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("output mode");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting Output Mode for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -2121,6 +2133,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("HDR tone mapping");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting HDR Tone Mapping for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -2146,6 +2159,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("InfoFrame");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting InfoFrame data for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -2166,6 +2180,7 @@ namespace DisplayMagicianShared.NVIDIA
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("monitor capabilities");
                             SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting Monitor Capabilities for Display {displayNum} on Adapter {adapterNum}.");
                         }
 
@@ -2185,6 +2200,7 @@ namespace DisplayMagicianShared.NVIDIA
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("monitor colour capabilities");
                             SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting Monitor Color Capabilities for Display {displayNum} on Adapter {adapterNum}.");
                         }
 
@@ -2206,6 +2222,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("HDMI");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting HDMI Support Info for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -2228,6 +2245,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("variable refresh rate");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting VRR Info for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -2250,6 +2268,7 @@ namespace DisplayMagicianShared.NVIDIA
                             }
                             catch (Exception ex)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("colourimetry");
                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting Display Colorimetry for Display {displayNum} on Adapter {adapterNum}.");
                             }
                         }
@@ -2270,6 +2289,7 @@ namespace DisplayMagicianShared.NVIDIA
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("display ID");
                             SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting Display ID Info for Display {displayNum} on Adapter {adapterNum}.");
                         }
 
@@ -2290,6 +2310,7 @@ namespace DisplayMagicianShared.NVIDIA
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("timing");
                             SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting Timing for Display {displayNum} on Adapter {adapterNum}.");
                         }
 
@@ -2309,6 +2330,7 @@ namespace DisplayMagicianShared.NVIDIA
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("scanout");
                             SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception getting Scanout Configuration for Display {displayNum} on Adapter {adapterNum}.");
                         }
 
@@ -2351,6 +2373,7 @@ namespace DisplayMagicianShared.NVIDIA
                         }
                         catch (Exception ex)
                         {
+                            (myDisplayConfig.ReadFailures ??= new()).Add("custom modes");
                             SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception enumerating custom displays for Display {displayNum} on Adapter {adapterNum}.");
                         }
 
@@ -2422,6 +2445,7 @@ namespace DisplayMagicianShared.NVIDIA
                         {
                             if (drsHelper == null)
                             {
+                                (myDisplayConfig.ReadFailures ??= new()).Add("driver settings");
                                 SharedLogger.logger.Warn($"NVIDIALibrary/GetNVIDIADisplayConfig: Failed to create a DRS session. DRS settings will not be captured.");
                             }
                             else
@@ -2433,6 +2457,7 @@ namespace DisplayMagicianShared.NVIDIA
                                 bool loaded = drsHelper.LoadSettings();
                                 if (!loaded)
                                 {
+                                    (myDisplayConfig.ReadFailures ??= new()).Add("driver settings");
                                     SharedLogger.logger.Warn($"NVIDIALibrary/GetNVIDIADisplayConfig: Failed to load DRS settings into memory.");
                                 }
                                 else
@@ -2444,6 +2469,7 @@ namespace DisplayMagicianShared.NVIDIA
                                     var baseProfile = drsHelper.GetBaseProfile();
                                     if (!baseProfile.HasValue)
                                     {
+                                        (myDisplayConfig.ReadFailures ??= new()).Add("driver settings");
                                         SharedLogger.logger.Warn($"NVIDIALibrary/GetNVIDIADisplayConfig: Failed to get the base DRS profile. The DRS Settings may not have been loaded.");
                                     }
                                     else
@@ -2467,6 +2493,7 @@ namespace DisplayMagicianShared.NVIDIA
                                             }
                                             catch (Exception ex)
                                             {
+                                                (myDisplayConfig.ReadFailures ??= new()).Add("driver settings");
                                                 SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception occurred whilst enumerating the DRS settings from the base DRS Profile {baseProfile.Value.ProfileName}.");
                                             }
 
@@ -2480,6 +2507,7 @@ namespace DisplayMagicianShared.NVIDIA
                     }
                     catch (Exception ex)
                     {
+                        (myDisplayConfig.ReadFailures ??= new()).Add("driver settings");
                         SharedLogger.logger.Error(ex, $"NVIDIALibrary/GetNVIDIADisplayConfig: Exception occurred whilst getting the DRS settings.");
                     }
 
@@ -2892,7 +2920,10 @@ namespace DisplayMagicianShared.NVIDIA
             {
 
                 // We need to first update the active config to make sure it's set
-                UpdateActiveConfig();
+                if (!UpdateActiveConfig())
+                    return false;
+                var current = ActiveDisplayConfig;
+                new DriverSettingsComparison().Compare(ref displayConfig, ref current);
 
                 // Set the DRS Settings only if we need to
                 if (displayConfig.DRSSettings != null && displayConfig.DRSSettings.Count > 0)
@@ -3455,7 +3486,11 @@ namespace DisplayMagicianShared.NVIDIA
         {
             // Check whether the display config is in use now
             SharedLogger.logger.Trace($"NVIDIALibrary/IsActiveConfig: Checking whether the display configuration is already being used.");
-            if (displayConfig.Equals(_activeDisplayConfig))
+            if (!_activeDisplayConfig.HasValue)
+                return false;
+            var live = _activeDisplayConfig.Value;
+            new DriverSettingsComparison().Compare(ref displayConfig, ref live);
+            if (displayConfig.Equals(live))
             {
                 SharedLogger.logger.Trace($"NVIDIALibrary/IsActiveConfig: The display configuration is already being used (supplied displayConfig Equals currentDisplayConfig");
                 return true;

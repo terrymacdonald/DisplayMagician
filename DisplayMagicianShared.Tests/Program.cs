@@ -38,9 +38,146 @@ internal static class Program
         return map;
     }
 
+    private static void TestDriverSettings()
+    {
+        ProfileItem Capture(string vendor, bool supported, bool enabled, bool failed = false)
+        {
+            ProfileItem profile = (ProfileItem)RuntimeHelpers.GetUninitializedObject(typeof(ProfileItem));
+            profile.ProfileDisplayIdentifiers = new List<string> { "monitor" };
+            profile.WindowsDisplayConfig = new WINDOWS_DISPLAY_CONFIG();
+            var intel = new INTEL_DISPLAY_CONFIG { IsInUse = vendor == "Intel", SettingsCaptureVersion = 1 };
+            var amd = new AMD_DISPLAY_CONFIG { IsInUse = vendor == "AMD" };
+            var nvidia = new NVIDIA_DISPLAY_CONFIG { IsInUse = vendor == "NVIDIA" };
+            var adapter = new INTEL_ADAPTER { IsSupportedThreeDSettings = true };
+            if (supported)
+                adapter.ThreeDSettings.Add(new IGCLWrapper.ThreeDFeatureGetSetDto
+                {
+                    FeatureType = IGCLWrapper.ctl_3d_feature_t.CTL_3D_FEATURE_LOW_LATENCY,
+                    Value = new IGCLWrapper.PropertyDto { BoolType = new IGCLWrapper.PropertyBooleanDto { Enable = enabled } }
+                });
+            intel.PhysicalAdapters.Add("gpu", adapter);
+            amd.Displays.Add(1, new AMD_DISPLAY_WITH_SETTINGS { IsSupportedFreeSync = supported, IsEnabledFreeSync = enabled });
+            var drs = new NVIDIA_DRS_CONFIG { IsBaseProfile = true };
+            if (supported)
+                drs.DriverSettings.Add(new NVAPIWrapper.NVAPIDrsSettingDto { SettingId = 7, SettingName = "Frame limit", CurrentDwordValue = enabled ? 1u : 0u });
+            drs.ProfileInfo.NumOfSettings = (uint)drs.DriverSettings.Count;
+            nvidia.DRSSettings.Add(drs);
+            if (failed)
+            {
+                T Fail<T>(T data, string name) where T : struct
+                {
+                    object boxed = data;
+                    typeof(T).GetField("ReadFailures", BindingFlags.NonPublic | BindingFlags.Instance)
+                        .SetValue(boxed, new HashSet<string> { name });
+                    return (T)boxed;
+                }
+                intel = Fail(intel, "Low Latency");
+                amd = Fail(amd, "FreeSync");
+                nvidia = Fail(nvidia, "driver settings");
+            }
+            profile.IntelDisplayConfig = intel.IsInUse ? intel : new INTEL_DISPLAY_CONFIG();
+            profile.AMDDisplayConfig = amd.IsInUse ? amd : new AMD_DISPLAY_CONFIG();
+            profile.NVIDIADisplayConfig = nvidia.IsInUse ? nvidia : new NVIDIA_DISPLAY_CONFIG();
+            return profile;
+        }
+
+        FieldInfo cache = typeof(ProfileRepository).GetField("_liveProfile", BindingFlags.Static | BindingFlags.NonPublic);
+        object previous = cache.GetValue(null);
+        string Advisory(ProfileItem saved, ProfileItem live)
+        {
+            cache.SetValue(null, live);
+            return string.Join(" ", ProfileRepository.GetDriverSettingsAdvisories(saved));
+        }
+
+        try
+        {
+            foreach (string vendor in new[] { "Intel", "AMD", "NVIDIA" })
+            {
+                ProfileItem missing = Capture(vendor, false, false);
+                ProfileItem saved = Capture(vendor, true, true);
+                ProfileItem same = Capture(vendor, true, true);
+                ProfileItem changed = Capture(vendor, true, false);
+                ProfileItem failed = Capture(vendor, false, false, true);
+                Check($"{vendor} unavailable on both sides", missing.MatchesCurrentLayout(Capture(vendor, false, false)) && Advisory(missing, missing) == "");
+                Check($"{vendor} shared value agrees", saved.MatchesCurrentLayout(same) && Advisory(saved, same) == "");
+                Check($"{vendor} shared value differs", !saved.MatchesCurrentLayout(changed) && Advisory(saved, changed) == "");
+                Check($"{vendor} driver upgrade", missing.MatchesCurrentLayout(saved) && Advisory(missing, saved).Contains("Newly available"));
+                Check($"{vendor} driver downgrade", saved.MatchesCurrentLayout(missing) && Advisory(saved, missing).Contains("no longer available"));
+                string warning = Advisory(saved, failed);
+                Check($"{vendor} failed read is unverified", warning.Contains("Could not verify") && !warning.Contains("no longer available"));
+                Check($"{vendor} strict equality and original settings preserved", !missing.Equals(saved) && saved.Equals(same));
+            }
+
+            var amdOld = Capture("AMD", true, true);
+            var amdNew = Capture("AMD", true, true);
+            amdOld.AMDDisplayConfig.GPUs["gpu"] = new AMD_GPU_WITH_SETTINGS { HasThreeDSettings = true };
+            var gpu = new AMD_GPU_WITH_SETTINGS
+            {
+                HasThreeDSettings = true,
+                ThreeDSettings = new ADLXWrapper.All3DSettingsDto
+                {
+                    AntiLag = new ADLXWrapper.AntiLagDto { IsSupported = true, IsEnabled = true }
+                }
+            };
+            amdNew.AMDDisplayConfig.GPUs["gpu"] = gpu;
+            Check("AMD GPU feature added", amdOld.MatchesCurrentLayout(amdNew) && Advisory(amdOld, amdNew).Contains("Anti-Lag"));
+            gpu.ThreeDSettings = gpu.ThreeDSettings with { AntiLag = gpu.ThreeDSettings.AntiLag with { IsEnabled = false } };
+            amdOld.AMDDisplayConfig.GPUs["gpu"] = gpu;
+            Check("AMD GPU shared value changed", !amdOld.MatchesCurrentLayout(amdNew));
+
+            var nvOld = Capture("NVIDIA", true, true);
+            var nvNew = Capture("NVIDIA", true, true);
+            var nvAdapter = new NVIDIA_PER_ADAPTER_CONFIG();
+            nvAdapter.Displays["monitor"] = new NVIDIA_PER_DISPLAY_CONFIG();
+            nvOld.NVIDIADisplayConfig.PhysicalAdapters["gpu"] = nvAdapter;
+            nvAdapter = new NVIDIA_PER_ADAPTER_CONFIG();
+            nvAdapter.Displays["monitor"] = new NVIDIA_PER_DISPLAY_CONFIG { HasOutputMode = true, OutputMode = NVAPIWrapper._NV_DISPLAY_OUTPUT_MODE.NV_DISPLAY_OUTPUT_MODE_HDR10 };
+            nvNew.NVIDIADisplayConfig.PhysicalAdapters["gpu"] = nvAdapter;
+            Check("NVIDIA display feature added", !nvOld.Equals(nvNew) && nvOld.MatchesCurrentLayout(nvNew) && Advisory(nvOld, nvNew).Contains("output mode"));
+            nvOld.NVIDIADisplayConfig.PhysicalAdapters["gpu"].Displays["monitor"] = new NVIDIA_PER_DISPLAY_CONFIG { HasOutputMode = true };
+            Check("NVIDIA display shared value changed", !nvOld.MatchesCurrentLayout(nvNew));
+
+            var intelOld = Capture("Intel", true, false);
+            var intelNew = Capture("Intel", true, true);
+            intelNew.IntelDisplayConfig.PhysicalAdapters["gpu"].ThreeDSettings.Add(new IGCLWrapper.ThreeDFeatureGetSetDto
+            {
+                FeatureType = IGCLWrapper.ctl_3d_feature_t.CTL_3D_FEATURE_FRAME_LIMIT
+            });
+            Check("Intel addition cannot mask changed shared setting", !intelOld.MatchesCurrentLayout(intelNew)
+                && Advisory(intelOld, intelNew).Contains("Frame Limit"));
+            intelOld = Capture("Intel", true, true);
+            Check("Intel shared value preserved with added feature", intelOld.MatchesCurrentLayout(intelNew));
+            intelNew.IntelDisplayConfig.PhysicalAdapters["gpu"].ThreeDSettings.Reverse();
+            Check("Intel comparison does not modify capture", intelOld.MatchesCurrentLayout(intelNew)
+                && intelNew.IntelDisplayConfig.PhysicalAdapters["gpu"].ThreeDSettings.Count == 2);
+
+            var original = Capture("Intel", false, false);
+            var current = Capture("Intel", true, true);
+            original.AMDDisplayConfig = Capture("AMD", true, true).AMDDisplayConfig;
+            current.AMDDisplayConfig = Capture("AMD", false, false).AMDDisplayConfig;
+            original.NVIDIADisplayConfig = Capture("NVIDIA", true, false).NVIDIADisplayConfig;
+            current.NVIDIADisplayConfig = Capture("NVIDIA", true, true).NVIDIADisplayConfig;
+            string combined = Advisory(original, current);
+            Check("Mixed driver availability cannot hide a shared mismatch", !original.MatchesCurrentLayout(current)
+                && combined.Contains("Intel") && combined.Contains("AMD"));
+            current.NVIDIADisplayConfig = original.NVIDIADisplayConfig;
+            Check("Mixed driver support changes preserve active layout", original.MatchesCurrentLayout(current));
+            var legacy = original.IntelDisplayConfig;
+            legacy.SettingsCaptureVersion = 0;
+            original.IntelDisplayConfig = legacy;
+            Check("Legacy Intel profile remains usable", original.MatchesCurrentLayout(current));
+            Check("Recapture clears advisory", Advisory(current, current) == "");
+        }
+        finally
+        {
+            cache.SetValue(null, previous);
+        }
+    }
+
     [STAThread]
     private static int Main()
     {
+        TestDriverSettings();
         TestDisplayProfileStepDelay();
         TestDisplayProfileTimingLog();
         TestShortcutDisplaySnapshot();
@@ -481,5 +618,20 @@ internal static class Program
         outcome = Run(true, true, cancellation.Token);
         Check("cancelled shortcut does not capture or apply a display profile",
             outcome.Result == ApplyProfileResult.Cancelled && captures == previousCaptures && applies == 4);
+
+        profile.ProfileDisplayIdentifiers = new List<string> { "monitor" };
+        profile.AMDDisplayConfig = new AMD_DISPLAY_CONFIG { IsInUse = true };
+        profile.AMDDisplayConfig.Displays.Add(1, new AMD_DISPLAY_WITH_SETTINGS { IsSupportedFreeSync = true });
+        current = (ProfileItem)clone.Invoke(profile, null);
+        current.AMDDisplayConfig = new AMD_DISPLAY_CONFIG { IsInUse = true };
+        current.AMDDisplayConfig.Displays.Add(1, new AMD_DISPLAY_WITH_SETTINGS());
+        outcome = Run(false, false);
+        Check("shortcut skips application for availability changes", outcome.Result == ApplyProfileResult.Successful && applies == 4);
+        object failed = current.AMDDisplayConfig;
+        typeof(AMD_DISPLAY_CONFIG).GetField("ReadFailures", BindingFlags.NonPublic | BindingFlags.Instance)
+            .SetValue(failed, new HashSet<string> { "FreeSync" });
+        current.AMDDisplayConfig = (AMD_DISPLAY_CONFIG)failed;
+        outcome = Run(false, false);
+        Check("shortcut reports a failed query without reapplying", outcome.Result == ApplyProfileResult.VendorVerificationIncomplete && applies == 4);
     }
 }
