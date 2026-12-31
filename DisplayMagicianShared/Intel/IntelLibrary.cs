@@ -1316,6 +1316,11 @@ namespace DisplayMagicianShared.Intel
                                         captureComplete = false;
                                     }
                                 }
+                                catch (IGCLException ex) when (ex.Result == ctl_result_t.CTL_RESULT_ERROR_DATA_NOT_FOUND)
+                                {
+                                    // An advertised feature can have no global value to save or restore.
+                                    SharedLogger.logger.Trace(ex, $"IntelLibrary/GetIntelDisplayConfig: No data for 3D feature {featureType} on adapter {adapterNum}.");
+                                }
                                 catch (Exception ex)
                                 {
                                     SharedLogger.logger.Error(ex, $"IntelLibrary/GetIntelDisplayConfig: Exception getting 3D feature {featureType} for adapter {adapterNum}.");

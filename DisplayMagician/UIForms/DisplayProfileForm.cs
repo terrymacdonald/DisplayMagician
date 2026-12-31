@@ -27,6 +27,7 @@ namespace DisplayMagician.UIForms
         //private static bool _inDialog = false;
         private static ProfileItem _profileToLoad = null;
         private ProfileAdaptor _profileAdaptor = new ProfileAdaptor();
+        private readonly ProfileILVRenderer _profileRenderer = new ProfileILVRenderer();
         //public static Dictionary<string, bool> profileValidity = new Dictionary<string, bool>();
         public Task _monitorTaskBarRegKeysForChangesTask = null;
         //public bool  _monitorTaskBarRegKeysForChanges = false;
@@ -46,10 +47,9 @@ namespace DisplayMagician.UIForms
             this.DoubleBuffered = true;
             this.AcceptButton = this.btn_save_or_rename;
             ilv_saved_profiles.MultiSelect = false;
-            //ilv_saved_profiles.ThumbnailSize = new Size(ilv_saved_profiles.Height, ilv_saved_profiles.Height);
             ilv_saved_profiles.AllowDrag = false;
             ilv_saved_profiles.AllowDrop = false;
-            ilv_saved_profiles.SetRenderer(new ProfileILVRenderer());
+            ilv_saved_profiles.SetRenderer(_profileRenderer);
         }
 
         public DisplayProfileForm(ProfileItem profileToLoad) : this()
@@ -363,8 +363,24 @@ namespace DisplayMagician.UIForms
             RefreshDisplayProfileUI();
         }*/
 
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            base.OnDpiChanged(e);
+            ResizeSavedProfileStrip();
+        }
+
+        private void ResizeSavedProfileStrip()
+        {
+            // Thumbnails stay in pixels while the caption and scrollbar scale with DPI.
+            // Reserve the original scrollbar and border allowance below one row.
+            p_listview.Height = _profileRenderer.MeasureItem(ilv_saved_profiles.View).Height
+                + _profileRenderer.MeasureItemMargin(ilv_saved_profiles.View).Height
+                + LogicalToDeviceUnits(21);
+        }
+
         private void DisplayProfileForm_Load(object sender, EventArgs e)
         {
+            ResizeSavedProfileStrip();
             SetProfileActionsEnabled(false);
             lbl_profile_shown.Text = Properties.Resources.LoadingProfile;
             lbl_profile_shown_subtitle.Text = Properties.Resources.CheckingDisplays;

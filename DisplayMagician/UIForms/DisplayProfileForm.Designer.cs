@@ -245,7 +245,7 @@ namespace DisplayMagician.UIForms
             ilv_saved_profiles.AllowColumnResize = false;
             ilv_saved_profiles.AllowItemReorder = false;
             ilv_saved_profiles.AllowPaneResize = false;
-            ilv_saved_profiles.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            ilv_saved_profiles.Dock = System.Windows.Forms.DockStyle.Fill;
             ilv_saved_profiles.BackColor = System.Drawing.Color.White;
             ilv_saved_profiles.Colors = new Manina.Windows.Forms.ImageListViewColor(resources.GetString("ilv_saved_profiles.Colors"));
             ilv_saved_profiles.Location = new System.Drawing.Point(0, 0);

@@ -97,7 +97,7 @@ namespace DisplayMagicianShared.UserControls
                 LineAlignment = vertical,
                 FormatFlags = StringFormatFlags.NoClip               
             };
-            var stringSize = g.MeasureString(str, Font, drawingSize, format);
+            var stringSize = g.MeasureString(str, font, drawingSize, format);
 
             if (drawingPoint != null)
             {
@@ -132,25 +132,11 @@ namespace DisplayMagicianShared.UserControls
             Color lightTextColour = Color.White;
             Color darkTextColour = Color.Black;
 
-            Font selectedWordFont;
-            using Font normalWordFont = new Font(Font.FontFamily, 55);
-            using Font bigWordFont = new Font(Font.FontFamily, 80);
-            using Font hugeWordFont = new Font(Font.FontFamily, 110);
-
-
-            // Figure out the sized font we need
-            if (g.VisibleClipBounds.Width > 10000 || g.VisibleClipBounds.Height > 4000)
-            {
-                selectedWordFont = hugeWordFont;
-            }
-            else if (g.VisibleClipBounds.Width > 6000 || g.VisibleClipBounds.Height > 3500)
-            {
-                selectedWordFont = bigWordFont;
-            }
-            else
-            {
-                selectedWordFont = normalWordFont;
-            }
+            // The transform scales the entire diagram. Keep the original 96-DPI point
+            // sizes in diagram pixels so monitor DPI and empty margins don't enlarge labels.
+            float points = viewSize.Width > 10000 || viewSize.Height > 4000 ? 110f
+                : viewSize.Width > 6000 || viewSize.Height > 3500 ? 80f : 55f;
+            using Font selectedWordFont = new Font(Font.FontFamily, points * 96f / 72f, GraphicsUnit.Pixel);
 
             // Build a bounds→bitmap and bounds→avgColor lookup for wallpaper preview (Apply mode only;
             // DoNothing and Clear keep the existing solid colour)
