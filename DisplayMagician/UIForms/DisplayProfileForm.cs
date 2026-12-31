@@ -27,7 +27,8 @@ namespace DisplayMagician.UIForms
         //private static bool _inDialog = false;
         private static ProfileItem _profileToLoad = null;
         private ProfileAdaptor _profileAdaptor = new ProfileAdaptor();
-        private readonly ProfileILVRenderer _profileRenderer = new ProfileILVRenderer();
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "ImageListView.SetRenderer takes ownership and disposes the renderer on replacement or control disposal.")]
+        private readonly ProfileILVRenderer _profileRenderer;
         //public static Dictionary<string, bool> profileValidity = new Dictionary<string, bool>();
         public Task _monitorTaskBarRegKeysForChangesTask = null;
         //public bool  _monitorTaskBarRegKeysForChanges = false;
@@ -49,6 +50,7 @@ namespace DisplayMagician.UIForms
             ilv_saved_profiles.MultiSelect = false;
             ilv_saved_profiles.AllowDrag = false;
             ilv_saved_profiles.AllowDrop = false;
+            _profileRenderer = new ProfileILVRenderer();
             ilv_saved_profiles.SetRenderer(_profileRenderer);
         }
 
