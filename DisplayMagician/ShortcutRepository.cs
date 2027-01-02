@@ -1125,17 +1125,8 @@ namespace DisplayMagician
                 logger.Warn($"ShortcutRepository/RunShortcut: {shortcutToUse.Name}: {message}");
                 if (Program.IsWindowsSessionEnding)
                     return;
-                if (!Program.AppProgramSettings.ShowStatusMessageInActionCenter)
-                    return;
 
-                try
-                {
-                    new ToastContentBuilder().AddText(title).AddText(message).Show();
-                }
-                catch (Exception ex)
-                {
-                    logger.Warn(ex, $"ShortcutRepository/RunShortcut: Could not show the display warning for {shortcutToUse.Name}.");
-                }
+                Utils.ShowWarningToast(title, message, "shortcut-warning");
             }
 
             using ShortcutCleanup cleanup = new ShortcutCleanup(() => FinishShortcut(gameFinished: false));

@@ -767,7 +767,7 @@ namespace DisplayMagician {
                     {
                         logger.Trace($"Program/Main: Starting the RunProfile process with Profile UUID {argumentProfile.Value.ToString()}.");
                         ERRORLEVEL errLevel = RunProfile(argumentProfile.Value);
-                        // Both applied and already-active profiles report their result via a toast.
+                        // Keep any warning or status toast posted by a successful profile command.
                         preserveProfileNotification = errLevel == ERRORLEVEL.OK;
                         logger.Trace($"Program/Main: Deregistering DisplayMagician with Windows.");
                         DeRegisterDisplayMagicianWithWindows();
@@ -963,8 +963,8 @@ namespace DisplayMagician {
             {
                 if (!preserveProfileNotification)
                 {
-                    logger.Trace("Program/Main: Clearing DisplayMagician notifications on shutdown.");
-                    ToastNotificationManagerCompat.History.Clear();
+                    logger.Trace("Program/Main: Clearing routine DisplayMagician notifications on shutdown.");
+                    Utils.ClearRoutineToasts();
                 }
 
                 try
@@ -1230,13 +1230,8 @@ namespace DisplayMagician {
                 // We need to update the active profile if we've been run from a profile shortcut.
                 if (await Task.Run(() => ProfileRepository.RecheckIsActiveProfile(profileToUse)))
                 {
-                    logger.Trace($"Program/RunProfile: Profile {profileToUse.Name} is already the active profile. Notifying user.");
-                    new ToastContentBuilder()
-                        .AddText("Display Profile Already Active", hintMaxLines: 1)
-                        .AddText($"\"{profileToUse.Name}\" is already the current display profile.")
-                        .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                        .SetToastDuration(ToastDuration.Short)
-                        .Show();
+                    logger.Trace($"Program/RunProfile: Profile {profileToUse.Name} is already the active profile.");
+                    Utils.ShowProfileAlreadyActiveToast(profileToUse.Name);
                 }
                 else
                 {
@@ -1245,13 +1240,7 @@ namespace DisplayMagician {
                     if (ProfileRepository.IsLayoutApplied(result))
                     {
                         logger.Trace($"Program/RunProfile: Profile {profileToUse.Name} was successfully applied.");
-                        new ToastContentBuilder()
-                            .AddText("Display Profile Applied", hintMaxLines: 1)
-                            .AddText(ProfileRepository.GetApplyWarning(result)
-                                ?? $"\"{profileToUse.Name}\" has been applied successfully.")
-                            .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                            .SetToastDuration(ToastDuration.Short)
-                            .Show();
+                        Utils.ShowProfileAppliedToast(profileToUse.Name, result);
                     }
                     else if (result == ApplyProfileResult.Cancelled)
                         errLevel = ERRORLEVEL.CANCELED_BY_USER;
@@ -1629,7 +1618,9 @@ namespace DisplayMagician {
 
             if (_packageIdentityWarningNeeded)
             {
-                ShowPackageIdentityWarningToast();
+                Utils.ShowWarningToast("DisplayMagician UWP/Xbox monitoring disabled",
+                    "Windows failed to give DisplayMagician permission to monitor UWP and Xbox apps. Please restart DisplayMagician if that functionality is needed.",
+                    "package-warning");
             }
 
             Task.Run(async () =>
@@ -1956,7 +1947,7 @@ namespace DisplayMagician {
                         .SetBackgroundActivation())
                     .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
                     .SetToastDuration(ToastDuration.Short)
-                    .Show();
+                    .Show(toast => toast.Tag = Utils.NewMessagesTag);
             }
             catch (Exception ex)
             {
@@ -1983,23 +1974,6 @@ namespace DisplayMagician {
             catch (Exception ex)
             {
                 logger.Warn(ex, $"Program/HandleReadMessagesNowAction: Failed to open Messages window from toast action.");
-            }
-        }
-
-        private static void ShowPackageIdentityWarningToast()
-        {
-            try
-            {
-                new ToastContentBuilder()
-                    .AddText("DisplayMagician UWP/Xbox monitoring disabled", hintMaxLines: 1)
-                    .AddText("Windows failed to give DisplayMagician permission to monitor UWP and Xbox apps. Please restart DisplayMagician if that functionality is needed.")
-                    .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                    .SetToastDuration(ToastDuration.Short)
-                    .Show();
-            }
-            catch (Exception ex)
-            {
-                logger.Warn(ex, $"Program/ShowPackageIdentityWarningToast: Could not show package identity warning toast.");
             }
         }
 

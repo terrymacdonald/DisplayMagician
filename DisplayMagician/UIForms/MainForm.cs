@@ -5,12 +5,10 @@ using System.Windows.Forms;
 using System.Reflection;
 using DisplayMagicianShared;
 using System.Runtime.InteropServices;
-using Windows.UI.Notifications;
 using AutoUpdaterDotNET;
 using Newtonsoft.Json;
 using System.Net;
 using Windows.Data.Xml.Dom;
-using Microsoft.Toolkit.Uwp.Notifications;
 //using WK.Libraries.HotkeyListenerNS;
 using System.Collections.Generic;
 using System.Linq;
@@ -536,17 +534,7 @@ namespace DisplayMagician.UIForms
                         {
                             logger.Trace($"MainForm/runProfileToolStripMenuItem_Click: Profile {profileToRun.Name} was successfully applied.");
                             UpdateNotifyIconText($"DisplayMagician ({ProfileRepository.CurrentProfile.Name})");
-                            ToastContentBuilder tcBuilder = new ToastContentBuilder()
-                                .AddText("Display Profile Applied", hintMaxLines: 1)
-                                .AddText(ProfileRepository.GetApplyWarning(result)
-                                    ?? $"\"{profileToRun.Name}\" has been applied successfully.")
-                                .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                                .SetToastDuration(ToastDuration.Short);
-                            ToastContent toastContent = tcBuilder.Content;
-                            var doc = new Windows.Data.Xml.Dom.XmlDocument();
-                            doc.LoadXml(toastContent.GetContent());
-                            var toast = new ToastNotification(doc);
-                            ToastNotificationManagerCompat.CreateToastNotifier().Show(toast);
+                            Utils.ShowProfileAppliedToast(profileToRun.Name, result);
                         }
                         else if (result == ApplyProfileResult.Cancelled)
                         {
@@ -566,18 +554,8 @@ namespace DisplayMagician.UIForms
                     }
                     else
                     {
-                        // Profile is already active - notify the user via toast
                         logger.Trace($"MainForm/runProfileToolStripMenuItem_Click: Profile {profileToRun.Name} is already the active profile.");
-                        ToastContentBuilder tcBuilder = new ToastContentBuilder()
-                            .AddText("Display Profile Already Active", hintMaxLines: 1)
-                            .AddText($"\"{profileToRun.Name}\" is already the current display profile.")
-                            .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                            .SetToastDuration(ToastDuration.Short);
-                        ToastContent toastContent = tcBuilder.Content;
-                        var doc = new Windows.Data.Xml.Dom.XmlDocument();
-                        doc.LoadXml(toastContent.GetContent());
-                        var toast = new ToastNotification(doc);
-                        ToastNotificationManagerCompat.CreateToastNotifier().Show(toast);
+                        Utils.ShowProfileAlreadyActiveToast(profileToRun.Name);
                     }
                 }
 

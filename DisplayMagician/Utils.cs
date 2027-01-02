@@ -1,4 +1,5 @@
 ﻿using Microsoft.Toolkit.Uwp.Notifications;
+using DisplayMagicianShared;
 using Microsoft.Win32;
 using Windows.UI.Notifications;
 using NLog;
@@ -24,7 +25,48 @@ namespace DisplayMagician
         private static Guid FolderDownloads = new Guid("374DE290-123F-4565-9164-39C4925E467B");
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
 
-        internal static void ShowStatusToast(ToastContentBuilder builder, string tag = "shortcut-status", bool suppressPopup = false)
+        private const string ShortcutStatusTag = "shortcut-status";
+        private const string ProfileStatusTag = "profile-status";
+        private const string MinimisedTag = "dm-minimised";
+        internal const string NewMessagesTag = "new-messages";
+
+        internal static void ShowStatusToast(ToastContentBuilder builder, string tag = ShortcutStatusTag)
+        {
+            if (Program.AppProgramSettings.ShowStatusMessageInActionCenter)
+                ShowToast(builder, tag);
+        }
+
+        internal static void ShowProfileAlreadyActiveToast(string profileName)
+        {
+            ShowStatusToast(CreateNotificationToast("Display Profile Already Active",
+                $"\"{profileName}\" is already the current display profile."), ProfileStatusTag);
+        }
+
+        internal static void ShowProfileAppliedToast(string profileName, ApplyProfileResult result)
+        {
+            string warning = ProfileRepository.GetApplyWarning(result);
+            if (warning != null)
+                ShowWarningToast("Display Profile Applied With Warnings", warning, "profile-warning");
+            else
+                ShowStatusToast(CreateNotificationToast("Display Profile Applied",
+                    $"\"{profileName}\" has been applied successfully."), ProfileStatusTag);
+        }
+
+        internal static void ShowWarningToast(string title, string message, string tag)
+        {
+            ShowToast(CreateNotificationToast(title, message), tag);
+        }
+
+        private static ToastContentBuilder CreateNotificationToast(string title, string message)
+        {
+            return new ToastContentBuilder()
+                .AddText(title, hintMaxLines: 1)
+                .AddText(message)
+                .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
+                .SetToastDuration(ToastDuration.Short);
+        }
+
+        private static void ShowToast(ToastContentBuilder builder, string tag, bool suppressPopup = false)
         {
             try
             {
@@ -39,19 +81,28 @@ namespace DisplayMagician
             }
             catch (Exception ex)
             {
-                logger.Warn(ex, $"Utils/ShowStatusToast: Could not show the '{tag}' notification.");
+                logger.Warn(ex, $"Utils/ShowToast: Could not show the '{tag}' notification.");
             }
         }
 
         internal static void ShowMinimisedNotification(bool suppressPopup = false)
         {
-            ShowStatusToast(new ToastContentBuilder()
+            ShowToast(new ToastContentBuilder()
                 .AddText("DisplayMagician is minimised...", hintMaxLines: 1)
                 .AddText("DisplayMagician will wait in the background until you need it.")
                 .AddButton(new ToastButton().SetContent("Open").AddArgument("action", "open").SetBackgroundActivation())
                 .AddButton(new ToastButton().SetContent("Exit").AddArgument("action", "exit").SetBackgroundActivation())
                 .AddAudio(new Uri("ms-winsoundevent:Notification.Default"), false, true)
-                .SetToastDuration(ToastDuration.Short), tag: "dm-minimised", suppressPopup: suppressPopup);
+                .SetToastDuration(ToastDuration.Short), tag: MinimisedTag, suppressPopup: suppressPopup);
+        }
+
+        internal static void ClearRoutineToasts()
+        {
+            var history = ToastNotificationManagerCompat.History;
+            history.Remove(ShortcutStatusTag);
+            history.Remove(ProfileStatusTag);
+            history.Remove(MinimisedTag);
+            history.Remove(NewMessagesTag);
         }
 
         /// <summary>

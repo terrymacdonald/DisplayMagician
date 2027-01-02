@@ -106,7 +106,7 @@ namespace DisplayMagician.UIForms
                 logger.Info($"SettingsForm/SettingsForm_Load: AppProgramSettings ShowMinimiseMessageInActionCenter set to false");
             }
 
-            // show the status messages in Action Center. Turning this off turns off all messages in Action Center
+            // Show routine profile and shortcut status notifications.
             if (Program.AppProgramSettings.ShowStatusMessageInActionCenter == true)
             {
                 cb_show_status_action.Checked = true;

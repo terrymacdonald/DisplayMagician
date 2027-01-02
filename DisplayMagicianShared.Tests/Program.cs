@@ -178,6 +178,7 @@ internal static class Program
     private static int Main()
     {
         TestDriverSettings();
+        TestNotificationSettingsLayout();
         TestDisplayProfileStepDelay();
         TestDisplayProfileTimingLog();
         TestShortcutDisplaySnapshot();
@@ -390,6 +391,20 @@ internal static class Program
         fullShortcutBitmap.Dispose();
         regeneratedBitmap.Dispose();
         regeneratedShortcutBitmap.Dispose();
+    }
+
+    private static void TestNotificationSettingsLayout()
+    {
+        using SettingsForm form = new SettingsForm();
+        Control status = form.Controls.Find("cb_show_status_action", true).Single();
+        Control messages = form.Controls.Find("cb_show_message_toasts", true).Single();
+        Control reminder = form.Controls.Find("cb_show_minimise_action", true).Single();
+        Control warning = form.Controls.Find("lbl_notification_warnings", true).Single();
+        Control nextSetting = form.Controls.Find("cb_wake_up_gpus", true).Single();
+        Check("notification warning fits below the notification checkboxes and above the next setting",
+            new[] { status, messages, reminder }.All(control => control.Bottom <= warning.Top)
+            && warning.Bottom <= nextSetting.Top
+            && new[] { status, messages, reminder, warning }.All(control => control.Parent.ClientRectangle.Contains(control.Bounds)));
     }
 
     private static void TestDisplayProfileStepDelay()

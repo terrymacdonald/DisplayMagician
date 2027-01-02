@@ -48,6 +48,7 @@ namespace DisplayMagician.UIForms
             cb_show_status_action = new System.Windows.Forms.CheckBox();
             cb_show_message_toasts = new System.Windows.Forms.CheckBox();
             cb_show_minimise_action = new System.Windows.Forms.CheckBox();
+            lbl_notification_warnings = new System.Windows.Forms.Label();
             label4 = new System.Windows.Forms.Label();
             btn_context_menu_uninstall = new System.Windows.Forms.Button();
             cb_show_splashscreen = new System.Windows.Forms.CheckBox();
@@ -121,6 +122,7 @@ namespace DisplayMagician.UIForms
             gb_general.Controls.Add(cb_show_status_action);
             gb_general.Controls.Add(cb_show_message_toasts);
             gb_general.Controls.Add(cb_show_minimise_action);
+            gb_general.Controls.Add(lbl_notification_warnings);
             gb_general.Controls.Add(label4);
             gb_general.Controls.Add(btn_context_menu_uninstall);
             gb_general.Controls.Add(cb_show_splashscreen);
@@ -144,7 +146,7 @@ namespace DisplayMagician.UIForms
             label7.AutoSize = true;
             label7.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             label7.ForeColor = System.Drawing.Color.Transparent;
-            label7.Location = new System.Drawing.Point(492, 266);
+            label7.Location = new System.Drawing.Point(492, 286);
             label7.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             label7.Name = "label7";
             label7.Size = new System.Drawing.Size(59, 16);
@@ -153,7 +155,7 @@ namespace DisplayMagician.UIForms
             // 
             // nud_audio_device_wait
             // 
-            nud_audio_device_wait.Location = new System.Drawing.Point(429, 264);
+            nud_audio_device_wait.Location = new System.Drawing.Point(429, 284);
             nud_audio_device_wait.Maximum = new decimal(new int[] { 45, 0, 0, 0 });
             nud_audio_device_wait.Name = "nud_audio_device_wait";
             nud_audio_device_wait.Size = new System.Drawing.Size(60, 22);
@@ -164,7 +166,7 @@ namespace DisplayMagician.UIForms
             label5.AutoSize = true;
             label5.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             label5.ForeColor = System.Drawing.Color.Transparent;
-            label5.Location = new System.Drawing.Point(33, 266);
+            label5.Location = new System.Drawing.Point(33, 286);
             label5.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             label5.Name = "label5";
             label5.Size = new System.Drawing.Size(386, 16);
@@ -176,7 +178,7 @@ namespace DisplayMagician.UIForms
             label9.AutoSize = true;
             label9.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             label9.ForeColor = System.Drawing.Color.Transparent;
-            label9.Location = new System.Drawing.Point(492, 298);
+            label9.Location = new System.Drawing.Point(492, 318);
             label9.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             label9.Name = "label9";
             label9.Size = new System.Drawing.Size(59, 16);
@@ -185,7 +187,7 @@ namespace DisplayMagician.UIForms
             // 
             // nud_display_profile_wait
             // 
-            nud_display_profile_wait.Location = new System.Drawing.Point(429, 296);
+            nud_display_profile_wait.Location = new System.Drawing.Point(429, 316);
             nud_display_profile_wait.Maximum = new decimal(new int[] { 120, 0, 0, 0 });
             nud_display_profile_wait.Minimum = new decimal(new int[] { 5, 0, 0, 0 });
             nud_display_profile_wait.Name = "nud_display_profile_wait";
@@ -198,7 +200,7 @@ namespace DisplayMagician.UIForms
             label8.AutoSize = true;
             label8.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             label8.ForeColor = System.Drawing.Color.Transparent;
-            label8.Location = new System.Drawing.Point(33, 298);
+            label8.Location = new System.Drawing.Point(33, 318);
             label8.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             label8.Name = "label8";
             label8.Size = new System.Drawing.Size(361, 16);
@@ -209,7 +211,7 @@ namespace DisplayMagician.UIForms
             // 
             lbl_display_profile_step_delay.AutoSize = true;
             lbl_display_profile_step_delay.ForeColor = System.Drawing.Color.Transparent;
-            lbl_display_profile_step_delay.Location = new System.Drawing.Point(33, 330);
+            lbl_display_profile_step_delay.Location = new System.Drawing.Point(33, 350);
             lbl_display_profile_step_delay.Name = "lbl_display_profile_step_delay";
             lbl_display_profile_step_delay.Size = new System.Drawing.Size(337, 16);
             lbl_display_profile_step_delay.TabIndex = 0;
@@ -217,7 +219,7 @@ namespace DisplayMagician.UIForms
             // 
             // nud_display_profile_step_delay
             // 
-            nud_display_profile_step_delay.Location = new System.Drawing.Point(429, 328);
+            nud_display_profile_step_delay.Location = new System.Drawing.Point(429, 348);
             nud_display_profile_step_delay.Maximum = new decimal(new int[] { 5000, 0, 0, 0 });
             nud_display_profile_step_delay.Name = "nud_display_profile_step_delay";
             nud_display_profile_step_delay.Size = new System.Drawing.Size(60, 22);
@@ -228,7 +230,7 @@ namespace DisplayMagician.UIForms
             // 
             lbl_display_profile_step_delay_unit.AutoSize = true;
             lbl_display_profile_step_delay_unit.ForeColor = System.Drawing.Color.Transparent;
-            lbl_display_profile_step_delay_unit.Location = new System.Drawing.Point(492, 330);
+            lbl_display_profile_step_delay_unit.Location = new System.Drawing.Point(492, 350);
             lbl_display_profile_step_delay_unit.Name = "lbl_display_profile_step_delay_unit";
             lbl_display_profile_step_delay_unit.Size = new System.Drawing.Size(25, 16);
             lbl_display_profile_step_delay_unit.TabIndex = 0;
@@ -239,7 +241,7 @@ namespace DisplayMagician.UIForms
             label6.AutoSize = true;
             label6.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             label6.ForeColor = System.Drawing.Color.Transparent;
-            label6.Location = new System.Drawing.Point(32, 361);
+            label6.Location = new System.Drawing.Point(32, 381);
             label6.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             label6.Name = "label6";
             label6.Size = new System.Drawing.Size(308, 16);
@@ -250,7 +252,7 @@ namespace DisplayMagician.UIForms
             // 
             cmb_notify_icon_double_click.FormattingEnabled = true;
             cmb_notify_icon_double_click.ItemHeight = 16;
-            cmb_notify_icon_double_click.Location = new System.Drawing.Point(359, 358);
+            cmb_notify_icon_double_click.Location = new System.Drawing.Point(359, 378);
             cmb_notify_icon_double_click.Name = "cmb_notify_icon_double_click";
             cmb_notify_icon_double_click.Size = new System.Drawing.Size(226, 24);
             cmb_notify_icon_double_click.TabIndex = 49;
@@ -264,7 +266,7 @@ namespace DisplayMagician.UIForms
             cb_wake_up_gpus.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F);
             cb_wake_up_gpus.ForeColor = System.Drawing.Color.White;
             cb_wake_up_gpus.ImeMode = System.Windows.Forms.ImeMode.NoControl;
-            cb_wake_up_gpus.Location = new System.Drawing.Point(32, 232);
+            cb_wake_up_gpus.Location = new System.Drawing.Point(32, 252);
             cb_wake_up_gpus.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             cb_wake_up_gpus.Name = "cb_wake_up_gpus";
             cb_wake_up_gpus.Size = new System.Drawing.Size(389, 20);
@@ -280,7 +282,7 @@ namespace DisplayMagician.UIForms
             btn_context_menu_reinstall.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             btn_context_menu_reinstall.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             btn_context_menu_reinstall.ForeColor = System.Drawing.Color.White;
-            btn_context_menu_reinstall.Location = new System.Drawing.Point(30, 469);
+            btn_context_menu_reinstall.Location = new System.Drawing.Point(30, 489);
             btn_context_menu_reinstall.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             btn_context_menu_reinstall.Name = "btn_context_menu_reinstall";
             btn_context_menu_reinstall.Size = new System.Drawing.Size(243, 38);
@@ -301,7 +303,7 @@ namespace DisplayMagician.UIForms
             cb_show_status_action.Name = "cb_show_status_action";
             cb_show_status_action.Size = new System.Drawing.Size(365, 20);
             cb_show_status_action.TabIndex = 5;
-            cb_show_status_action.Text = "Show status change messages in Windows Action Center";
+            cb_show_status_action.Text = "Show notifications for display profile changes and shortcut activity";
             cb_show_status_action.UseVisualStyleBackColor = true;
             // 
             // cb_show_message_toasts
@@ -316,7 +318,7 @@ namespace DisplayMagician.UIForms
             cb_show_message_toasts.Name = "cb_show_message_toasts";
             cb_show_message_toasts.Size = new System.Drawing.Size(372, 20);
             cb_show_message_toasts.TabIndex = 6;
-            cb_show_message_toasts.Text = "Show new message notifications in Windows Action Center";
+            cb_show_message_toasts.Text = "Show notifications when new DisplayMagician messages arrive";
             cb_show_message_toasts.UseVisualStyleBackColor = true;
             // 
             // cb_show_minimise_action
@@ -331,13 +333,21 @@ namespace DisplayMagician.UIForms
             cb_show_minimise_action.Name = "cb_show_minimise_action";
             cb_show_minimise_action.Size = new System.Drawing.Size(486, 20);
             cb_show_minimise_action.TabIndex = 4;
-            cb_show_minimise_action.Text = "Show reminder in Windows Action Center when DisplayMagician  is minimised";
+            cb_show_minimise_action.Text = "Show a reminder when DisplayMagician goes to the system tray";
             cb_show_minimise_action.UseVisualStyleBackColor = true;
             // 
+            // lbl_notification_warnings
+            //
+            lbl_notification_warnings.Anchor = System.Windows.Forms.AnchorStyles.Top;
+            lbl_notification_warnings.AutoSize = true;
+            lbl_notification_warnings.Location = new System.Drawing.Point(49, 225);
+            lbl_notification_warnings.Name = "lbl_notification_warnings";
+            lbl_notification_warnings.Text = "Warnings and errors are not silenced by these settings.";
+            //
             // label4
             // 
             label4.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
-            label4.Location = new System.Drawing.Point(130, 431);
+            label4.Location = new System.Drawing.Point(130, 451);
             label4.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             label4.Name = "label4";
             label4.Size = new System.Drawing.Size(361, 28);
@@ -353,7 +363,7 @@ namespace DisplayMagician.UIForms
             btn_context_menu_uninstall.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             btn_context_menu_uninstall.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             btn_context_menu_uninstall.ForeColor = System.Drawing.Color.White;
-            btn_context_menu_uninstall.Location = new System.Drawing.Point(342, 469);
+            btn_context_menu_uninstall.Location = new System.Drawing.Point(342, 489);
             btn_context_menu_uninstall.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             btn_context_menu_uninstall.Name = "btn_context_menu_uninstall";
             btn_context_menu_uninstall.Size = new System.Drawing.Size(243, 38);
@@ -397,7 +407,7 @@ namespace DisplayMagician.UIForms
             label1.AutoSize = true;
             label1.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             label1.ForeColor = System.Drawing.Color.Transparent;
-            label1.Location = new System.Drawing.Point(32, 395);
+            label1.Location = new System.Drawing.Point(32, 415);
             label1.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             label1.Name = "label1";
             label1.Size = new System.Drawing.Size(136, 16);
@@ -409,7 +419,7 @@ namespace DisplayMagician.UIForms
             cmb_loglevel.Font = new System.Drawing.Font("Microsoft Sans Serif", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, 0);
             cmb_loglevel.FormattingEnabled = true;
             cmb_loglevel.ItemHeight = 16;
-            cmb_loglevel.Location = new System.Drawing.Point(179, 392);
+            cmb_loglevel.Location = new System.Drawing.Point(179, 412);
             cmb_loglevel.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             cmb_loglevel.Name = "cmb_loglevel";
             cmb_loglevel.Size = new System.Drawing.Size(406, 24);
@@ -796,6 +806,7 @@ namespace DisplayMagician.UIForms
         private System.Windows.Forms.CheckBox cb_show_status_action;
         private System.Windows.Forms.CheckBox cb_show_message_toasts;
         private System.Windows.Forms.CheckBox cb_show_minimise_action;
+        private System.Windows.Forms.Label lbl_notification_warnings;
         private System.Windows.Forms.CheckBox cb_upgrade_enabled;
         private System.Windows.Forms.Button btn_context_menu_reinstall;
         private System.Windows.Forms.ListView lv_hotkeys;
